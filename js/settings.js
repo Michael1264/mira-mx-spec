@@ -15,6 +15,7 @@ import { normalizeColor, DEFAULT_CURSOR_COLOR } from './cursor.js';
 import { SEARCH_BOXES, CENTROID_METHODS, CENTROID_DETECT } from './centroid.js';
 import { FIT_MODELS } from './profiles.js';
 import { COMBINE_METHODS } from './frames.js';
+import { MASK_FIND, MASK_REPAIR } from './pixmask.js';
 
 export const SETTINGS_VERSION = 1;
 export const SETTINGS_APP = 'Mira MX Spec';
@@ -106,10 +107,25 @@ export const SCHEMA = {
   crGain: [number(0, 1000), 0],
   crReadNoise: [number(0, 1000), 0],
   crMarks: [bool(), true],
+  // Compare frames (Newberry 2012, from Mira MX): several exposures of the same target compared pixel by pixel
+  crMethod: [oneOf(['single', 'compare']), 'single'],
+  crCmpSigma: [number(2, 20), 4],
+  crTolerance: [number(0, 2), 0.2],
+  crCycles: [number(1, 10, { integer: true }), 3],
   lineBary: [bool(), false],
   cubeRadius: [oneOf([0, 1, 1.5, 2, 3, 4, 5, 8, 12]), 2],
   cubeCombine: [oneOf(['sum', 'mean']), 'sum'],
   cubeImage: [oneOf(['all', 'view']), 'all'],
+  // Pixel mask (from Mira MX's pixmask.js): bad pixels and columns found, opened or saved, and repaired in 2-D frames
+  pmOn: [bool(), false],
+  pmFind: [oneOf(Object.keys(MASK_FIND)), 'flat'],
+  pmSigma: [number(3, 100), 6],
+  pmPercent: [number(2, 90), 10],
+  pmGrow: [number(0, 5, { integer: true }), 0],
+  pmLines: [bool(), true],
+  pmRepair: [oneOf(Object.keys(MASK_REPAIR)), 'interp'],
+  pmShow: [bool(), true],
+  pmZeroBad: [bool(), false],
   calibOn: [bool(), true],
   calibCombine: [oneOf(Object.keys(COMBINE_METHODS)), 'median'],
   calibSigma: [number(1, 10), 3],

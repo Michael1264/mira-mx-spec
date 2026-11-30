@@ -34,7 +34,7 @@
         <button class="drop-item" id="saveSame" type="button" role="menuitem" disabled>Save <kbd>Ctrl S</kbd></button>
         <button class="drop-item" id="saveFits" type="button" role="menuitem" title="Save the spectrum as shown as a new FITS file, choosing its name and folder">Spectrum as FITS…</button>
         <button class="drop-item" id="saveCsv" type="button" role="menuitem" title="Save the spectrum as shown as a CSV table, choosing its name and folder">Spectrum as CSV…</button>
-        <button class="drop-item" id="saveFileAs" type="button" role="menuitem" title="Save the whole file (every HDU, the data as read) with its headers as edited in the Header window, as a new file">File as FITS… <kbd>Ctrl Shift S</kbd></button>
+        <button class="drop-item" id="saveFileAs" type="button" role="menuitem" title="Save the whole file (every HDU, the data as read) with its headers as edited in the Header window, as a new file; or, for a 2-D frame or other image, that image on its own, cropped if you like">File as FITS… <kbd>Ctrl Shift S</kbd></button>
         <button class="drop-item" id="saveAllTo" type="button" role="menuitem" title="Save every spectrum in the Spectra list (or those with unsaved changes) as new files in a folder you choose, with text added to each name">Save all to…</button>
         <button class="drop-item" id="copyCsv" type="button" role="menuitem">Copy as CSV <kbd>Ctrl C</kbd></button>
       </div>
@@ -290,9 +290,45 @@
         </div>
       </section>
 
+      <section class="panel" id="pmPanel" data-tab="tools" hidden>
+        <h2>Pixel mask</h2>
+        <p class="panel-hint" id="pmNote" aria-live="polite">No mask. Find the defects of a flat (or a dark or bias), or open a mask.</p>
+        <p class="panel-hint">A pixel mask marks the detector's known defects: hot, cold and dead pixels, bad columns and rows, charge traps. Each bad pixel is then replaced from the good pixels around it, after the frame is calibrated and before cosmic rays are removed and the spectrum is extracted.</p>
+        <div class="field-row">
+          <label class="field" title="What to look for: in a flat exposed to about half of saturation, hot pixels and columns stand out bright and dead ones dark against the even light; in a master dark or bias, hot and cold pixels stand out from the noise"><span>Find</span><select id="pmFind"><option value="flat">Hot and dead pixels (a flat)</option><option value="dark">Hot and cold pixels (a dark or bias)</option></select></label>
+        </div>
+        <div class="field-row">
+          <label class="field narrow-field" data-pm="dark" title="How far above or below the smooth level around it a pixel must be, in standard deviations of the frame's noise, to be bad. Lower finds more, and more noise."><span>Detection (σ)</span><input type="number" id="pmSigma" min="3" max="100" step="0.5" inputmode="decimal"></label>
+          <label class="field narrow-field" data-pm="flat" title="How far a pixel's sensitivity (its value over the smooth level around it) may be from 1, in percent, before it is bad"><span>Off by (%)</span><input type="number" id="pmPercent" min="2" max="90" step="1" inputmode="decimal"></label>
+          <label class="field narrow-field" title="Widen every defect by this many pixels in each direction, to cover the edges of a defect that bleed into their neighbors"><span>Grow (px)</span><input type="number" id="pmGrow" min="0" max="5" step="1" inputmode="numeric"></label>
+        </div>
+        <label class="check" title="A column or row in which at least half the pixels are bad is marked bad from end to end, as a defective column usually is"><input type="checkbox" id="pmLines"><span>Whole columns and rows when half bad</span></label>
+        <div class="field-row actions">
+          <button class="btn small" id="pmFindFile" type="button" title="Choose a flat (or a dark or bias) of this detector and add its defects to the mask">Find in a file…</button>
+          <button class="btn small" id="pmFindMaster" type="button" title="Add the defects of the master flat (or the master dark or bias) of Frame calibration to the mask" disabled>Find in the master</button>
+          <button class="btn small" id="pmFindShown" type="button" title="Add the defects of the frame open now, as read, to the mask: for when the frame open is itself a flat, dark or bias">Find in this frame</button>
+        </div>
+        <div class="field-row actions">
+          <button class="btn small" id="pmOpen" type="button" title="Open a mask: a FITS mask image (nonzero = bad) or a list of defects (x1 x2 y1 y2, or x y, 1-based, one per line, as IRAF's fixpix and ccdproc read them)">Open mask…</button>
+          <button class="btn small" id="pmSave" type="button" title="Save the mask as an 8-bit FITS image: 1 for a bad pixel, 0 for a good one" disabled>Save mask…</button>
+          <button class="btn small" id="pmSaveList" type="button" title="Save the mask as a list of defects (x1 x2 y1 y2, 1-based), as IRAF's fixpix and ccdproc read them" disabled>Save list…</button>
+          <button class="btn small" id="pmClear" type="button" title="Clear the mask" disabled>Clear</button>
+        </div>
+        <label class="check" title="For mask images in which 0 marks a bad pixel and 1 a good one (a weight or data-quality map of that kind). Applies when a mask image is opened."><input type="checkbox" id="pmZeroBad"><span>Zero marks a bad pixel</span></label>
+        <div class="field-row">
+          <label class="field" title="How each bad pixel is replaced: interpolated between the nearest good pixels across the narrower width of the defect (as IRAF's fixpix), so a bad column is bridged along the rows; the median of the good pixels around it; or blank (NaN), so extraction leaves it out"><span>Repair by</span><select id="pmRepair"><option value="interp">Interpolate across the defect</option><option value="median">Median of the good neighbors</option><option value="blank">Set to blank (NaN)</option></select></label>
+        </div>
+        <label class="check" title="Replace the bad pixels of the 2-D frame (and of 2-D frames added as overlays or combined) from the good pixels around them. The mask is placed through LTV1 and LTV2 when the frame was trimmed."><input type="checkbox" id="pmOn"><span>Repair the frame's bad pixels</span></label>
+        <label class="check" title="Draw the bad pixels on the frame in red, when the mask fits it"><input type="checkbox" id="pmShow"><span>Show the bad pixels</span></label>
+      </section>
+
       <section class="panel" id="crPanel" data-tab="tools" hidden>
         <h2>Cosmic rays</h2>
         <label class="check" title="Find the cosmic rays in the 2-D frame and replace them by the median of the pixels around them, before the spectrum is extracted (L.A.Cosmic; van Dokkum 2001)"><input type="checkbox" id="crOn"><span>Remove cosmic rays from the frame</span></label>
+        <div class="field-row">
+          <label class="field" title="One frame: cosmic rays found by the sharpness of their edges in the frame alone (L.A.Cosmic). Compare frames: the frame compared pixel by pixel with other exposures of the same target taken the same way, a cosmic ray being a value well above the others (Newberry 2012); needs 3 frames or more, best 5 or more."><span>Method</span><select id="crMethod"><option value="single">One frame (L.A.Cosmic)</option><option value="compare">Compare frames (Newberry 2012)</option></select></label>
+        </div>
+        <div data-crm="single">
         <p class="panel-hint">Finds cosmic rays by the sharpness of their edges, which nothing the seeing has blurred can have: the spectrum's trace and the sky and arc lines are left alone. Use a raw frame in ADU that still has its sky.</p>
         <div class="field-row">
           <label class="field" title="How sharp an edge must be, in units of the noise, to count as a cosmic ray: lower finds fainter ones, but also mistakes noise more often. 4.5 is usual."><span>Detection (σ)</span><input type="number" id="crSigClip" min="2" max="20" step="0.5" inputmode="decimal"></label>
@@ -305,6 +341,23 @@
         <div class="field-row">
           <label class="field" title="Electrons per ADU, for the noise of each pixel. Blank: from the header (GAIN, EGAIN, CCDGAIN…), else 1"><span>Gain (e⁻/ADU)</span><input type="number" id="crGain" min="0" step="0.1" inputmode="decimal" placeholder="header"></label>
           <label class="field" title="Read noise in electrons. Blank: from the header (RDNOISE, READNOIS, RON…), else 5"><span>Read noise (e⁻)</span><input type="number" id="crReadNoise" min="0" step="0.5" inputmode="decimal" placeholder="header"></label>
+        </div>
+        </div>
+        <div data-crm="compare" hidden>
+          <p class="panel-hint">Compares the frame with other exposures of the same target taken the same way, which must line up pixel for pixel: at each pixel, a value well above the median of the others is a cosmic ray, and it is replaced by that median, scaled to the frame. Nothing is taken for a cosmic ray that is in every frame, however sharp. The other frames are calibrated and repaired as the frame is.</p>
+          <ul class="arith-list" id="crCmpList"></ul>
+          <div class="field-row actions">
+            <button class="btn small" id="crCmpAdd" type="button" title="Choose other exposures of the same target, the same size as the frame (two or more; best four or more)">Other exposures…</button>
+            <button class="btn small" id="crCmpClear" type="button" title="Take the other exposures off the list" disabled>Clear</button>
+          </div>
+          <div class="field-row">
+            <label class="field narrow-field" title="How far above the median of the others, in units of their spread (never less than the noise expected), a value must be to be a cosmic ray. 4 is usual."><span>Detection (σ)</span><input type="number" id="crCmpSigma" min="2" max="20" step="0.5" inputmode="decimal"></label>
+            <label class="field narrow-field" title="Differences in brightness allowed between the frames in bright pixels, as a fraction of the signal, for changes in seeing and guiding that move light along the slit. 0.2 is usual; more if the trace is taken for cosmic rays."><span>Tolerance</span><input type="number" id="crTolerance" min="0" max="2" step="0.05" inputmode="decimal"></label>
+            <label class="field narrow-field" title="The most values removed at each pixel, for pixels hit in more than one frame"><span>Cycles</span><input type="number" id="crCycles" min="1" max="10" step="1" inputmode="numeric"></label>
+          </div>
+          <div class="field-row">
+            <label class="field" title="Electrons per ADU, for the noise of each pixel. Blank: from the header (GAIN, EGAIN, CCDGAIN…), else 1. The same as for One frame."><span>Gain (e⁻/ADU)</span><input type="number" id="crGain2" min="0" step="0.1" inputmode="decimal" placeholder="header"></label>
+          </div>
         </div>
         <label class="check" title="Circle each cosmic ray removed on the frame (each group of pixels replaced), so a line or the trace taken for a cosmic ray stands out"><input type="checkbox" id="crMarks"><span>Circle what is removed</span></label>
         <p class="panel-hint" id="crNote" aria-live="polite"></p>
@@ -691,6 +744,7 @@
           </div>
         </div>
         <div class="settings-buttons">
+          <button class="btn small" id="timeKeysOpen" type="button" title="The keywords Mira MX Spec reads the time and exposure time of a file from: the FITS standard's, those of common software and observatories, and yours, added when a header gives none it knows">Time keywords…</button>
           <button class="btn small" id="netTestBtn" type="button" title="Try each online service the program uses (names, SDSS, MAST, ESO, NIST, standards), timing the name lookup, the connection and a small request, to tell a problem on this computer or its network from a service that is down">Test connections…</button>
         </div>
         <div class="license-row" id="licenseRow" hidden>
@@ -990,6 +1044,46 @@
     </div>
   </dialog>
 
+  <dialog id="saveAsDialog" class="header-dialog samp-dialog save-as-dialog" aria-labelledby="saveAsTitle">
+    <form method="dialog" class="dialog-head">
+      <h2 id="saveAsTitle">Save file as FITS</h2>
+      <span class="dialog-sub" id="saveAsSub"></span>
+      <button class="btn icon" value="close" aria-label="Close">✕</button>
+    </form>
+    <div class="samp-body">
+      <div class="samp-row sa-what" role="radiogroup" aria-label="What to save">
+        <label class="check" title="Every HDU of the file, the data copied exactly, with the headers as edited"><input type="radio" name="saWhat" value="file" checked><span id="saWholeLabel">The whole file</span></label>
+        <label class="check" title="Only the image shown, as a file of its own: the stored values copied exactly (a compressed image is written as 32-bit floating point), and cropped if you like"><input type="radio" name="saWhat" value="image"><span id="saImageLabel">This image only</span></label>
+      </div>
+      <div class="sa-image" id="saImageBox">
+        <div class="samp-row" id="saPlaneRow" hidden>
+          <label class="inline-field" title="One plane of the cube, or all of them"><span>Planes</span><select id="saPlane"></select></label>
+        </div>
+        <label class="check" title="Save only part of the image: columns X and rows Y, 1-based and inclusive, as the header and the cursor count them. CRPIX and LTV are moved so the wavelength scale and a pixel mask still fit."><input type="checkbox" id="saCrop"><span>Crop to</span></label>
+        <div class="samp-row sa-crop">
+          <label class="inline-field"><span>X from</span><input type="number" id="saX1" min="1" step="1" inputmode="numeric"></label>
+          <label class="inline-field"><span>to</span><input type="number" id="saX2" min="1" step="1" inputmode="numeric"></label>
+        </div>
+        <div class="samp-row sa-crop">
+          <label class="inline-field"><span>Y from</span><input type="number" id="saY1" min="1" step="1" inputmode="numeric"></label>
+          <label class="inline-field"><span>to</span><input type="number" id="saY2" min="1" step="1" inputmode="numeric"></label>
+        </div>
+        <div class="samp-row">
+          <button class="btn small" id="saShown" type="button" title="Crop to the part of the frame along the dispersion shown in the window now (the whole slit)">The part shown</button>
+          <button class="btn small" id="saAperture" type="button" title="Crop to the rows (or columns) along the slit that the extraction aperture and sky regions cover, the whole dispersion">The aperture and sky</button>
+          <button class="btn small" id="saAll" type="button" title="The whole image">All</button>
+        </div>
+      </div>
+      <div class="samp-row">
+        <label class="inline-field wide-field" title="The name of the new file"><span>File name</span><input type="text" id="saName" spellcheck="false" size="30"></label>
+      </div>
+      <p class="mosaic-status" id="saSummary" role="status"></p>
+      <div class="confirm-buttons">
+        <button class="btn small" id="saCancel" type="button">Cancel</button>
+        <button class="btn small primary" id="saGo" type="button">Save</button>
+      </div>
+    </div>
+  </dialog>
   <dialog id="saveAllDialog" class="header-dialog samp-dialog save-all-dialog" aria-labelledby="saveAllTitle">
     <form method="dialog" class="dialog-head">
       <h2 id="saveAllTitle">Save all to…</h2>
@@ -1248,6 +1342,59 @@
     </div>
   </dialog>
 
+  <dialog id="tkDialog" class="header-dialog aavso-dialog tk-dialog" aria-labelledby="tkTitle">
+    <form method="dialog" class="dialog-head">
+      <h2 id="tkTitle">Time keywords</h2>
+      <span class="dialog-sub" id="tkSub"></span>
+      <button class="btn icon" value="close" aria-label="Close">✕</button>
+    </form>
+    <div class="aavso-body">
+      <!-- Missing: a tool needs a time or exposure time that some files' headers don't give in a keyword Mira MX Spec knows -->
+      <div id="tkMissing" hidden>
+        <p class="tk-need" id="tkNeed"></p>
+        <ul class="tk-images" id="tkImages"></ul>
+        <div class="tk-mode" role="radiogroup" aria-label="What to do">
+          <label class="check"><input type="radio" name="tkMode" value="keyword" checked><span>Use a keyword in the headers</span></label>
+          <label class="check"><input type="radio" name="tkMode" value="type"><span>Type a value</span></label>
+        </div>
+        <div id="tkKeywordPane">
+          <p class="panel-hint" id="tkCandHint"></p>
+          <div class="offline-list-wrap"><table class="offline-list tk-cands" id="tkCands" aria-label="Keywords in the headers whose values read as a time"></table></div>
+          <div class="solar-row">
+            <label class="field" id="tkRoleField" title="What the keyword's time is: the start of the exposure (as DATE-OBS), its middle (as DATE-AVG), or its end (as DATE-END)">It is the
+              <select id="tkRole"><option value="start">start of the exposure</option><option value="mid">middle of the exposure</option><option value="end">end of the exposure</option></select>
+            </label>
+            <span class="tk-scope" role="radiogroup" aria-label="Use it for">
+              <label class="check" id="tkScopeInstLabel" title="Only for files whose header names the same instrument (INSTRUME, else TELESCOP): the safe choice, since another camera may use the same keyword for something else"><input type="radio" name="tkScope" value="instrument" checked><span id="tkScopeInst">Files from this instrument</span></label>
+              <label class="check" title="For any file whose header has the keyword and none Mira MX Spec reads first"><input type="radio" name="tkScope" value="any"><span>Any file</span></label>
+            </span>
+          </div>
+          <p class="panel-hint" id="tkPreviewHead">What Mira MX Spec will then read:</p>
+          <ul class="tk-preview" id="tkPreview"></ul>
+        </div>
+        <div id="tkTypePane" hidden>
+          <p class="panel-hint" id="tkTypeHint"></p>
+          <div class="offline-list-wrap"><table class="offline-list tk-typed" id="tkTyped" aria-label="A value for each file"></table></div>
+          <button class="btn small" id="tkSameAll" type="button" hidden title="Give every file the value typed in the first row">Same for all</button>
+        </div>
+        <label class="check tk-write" title="Also write the standard keywords (DATE-OBS, with DATE-END, MJD-OBS and EXPTIME when known) into the files' headers, with a comment naming where each came from and a HISTORY card. The files then have unsaved changes; Save writes them. An existing DATE-OBS or EXPTIME is never replaced"><input type="checkbox" id="tkWrite"><span id="tkWriteText">Also write DATE-OBS into these files’ headers</span></label>
+      </div>
+      <!-- The list: the keywords added, and the built-in ones -->
+      <div id="tkList" hidden>
+        <p class="panel-hint">Mira MX Spec reads the time and exposure time of every file from the first keyword its header has, in the order below: the FITS standard’s, then those of common software and observatories, then yours. Yours are added in the <strong>Missing time keywords</strong> window, which opens when a tool needs a time a file’s header doesn’t give, or with <strong>Choose a keyword in the file shown…</strong> here.</p>
+        <h3 class="solar-h">Your keywords</h3>
+        <div class="offline-list-wrap"><table class="offline-list" id="tkMine" aria-label="Your time keywords"></table></div>
+        <h3 class="solar-h">Built in</h3>
+        <div class="offline-list-wrap"><table class="offline-list tk-builtin" id="tkBuiltin" aria-label="The time keywords Mira MX Spec knows"></table></div>
+      </div>
+    </div>
+    <div class="lc-foot">
+      <span class="mosaic-status" id="tkStatus" role="status"></span>
+      <button class="btn small" id="tkPickShown" type="button" hidden title="Choose a keyword in the header of the file shown that holds its start, middle or end, or its exposure time">Choose a keyword in the file shown…</button>
+      <button class="btn small" id="tkCancel" type="button" title="Close without adding anything: the tool stops, and says what was missing">Cancel</button>
+      <button class="btn small primary" id="tkUse" type="button">Use this keyword</button>
+    </div>
+  </dialog>
   <dialog id="headerDialog" class="header-dialog">
     <form method="dialog" class="dialog-head">
       <span class="hdr-step" id="hdrStep">

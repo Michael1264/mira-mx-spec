@@ -36,8 +36,9 @@ import { FIT_MODELS } from './profiles.js';
 import { initOnline } from './online.js';
 import { initHeaderWindow } from './header-window.js';
 import { recordHeaderChange, stepHeaderHistory, headerHistoryLabels } from './header-history.js';
-import { saveWholeFile, gzipBytes, imageFile } from './fits-save.js';
-import { laCosmic, headerNoise, saturationLevel, groupCenters } from './cosmic.js';
+import { saveWholeFile, gzipBytes, imageFile, saveImage } from './fits-save.js';
+import { laCosmic, headerNoise, saturationLevel, groupCenters, countGroups, compareCosmic, arraySource, clippedMedian, scaleFactors } from './cosmic.js';
+import { MASK_REPAIR, newMask, maskSummary, findDefects, parseDefectList, maskFromBoxes, defectList, maskFromImage, headerLtv, maskPlacement, maskForImage, repairImage, badIndices } from './pixmask.js';
 import { COMBINE_METHODS, isRejecting, combineFrames, buildMasters, calibrateFrame, checkSizes, exposureOf } from './frames.js';
 import { compileImageExpression, letterIndex, imageLetter } from './image-math.js';
 import { dispersionAxis, tableSource, pickSpectrumColumns } from './spectrum.js';
@@ -52,7 +53,10 @@ import { initSampWindow } from './samp-spec.js';
 import { initPlanner } from './planner-panel.js';
 import { detectTransport, resolveName } from './remote.js';
 import { netTestTargets, netTestRows, netTestText } from './net-test.js';
-import { isoOfJd } from './obs-time.js';
+import { isoOfJd, readObsTime, setUserTimeKeys, userTimeKeys } from './obs-time.js';
+import { initTimeKeysPanel } from './timekeys-panel.js';
+import { formatCard } from './fits-writer.js';
+import { parseCard } from './fits-parser.js';
 import { airmass, siteFromHeader } from './sidereal.js';
 import { numericKeywords, timeKeywords, keywordSeries, drawKeywordPlot, keywordSeriesCSV, rawText, X_IMAGE_NUMBER } from './keyword-plot.js';
 import { fileDialogAvailable, localFilesAvailable, pickLocalFiles, readLocalFile, saveLocalFile, pathName } from './local-files.js';
@@ -449,7 +453,7 @@ async function addOverlayFiles(files) {
         let s;
         if (src.kind === '2d') {
           // Extract with the current settings, centred on the brightest spectrum
-          const f = cleanFrame(calibrateOther(read2DFrame(fits, src)));
+          const f = cleanFrame(repairFrame(calibrateOther(read2DFrame(fits, src))));
           const o = { ...ex, ...detectorFromHeader(f.header), whole: false, center: quickAperture(spatialProfile(f)).peak };
           s = extractFrame(f, src, o, file.name).spectrum;
         } else s = readSpectrum(fits, src, file.name);
@@ -573,7 +577,7 @@ function showNothing() {
   frameView.setFrame(null);
   els.stage.classList.remove('with-frame');
   els.framePane.hidden = true;
-  for (const p of [$('cubePanel'), $('framePanel'), els.infoPanel, els.extractPanel, els.reducePanel, els.crPanel, els.arithPanel, els.calPanel, els.smoothPanel, els.centroidPanel, els.contPanel, els.linePanel, els.displayPanel, els.overlayPanel, els.printPanel]) p.hidden = true;
+  for (const p of [$('cubePanel'), $('framePanel'), els.infoPanel, els.extractPanel, els.reducePanel, $('pmPanel'), els.crPanel, els.arithPanel, els.calPanel, els.smoothPanel, els.centroidPanel, els.contPanel, els.linePanel, els.displayPanel, els.overlayPanel, els.printPanel]) p.hidden = true;
   els.extractBtn.disabled = true;
   lastOverlay = null;
   setToolsEnabled(false);
@@ -730,13 +734,13 @@ function selectSource(src, keepView = false) {
       els.extractPanel.hidden = false;
       $('framePanel').hidden = false;
       els.crPanel.hidden = false;
-      els.reducePanel.hidden = els.arithPanel.hidden = false;
+      els.reducePanel.hidden = els.arithPanel.hidden = $('pmPanel').hidden = false;
       $('cubePanel').hidden = true;
       els.extractBtn.disabled = false;
       initExtraction(state.frame);
       runExtraction(false);
       renderCosmic();
-      renderCalib(); renderArith();
+      renderCalib(); renderArith(); renderPixelMask();
     } else {
       state.frame = state.frameRaw = state.viewFrame = null;
       frameView.setFrame(null);
@@ -745,8 +749,8 @@ function selectSource(src, keepView = false) {
       els.extractPanel.hidden = true;
       $('framePanel').hidden = true;
       els.crPanel.hidden = true;
-      els.reducePanel.hidden = els.arithPanel.hidden = true;
-      frameView.setCosmicMarks(null);
+      els.reducePanel.hidden = els.arithPanel.hidden = $('pmPanel').hidden = true;
+      frameView.setCosmicMarks(null); frameView.setBadPixels(null);
       els.extractBtn.disabled = true;
       lastOverlay = null;
       frameView.setOverlay(null);
@@ -1103,7 +1107,15 @@ function renderBaryNote() {
   else t = `${settings.lineBary ? 'Adding' : 'Correction for this spectrum:'} ${signed(b.bc)} km/s (${baryFromText(b)}).${b.note ? ` ${b.note}` : ''}`;
   els.lineBaryNote.textContent = t;
 }
-els.lineBary.addEventListener('change', () => { settings.lineBary = els.lineBary.checked; saveSettings(); renderBaryNote(); });
+els.lineBary.addEventListener('change', async () => {
+  settings.lineBary = els.lineBary.checked; saveSettings(); renderBaryNote();
+  // The correction needs the time of the exposure: ask for it when the header gives none Mira MX Spec can read
+  if (settings.lineBary && state.raw) {
+    const h = currentHeader();
+    if (h && readObsTime(h).mid == null) await ensureTimes([0], { need: ['start'], purpose: 'The barycentric correction needs the time of the exposure.' });
+    renderBaryNote(); updateInfo();
+  }
+});
 
 /** The keyword plot: values worked out from each header, offered besides its keywords. */
 const KW_COMPUTED = {
@@ -1166,8 +1178,15 @@ function drawKw() {
   els.kwSummary.textContent = `${series.points.length} of ${items.length} spectr${items.length === 1 ? 'um' : 'a'}${series.skipped ? ` (${series.skipped} without a value)` : ''}`;
 }
 els.kwPlotBtn.addEventListener('click', openKwPlot);
-els.kwY.addEventListener('change', drawKw);
-els.kwX.addEventListener('change', drawKw);
+/** A computed value (the times, the correction, the Airmass) needs each file's time: ask for those that lack one. */
+async function kwChanged() {
+  drawKw();
+  if (![els.kwY.value, els.kwX.value].some((v) => v?.startsWith('@'))) return;
+  const files = timeFiles(), lacking = files.filter((f) => readObsTime(f.header).mid == null);
+  if (lacking.length && await ensureTimes(lacking.map((f) => f.id), { need: ['start'], purpose: 'The computed values of the keyword plot need the time of each exposure.' })) openKwPlot();
+}
+els.kwY.addEventListener('change', kwChanged);
+els.kwX.addEventListener('change', kwChanged);
 els.kwCopy.addEventListener('click', () => {
   if (!kwSeriesNow) return;
   navigator.clipboard?.writeText(keywordSeriesCSV(kwSeriesNow)).then(() => setStatus('Keyword plot values copied as CSV'), () => setStatus('Could not copy to the clipboard', true));
@@ -1216,6 +1235,65 @@ async function runNetTest() {
   } finally { els.netAgain.disabled = false; }
 }
 els.netTestBtn.addEventListener('click', runNetTest);
+
+// ---------------------------------------------------------------------------
+// Time keywords (Settings › Time keywords…, and the Missing time keywords window), from Mira MX
+
+/**
+ * The user's own time keywords (obs-time.js) and the last choice of "Also write…"
+ * with a keyword. Kept in the browser apart from the settings, so Defaults never
+ * drops them.
+ */
+const TIME_KEYS_STORE = 'mira-mx-spec-time-keywords';
+const timeKeysPrefs = { write: false };
+function loadTimeKeys() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(TIME_KEYS_STORE) ?? 'null');
+    setUserTimeKeys(raw?.keys ?? []);
+    timeKeysPrefs.write = raw?.write === true;
+  } catch { setUserTimeKeys([]); }
+}
+function saveTimeKeys() {
+  try { localStorage.setItem(TIME_KEYS_STORE, JSON.stringify({ keys: userTimeKeys(), write: timeKeysPrefs.write })); } catch { /* storage unavailable */ }
+}
+loadTimeKeys();
+/** The files the time keywords window works on: the open file and the overlays' files, each by the header of its spectrum's HDU. */
+const timeFiles = () => filesShown().map((f, i) => ({ id: i, name: f.fileName, header: f.fits.hdus[f.hdu]?.header, hdu: f.fits.hdus[f.hdu] })).filter((f) => f.header);
+/** Set keywords in a file's header (marked unsaved, with Undo), and a HISTORY line. */
+function setHeaderKeywords(hdu, entries, history = '', label = 'the time keywords') {
+  const fresh = new Map(entries.map(([k, v, c = '']) => [k, parseCard(formatCard(k, v, c))]));
+  const cards = [];
+  for (const c of hdu.header.cards) {
+    if (c.keyword === 'END') continue;
+    if (!entries.some(([k]) => k === c.keyword)) { cards.push(c); continue; }
+    if (fresh.has(c.keyword)) { cards.push(fresh.get(c.keyword)); fresh.delete(c.keyword); }
+  }
+  cards.push(...fresh.values());
+  let line = '';
+  for (const w of String(history).split(' ')) {
+    if (line && `${line} ${w}`.length > 70) { cards.push(parseCard(formatCard('HISTORY', undefined, line))); line = w; } else line = line ? `${line} ${w}` : w;
+  }
+  if (line) cards.push(parseCard(formatCard('HISTORY', undefined, line)));
+  applyHeaderCards(hdu, cards, label);
+}
+const timeKeys = initTimeKeysPanel({
+  frames: () => timeFiles(),
+  currentId: () => (state.fits ? 0 : null),
+  write: (id, entries, history) => { const f = timeFiles().find((g) => g.id === id); if (f) setHeaderKeywords(f.hdu, entries, history); },
+  save: saveTimeKeys,
+  changed: () => { updateInfo(); renderBaryNote(); if (els.kwDialog.open) openKwPlot(); },
+  writeChoice: () => timeKeysPrefs.write,
+  setWriteChoice: (on) => { timeKeysPrefs.write = !!on; saveTimeKeys(); },
+  setStatus,
+});
+/**
+ * Make sure these files have the time (and/or exposure time) a tool needs, asking
+ * in the Missing time keywords window for those that lack it.
+ * @param {number[]} refs  indexes into timeFiles()
+ * @param {{need: string[], purpose: string}} o
+ */
+function ensureTimes(refs, o) { return timeKeys.ensure(refs, o); }
+$('timeKeysOpen').addEventListener('click', () => timeKeys.openList());
 els.netAgain.addEventListener('click', runNetTest);
 els.netCopy.addEventListener('click', () => {
   if (!netTestLast) return;
@@ -2261,9 +2339,9 @@ function crOptions(header, data) {
   };
 }
 
-/** A frame cleaned of cosmic rays (not kept: for overlays added from 2-D files), or the frame itself when the tool is off. */
+/** A frame cleaned of cosmic rays (not kept: for overlays added from 2-D files), or the frame itself when the tool is off or compares frames. */
 function cleanFrame(raw) {
-  if (!settings.crOn || !raw) return raw;
+  if (!settings.crOn || !raw || settings.crMethod === 'compare') return raw;
   const r = laCosmic(raw.data, raw.width, raw.height, crOptions(raw.header, raw.data));
   return { ...raw, data: r.data, cosmic: r };
 }
@@ -2272,6 +2350,7 @@ let crCache = null;
 /** The current frame cleaned of cosmic rays (kept until the frame or the settings change), or the frame itself when the tool is off. */
 function cleanedFrame(raw) {
   if (!settings.crOn || !raw) return raw;
+  if (settings.crMethod === 'compare') return comparedFrame(raw);
   const o = crOptions(raw.header, raw.data);
   const key = JSON.stringify(o);
   if (crCache?.raw !== raw || crCache.key !== key) {
@@ -2281,6 +2360,72 @@ function cleanedFrame(raw) {
   }
   return crCache.frame;
 }
+
+// Compare frames (Newberry 2012; from Mira MX's cosmic.js): the frame compared pixel by pixel with
+// other exposures of the same target, each calibrated and repaired as the frame is.
+const crCmp = { frames: [], version: 0, job: null, error: '' };
+
+/** A sample of a frame's values: its sky level (clipped median) and noise (1.4826 × MAD). */
+function skyOf(data) {
+  const step = Math.max(1, Math.floor(data.length / 40000)), v = [];
+  for (let i = 0; i < data.length; i += step) if (Number.isFinite(data[i])) v.push(data[i]);
+  const m = clippedMedian(v);
+  const dev = v.map((x) => Math.abs(x - m)).sort((p, q) => p - q);
+  return { median: m, sigma: 1.4826 * (dev[dev.length >> 1] ?? 0) };
+}
+
+/** The frame cleaned by comparing it with the other exposures (kept); the frame itself while that is being worked out, or when it can't be. */
+function comparedFrame(raw) {
+  const o = { ...crOptions(raw.header, raw.data), sigma: settings.crCmpSigma, tolerance: settings.crTolerance, cycles: settings.crCycles, method: 'compare' };
+  const key = `${JSON.stringify(o)}|${crCmp.version}`;
+  if (crCache?.raw === raw && crCache.key === key) return crCache.frame;
+  const others = crCmp.frames.map((f) => repairFrame(calibrateOther(f)));
+  crCmp.error = others.length < 2 ? 'Choose two or more other exposures of the same target to compare the frame with.'
+    : others.some((f) => f.width !== raw.width || f.height !== raw.height) ? `The other exposures must all be ${raw.width} × ${raw.height}, as the frame is.` : '';
+  if (crCmp.error) return raw;
+  if (crCmp.job?.key !== key) {
+    const job = { key };
+    crCmp.job = job;
+    const images = [raw, ...others], W = raw.width, H = raw.height, t0 = performance.now();
+    const centre = (d) => { const v = []; for (let y = Math.floor(H * 0.3); y < Math.ceil(H * 0.7); y++) for (let x = Math.floor(W * 0.45); x < Math.ceil(W * 0.55); x++) v.push(d[y * W + x]); return clippedMedian(v); };
+    const a = scaleFactors(images.map((f) => centre(f.data))), b = a.map(() => 0);
+    const skies = images.map((f) => skyOf(f.data));
+    const out = new Float32Array(W * H), mask = new Uint8Array(W * H);
+    compareCosmic(images.map((f) => arraySource(f.data, W, H)), {
+      a, b, sky: a[0] * skies[0].median, skyNoise: skies.map((g, k) => a[k] * g.sigma), gain: o.gain, sigma: o.sigma, tolerance: o.tolerance, cycles: o.cycles,
+      onStrip: (k, y0, rows, m) => { if (k === 0) { out.set(rows, y0 * W); mask.set(m, y0 * W); } },
+      canceled: () => crCmp.job !== job,
+    }).then((res) => {
+      if (crCmp.job !== job) return;
+      crCmp.job = null;
+      const r = { data: out, mask, pixels: res.pixels[0], groups: countGroups(mask, W, H), others: res.pixels.slice(1), n: images.length };
+      crCache = { raw, key, opts: o, result: r, ms: performance.now() - t0, frame: { ...raw, data: out, cosmic: r } };
+      syncCosmic();
+    }).catch((err) => { if (crCmp.job === job) { crCmp.job = null; crCmp.error = err.message; renderCosmic(); } });
+  }
+  return raw;
+}
+
+/** The other exposures listed. */
+function renderCompareList() {
+  const list = $('crCmpList'), f = state.frameRaw;
+  list.innerHTML = '';
+  const row = (letter, text) => { const li = document.createElement('li'); li.innerHTML = '<b></b><span></span>'; li.firstChild.textContent = letter; li.lastChild.textContent = text; li.lastChild.title = text; list.append(li); };
+  if (f) row('1', `${state.fileName} (the frame)`);
+  crCmp.frames.forEach((g, i) => row(String(i + 2), `${g.name}${f && (g.width !== f.width || g.height !== f.height) ? ` — ${g.width} × ${g.height}, not the frame's size` : ''}`));
+  $('crCmpClear').disabled = !crCmp.frames.length;
+}
+$('crCmpAdd').addEventListener('click', async () => {
+  let files;
+  try { files = await pickFitsFiles('Choose other exposures of the same target'); } catch (err) { setStatus(err.message, true); return; }
+  if (!files.length) return;
+  try {
+    for (const file of files) { if (crCmp.frames.length >= 30) break; crCmp.frames.push(await readFrameFile(file)); }
+  } catch (err) { setStatus(`Could not add the exposure: ${err.message}`, true); }
+  crCmp.version++; syncCosmic();
+});
+$('crCmpClear').addEventListener('click', () => { crCmp.frames = []; crCmp.version++; syncCosmic(); });
+$('crMethod').addEventListener('change', () => { settings.crMethod = $('crMethod').value; saveSettings(); syncCosmic(); });
 
 /** After a change to the settings: clean the frame again (or show it as read), extract again, and say what was found. */
 function syncCosmic() {
@@ -2294,13 +2439,16 @@ function syncCosmic() {
       if (state.spectrum) plot.fitY(); // spikes gone (or back): the flux axis fits again
     }
   }
-  renderCosmic();  renderArith();
+  renderCosmic();  renderArith(); renderPixelMask();
 }
 
 /** The note under the settings, the circles on the frame, and the Save buttons. */
 function renderCosmic() {
-  const raw = calibratedFrame(state.frameRaw);
-  const c = settings.crOn && raw && crCache?.raw === raw ? crCache : null;
+  for (const el of document.querySelectorAll('[data-crm]')) el.hidden = el.dataset.crm !== settings.crMethod;
+  renderCompareList();
+  const raw = preCosmicFrame();
+  const cmp = settings.crMethod === 'compare';
+  const c = settings.crOn && raw && crCache?.raw === raw && (crCache.opts.method === 'compare') === cmp ? crCache : null;
   els.crSave.disabled = els.crSaveMask.disabled = !c?.result.pixels;
   if (!raw) { frameView.setCosmicMarks(null); return; }
   if (!settings.crOn) {
@@ -2308,11 +2456,21 @@ function renderCosmic() {
     frameView.setCosmicMarks(null);
     return;
   }
+  if (cmp && (!c || crCmp.error || crCmp.job)) {
+    els.crNote.textContent = crCmp.error || (crCmp.job ? `Comparing the frame with ${crCmp.frames.length} other exposure${crCmp.frames.length === 1 ? '' : 's'}…` : '');
+    if (crCmp.error || !c) { frameView.setCosmicMarks(null); return; }
+  }
+  if (!c) return;
   const r = c.result, o = c.opts;
+  if (cmp) {
+    els.crNote.textContent = (r.pixels ? `Removed ${r.groups} cosmic ray${r.groups === 1 ? '' : 's'} (${r.pixels} pixel${r.pixels === 1 ? '' : 's'})` : 'No cosmic rays found')
+      + ` by comparing ${r.n} frames (the others had ${r.others.join(', ')} pixel${r.others.length === 1 && r.others[0] === 1 ? '' : 's'} hit). Gain ${fmt(o.gain)} e⁻/ADU (${o.from.gain}); ${Math.round(c.ms)} ms.`;
+  } else {
   const sat = r.saturatedStars ? ` ${r.saturatedStars} saturated area${r.saturatedStars === 1 ? '' : 's'} left alone.` : '';
   els.crNote.textContent = (r.pixels
     ? `Removed ${r.groups} cosmic ray${r.groups === 1 ? '' : 's'} (${r.pixels} pixel${r.pixels === 1 ? '' : 's'}) in ${r.iterations} pass${r.iterations === 1 ? '' : 'es'}.`
     : 'No cosmic rays found.') + `${sat} Gain ${fmt(o.gain)} e⁻/ADU (${o.from.gain}), read noise ${fmt(o.readNoise)} e⁻ (${o.from.readNoise}); ${Math.round(c.ms)} ms.`;
+  }
   const view = state.viewFrame;
   if (!settings.crMarks || !r.pixels || view?.rectified) { frameView.setCosmicMarks(null); if (view?.rectified && r.pixels && settings.crMarks) els.crNote.textContent += ' (Circles are not drawn on a rectified frame.)'; return; }
   const d1 = raw.dispAxis === 1;
@@ -2321,26 +2479,31 @@ function renderCosmic() {
 
 /** Save the cleaned frame, or the mask of the pixels replaced, as FITS. */
 function saveCosmic(mask) {
-  const raw = calibratedFrame(state.frameRaw), c = crCache;
+  const raw = preCosmicFrame(), c = crCache;
   if (!raw || c?.raw !== raw || !c.result.pixels) return;
   const r = c.result, o = c.opts;
   const base = (state.fileName || 'frame').replace(/\.(fits?|fts|fz)(\.gz)?$/i, '');
-  const extra = [
+  const extra = o.method === 'compare' ? [
+    ['COSMPIX', r.pixels, 'pixels replaced as cosmic rays'], ['COSMGRP', r.groups, 'cosmic rays (groups of pixels) replaced'],
+    ['COSMMETH', 'compare', 'cosmic rays found by comparing frames'], ['COSMNCMP', r.n, 'frames compared'],
+    ['COSMSIG', o.sigma, 'detection limit (sigma above the median)'], ['COSMTOL', o.tolerance, 'brightness tolerance between frames'], ['COSMGAIN', o.gain, '[e-/ADU] gain used'],
+  ] : [
     ['COSMPIX', r.pixels, 'pixels replaced as cosmic rays'], ['COSMGRP', r.groups, 'cosmic rays (groups of pixels) replaced'],
     ['COSMSIG', o.sigClip, 'L.A.Cosmic detection limit (sigma)'], ['COSMOBJ', o.objLim, 'L.A.Cosmic contrast limit'],
     ['COSMFRAC', o.sigFrac, 'L.A.Cosmic neighbor fraction'], ['COSMGAIN', o.gain, '[e-/ADU] gain used'], ['COSMRDN', o.readNoise, '[e-] read noise used'],
   ];
   const bytes = mask
     ? imageFile(raw.header.cards, r.mask, [raw.width, raw.height], { bitpix: 8, keep: false, extname: 'MASK', extra, history: [`Cosmic-ray mask of ${state.fileName} (1 = replaced), Mira MX Spec`] })
-    : imageFile(raw.header.cards.filter((k) => !(raw.calibrated && k.keyword === 'CALSTAT')), r.data, [raw.width, raw.height], { extra: raw.calibrated ? [...extra, ['CALSTAT', calstat(raw.calibrated), 'calibrations applied: B bias, D dark, F flat']] : extra, history: [...(raw.calibrated ? [`Calibrated by Mira MX Spec (${raw.calibrated.join(', ')})`, ...calibHistory(raw.calibrated)] : []), 'Cosmic rays removed by Mira MX Spec (L.A.Cosmic, van Dokkum 2001)'] });
+    : imageFile(raw.header.cards.filter((k) => !(raw.calibrated && k.keyword === 'CALSTAT') && !(raw.repaired && /^BPM/.test(k.keyword))), r.data, [raw.width, raw.height], { extra: [...(raw.calibrated ? [...extra, ['CALSTAT', calstat(raw.calibrated), 'calibrations applied: B bias, D dark, F flat']] : extra), ...repairCards(raw).extra], history: [...(raw.calibrated ? [`Calibrated by Mira MX Spec (${raw.calibrated.join(', ')})`, ...calibHistory(raw.calibrated)] : []), ...repairCards(raw).history, o.method === 'compare' ? `Cosmic rays removed by Mira MX Spec, comparing ${r.n} frames (Newberry 2012)` : 'Cosmic rays removed by Mira MX Spec (L.A.Cosmic, van Dokkum 2001)'] });
   download(new Blob([bytes], { type: 'application/fits' }), `${base}-${mask ? 'crmask' : 'crclean'}.fits`);
 }
 
-const crInputs = { crSigClip: 'crSigClip', crObjLim: 'crObjLim', crSigFrac: 'crSigFrac', crIterations: 'crIterations', crGain: 'crGain', crReadNoise: 'crReadNoise' };
+const crInputs = { crSigClip: 'crSigClip', crObjLim: 'crObjLim', crSigFrac: 'crSigFrac', crIterations: 'crIterations', crGain: 'crGain', crReadNoise: 'crReadNoise', crGain2: 'crGain', crCmpSigma: 'crCmpSigma', crTolerance: 'crTolerance', crCycles: 'crCycles' };
 /** Put the cosmic-ray settings into the controls. */
 function showCosmicSettings() {
   els.crOn.checked = settings.crOn;
   els.crMarks.checked = settings.crMarks;
+  $('crMethod').value = settings.crMethod;
   for (const [id, key] of Object.entries(crInputs)) $(id).value = (key === 'crGain' || key === 'crReadNoise') && !settings[key] ? '' : String(settings[key]);
 }
 for (const [id, key] of Object.entries(crInputs)) {
@@ -2350,7 +2513,7 @@ for (const [id, key] of Object.entries(crInputs)) {
     const v = el.value.trim() === '' && blankOk ? 0 : Number(el.value);
     const ok = SCHEMA[key][0].check(v);
     if (ok === undefined || (!blankOk && el.value.trim() === '')) { showCosmicSettings(); setStatus(`${el.closest('label').querySelector('span').textContent}: ${el.min}–${el.max || 'any'}`, true); return; }
-    settings[key] = v; saveSettings(); syncCosmic();
+    settings[key] = v; saveSettings(); if (key === 'crGain') showCosmicSettings(); syncCosmic();
   });
 }
 els.crOn.addEventListener('change', () => { settings.crOn = els.crOn.checked; saveSettings(); syncCosmic(); });
@@ -2438,11 +2601,188 @@ function calibratedFrame(raw) {
   return calCache.frame;
 }
 
-/** The frame before rectifying: calibrated, then cleaned of cosmic rays, when those are on. */
-const processedFrame = () => cleanedFrame(calibratedFrame(state.frameRaw));
+// ---------------------------------------------------------------------------
+// Pixel mask (from Mira MX: pixmask.js): the detector's bad pixels and columns,
+// found in a flat, dark or bias or opened from a file, and repaired in frames.
+
+const PM_STORE = 'mira-mx-spec-pixel-mask';
+/** The mask ({width, height, data, ltv}) with its name, or null; kept between visits as a list of defects. */
+const bpm = { mask: null, name: '', version: 0 };
+(() => {
+  try {
+    const j = JSON.parse(localStorage.getItem(PM_STORE) ?? 'null');
+    if (j?.width > 0 && j.height > 0 && typeof j.list === 'string') {
+      bpm.mask = maskFromBoxes(parseDefectList(j.list).boxes, j.width, j.height, j.ltv);
+      bpm.name = String(j.name ?? 'pixel mask');
+    }
+  } catch { /* none kept */ }
+})();
+function savePixelMask() {
+  try {
+    if (!bpm.mask) { localStorage.removeItem(PM_STORE); return; }
+    const list = defectList(bpm.mask);
+    if (list.length > 2e6) { localStorage.removeItem(PM_STORE); return; } // too many defects to keep: it lasts until the page is closed
+    localStorage.setItem(PM_STORE, JSON.stringify({ width: bpm.mask.width, height: bpm.mask.height, ltv: bpm.mask.ltv, name: bpm.name, list }));
+  } catch { /* storage full: the mask lasts until the page is closed */ }
+}
+
+/** Where the mask falls in a frame (null when it does not cover it). */
+const pmPlace = (raw) => (bpm.mask && raw ? maskPlacement(bpm.mask, raw.width, raw.height, headerLtv(raw.header)) : null);
+
+/** A frame with its bad pixels repaired (not kept), or the frame itself when repair is off or the mask does not fit. */
+function repairFrame(raw) {
+  if (!raw || !settings.pmOn || !bpm.mask) return raw;
+  const place = pmPlace(raw);
+  if (!place) return raw;
+  const r = repairImage(raw.data, raw.width, raw.height, maskForImage(bpm.mask, raw.width, raw.height, place), { method: settings.pmRepair });
+  return { ...raw, data: r.data, repaired: { ...r, place, method: settings.pmRepair, name: bpm.name } };
+}
+
+let pmCache = null;
+/** The current frame with its bad pixels repaired (kept until the frame, the mask or the method changes). */
+function repairedFrame(raw) {
+  if (!raw || !settings.pmOn || !bpm.mask) return raw;
+  const key = `${bpm.version}|${settings.pmRepair}`;
+  if (pmCache?.raw !== raw || pmCache.key !== key) pmCache = { raw, key, frame: repairFrame(raw) };
+  return pmCache.frame;
+}
+
+/** HISTORY lines and keywords saying a frame's bad pixels were repaired. */
+function repairCards(f) {
+  const r = f?.repaired;
+  if (!r) return { extra: [], history: [] };
+  return {
+    extra: [['BPM', String(r.name || 'pixel mask').slice(0, 68), 'bad pixel mask used'], ['BPMPIX', r.repaired, 'bad pixels repaired'], ['BPMMETH', r.method, MASK_REPAIR[r.method].toLowerCase().slice(0, 40)]],
+    history: [`Bad pixels ${r.method === 'blank' ? 'blanked' : 'repaired'} by Mira MX Spec with ${r.name || 'a pixel mask'}: ${r.repaired} px`],
+  };
+}
+
+/** The frame before cosmic rays are removed: calibrated, then its bad pixels repaired. */
+const preCosmicFrame = () => repairedFrame(calibratedFrame(state.frameRaw));
+
+/** The frame before rectifying: calibrated, its bad pixels repaired, then cleaned of cosmic rays, when those are on. */
+const processedFrame = () => cleanedFrame(preCosmicFrame());
+
+/** After a change to the mask or its settings: repair again, extract again, and say what was done. */
+function syncPixelMask() { syncCosmic(); renderPixelMask(); }
+
+/** The note, the buttons, and the bad pixels drawn on the frame. */
+function renderPixelMask() {
+  const raw = state.frameRaw, m = bpm.mask;
+  for (const id of ['pmSave', 'pmSaveList', 'pmClear']) $(id).disabled = !m;
+  const masters = calib.masters;
+  $('pmFindMaster').disabled = !(settings.pmFind === 'flat' ? masters?.flat : masters?.dark ?? masters?.bias);
+  $('pmFindShown').disabled = !raw;
+  for (const el of document.querySelectorAll('[data-pm]')) el.hidden = el.dataset.pm !== settings.pmFind;
+  const place = pmPlace(raw);
+  let note;
+  if (!m) note = 'No mask. Find the defects of a flat (or a dark or bias), or open a mask.';
+  else {
+    note = `${bpm.name}: ${maskSummary(m).text} of ${m.width} × ${m.height}.`;
+    if (raw && !place) note += ` It doesn't fit this frame (${raw.width} × ${raw.height}), so nothing is repaired.`;
+    else if (raw && settings.pmOn) {
+      const r = pmCache?.raw === calibratedFrame(raw) ? pmCache.frame?.repaired : null;
+      if (r) note += ` ${r.repaired.toLocaleString('en-US')} pixel${r.repaired === 1 ? '' : 's'} ${r.method === 'blank' ? 'blanked' : 'repaired'} in the frame${r.unrepaired ? `, ${r.unrepaired} left blank (no good pixel near)` : ''}${place.how === 'ltv' ? ` (placed at ${place.dx}, ${place.dy} by LTV)` : ''}.`;
+    } else if (raw) note += ' Repair is off.';
+  }
+  $('pmNote').textContent = note;
+  // The bad pixels on the frame, in frame coordinates (along the dispersion, along the slit)
+  const view = state.viewFrame;
+  if (!m || !place || !settings.pmShow || !raw || view?.rectified) { frameView.setBadPixels(null); return; }
+  const bad = badIndices(maskForImage(m, raw.width, raw.height, place));
+  const d1 = raw.dispAxis === 1, w = raw.width, n = Math.min(bad.length, 200000), marks = new Array(n);
+  for (let k = 0; k < n; k++) { const i = bad[k], x = i % w, y = (i - x) / w; marks[k] = d1 ? { d: x, s: y } : { d: y, s: x }; }
+  frameView.setBadPixels(marks);
+}
+
+/** Add defects found in a frame to the mask (a mask of another size is replaced). */
+function addDefects(f, from) {
+  const o = { kind: settings.pmFind, sigma: settings.pmSigma, percent: settings.pmPercent, lines: settings.pmLines, grow: settings.pmGrow };
+  const r = findDefects(f.data, f.width, f.height, o);
+  const ltv = headerLtv(f.header);
+  const same = bpm.mask && bpm.mask.width === f.width && bpm.mask.height === f.height && bpm.mask.ltv.x === ltv.x && bpm.mask.ltv.y === ltv.y;
+  if (!same) { bpm.mask = newMask(f.width, f.height, ltv); bpm.name = `defects of ${from}`; }
+  else bpm.name = bpm.name.startsWith('defects of ') && !bpm.name.includes(from) ? `${bpm.name} and ${from}` : bpm.name;
+  for (let i = 0; i < r.data.length; i++) if (r.data[i]) bpm.mask.data[i] = 1;
+  bpm.version++; savePixelMask(); syncPixelMask();
+  const what = settings.pmFind === 'flat' ? `${r.hot} hot, ${r.cold} dead` : `${r.hot} hot, ${r.cold} cold`;
+  setStatus(`${from}: ${what}${r.blank ? `, ${r.blank} blank` : ''} pixels${r.columns || r.rows ? `, ${r.columns} whole column${r.columns === 1 ? '' : 's'} and ${r.rows} row${r.rows === 1 ? '' : 's'}` : ''}${same ? ' added to the mask' : ''}`);
+}
+
+$('pmFindFile').addEventListener('click', async () => {
+  let files;
+  try { files = await pickFitsFiles(`Choose a ${settings.pmFind === 'flat' ? 'flat' : 'dark or bias'} to find the defects of`); } catch (err) { setStatus(err.message, true); return; }
+  for (const file of files.slice(0, 10)) {
+    try { addDefects(await readFrameFile(file), file.name); } catch (err) { setStatus(`Could not find the defects of ${file.name}: ${err.message}`, true); }
+  }
+});
+$('pmFindMaster').addEventListener('click', () => {
+  const m = calib.masters, kind = settings.pmFind === 'flat' ? 'flat' : m?.dark ? 'dark' : 'bias', mm = m?.[kind];
+  if (!mm) return;
+  addDefects({ data: mm.data, width: mm.width, height: mm.height, header: calib.sets[kind][0]?.header }, `the master ${kind}`);
+});
+$('pmFindShown').addEventListener('click', () => { if (state.frameRaw) addDefects(state.frameRaw, state.fileName || 'the frame'); });
+
+$('pmOpen').addEventListener('click', () => {
+  const input = Object.assign(document.createElement('input'), { type: 'file', accept: '.fits,.fit,.fts,.fz,.gz,.txt,.dat,.lst,.list,.pix,text/plain,application/fits' });
+  input.addEventListener('change', async () => {
+    const file = input.files[0];
+    if (!file) return;
+    try {
+      const buf = await file.arrayBuffer();
+      const head = new TextDecoder().decode(new Uint8Array(buf, 0, Math.min(buf.byteLength, 9)));
+      if (head === 'SIMPLE  =' || /\.(fits?|fts|fz|gz)$/i.test(file.name)) {
+        const f = await readFrameFile({ name: file.name, buffer: buf });
+        bpm.mask = maskFromImage(f.data, f.width, f.height, { zeroBad: settings.pmZeroBad, ltv: headerLtv(f.header) });
+      } else {
+        const { boxes, bad } = parseDefectList(new TextDecoder().decode(buf));
+        if (!boxes.length) throw new Error('no defects in it (one per line: x1 x2 y1 y2, or x y)');
+        const raw = state.frameRaw;
+        const w = raw?.width ?? Math.max(...boxes.map((b) => b.x2 + 1)), h = raw?.height ?? Math.max(...boxes.map((b) => b.y2 + 1));
+        bpm.mask = maskFromBoxes(boxes, w, h, raw ? headerLtv(raw.header) : undefined);
+        if (bad.length) setStatus(`${file.name}: line${bad.length === 1 ? '' : 's'} ${bad.slice(0, 5).join(', ')}${bad.length > 5 ? '…' : ''} could not be read`, true);
+      }
+      bpm.name = file.name; bpm.version++; savePixelMask(); syncPixelMask();
+    } catch (err) { setStatus(`Could not open the mask ${file.name}: ${err.message}`, true); }
+  });
+  input.click();
+});
+$('pmSave').addEventListener('click', () => {
+  const m = bpm.mask;
+  if (!m) return;
+  const extra = [['BPMPIX', maskSummary(m).pixels, 'bad pixels (value 1)']];
+  if (m.ltv.x || m.ltv.y) extra.push(['LTV1', m.ltv.x, 'physical-to-image offset'], ['LTV2', m.ltv.y, 'physical-to-image offset']);
+  const bytes = imageFile([], m.data, [m.width, m.height], { bitpix: 8, keep: false, extname: 'MASK', extra, history: [`Bad pixel mask (1 = bad, 0 = good), Mira MX Spec: ${bpm.name}`.slice(0, 72)] });
+  download(new Blob([bytes], { type: 'application/fits' }), `${fileBase(bpm.name.replace(/^defects of /, '').split(' and ')[0])}-bpm.fits`);
+});
+$('pmSaveList').addEventListener('click', () => {
+  if (!bpm.mask) return;
+  const text = defectList(bpm.mask, [`Bad pixel list made by Mira MX Spec: ${bpm.name}`, `${bpm.mask.width} x ${bpm.mask.height}`]);
+  download(new Blob([text], { type: 'text/plain' }), `${fileBase(bpm.name.replace(/^defects of /, '').split(' and ')[0])}-bpm.txt`);
+});
+$('pmClear').addEventListener('click', () => { bpm.mask = null; bpm.name = ''; bpm.version++; savePixelMask(); syncPixelMask(); });
+
+const pmInputs = { pmSigma: 'pmSigma', pmPercent: 'pmPercent', pmGrow: 'pmGrow' };
+function showPixelMaskSettings() {
+  for (const id of ['pmOn', 'pmLines', 'pmShow', 'pmZeroBad']) $(id).checked = settings[id];
+  for (const id of ['pmFind', 'pmRepair']) $(id).value = settings[id];
+  for (const id of Object.keys(pmInputs)) $(id).value = String(settings[id]);
+}
+for (const id of Object.keys(pmInputs)) {
+  $(id).addEventListener('change', () => {
+    const el = $(id), v = Number(el.value);
+    if (el.value.trim() === '' || SCHEMA[id][0].check(v) === undefined) { showPixelMaskSettings(); setStatus(`${el.closest('label').querySelector('span').textContent}: ${el.min}–${el.max}`, true); return; }
+    settings[id] = v; saveSettings();
+  });
+}
+for (const id of ['pmFind', 'pmRepair']) $(id).addEventListener('change', () => { settings[id] = $(id).value; saveSettings(); id === 'pmRepair' ? syncPixelMask() : renderPixelMask(); });
+$('pmOn').addEventListener('change', () => { settings.pmOn = $('pmOn').checked; saveSettings(); syncPixelMask(); });
+$('pmShow').addEventListener('change', () => { settings.pmShow = $('pmShow').checked; saveSettings(); renderPixelMask(); });
+for (const id of ['pmLines', 'pmZeroBad']) $(id).addEventListener('change', () => { settings[id] = $(id).checked; saveSettings(); });
+showPixelMaskSettings();
 
 /** After a change to the masters or the settings: calibrate again, extract again, and say what was done. */
-function syncCalib() { syncCosmic(); renderCalib(); }
+function syncCalib() { syncCosmic(); renderCalib(); renderPixelMask(); }
 
 /** What a set of calibration frames is, in a few words. */
 function setWords(kind) {
@@ -2571,6 +2911,8 @@ async function combineChosen() {
       frames = frames.map((f) => calibrateOther(f));
       steps = frames[0].calibrated ?? null;
     }
+    frames = frames.map((f) => repairFrame(f));
+    const fixed = repairCards(frames[0]);
     const method = settings.calibCombine, scale = settings.calibScale;
     const r = combineFrames(frames, { method, sigma: settings.calibSigma, scale });
     const extra = [['NCOMBINE', frames.length, 'frames combined']];
@@ -2578,6 +2920,7 @@ async function combineChosen() {
     if (steps) extra.push(['CALSTAT', calstat(steps), 'calibrations applied: B bias, D dark, F flat']);
     const hist = [`${frames.length} frames combined by Mira MX Spec (${COMBINE_METHODS[method].toLowerCase()}${scale === 'none' ? '' : `, scaled by ${scale === 'exposure' ? 'exposure time' : 'median'}`})`];
     if (steps) hist.push(`Each calibrated first (${steps.join(', ')})`, ...calibHistory(steps));
+    if (frames[0].repaired) { extra.push(...fixed.extra.slice(0, 1), fixed.extra[2]); hist.push(`Bad pixels of each ${frames[0].repaired.method === 'blank' ? 'blanked' : 'repaired'} first, with ${frames[0].repaired.name}`); }
     for (const f of frames.slice(0, 50)) hist.push(`  ${f.name}`);
     const bytes = newFrameFile(frames[0].header.cards, r.data, r.width, r.height, extra, hist);
     await openMadeFrame(bytes, `${fileBase(frames[0].name)}-combined.fits`);
@@ -2592,7 +2935,7 @@ function renderArith() {
   list.innerHTML = '';
   const row = (letter, text, title = text) => { const li = document.createElement('li'); li.innerHTML = '<b></b><span></span>'; li.firstChild.textContent = letter; li.lastChild.textContent = text; li.lastChild.title = title; list.append(li); };
   if (f) {
-    const p = processedFrame(), how = [p.calibrated ? 'calibrated' : '', p.cosmic ? 'cosmic rays removed' : ''].filter(Boolean).join(', ');
+    const p = processedFrame(), how = [p.calibrated ? 'calibrated' : '', p.repaired ? 'bad pixels repaired' : '', p.cosmic ? 'cosmic rays removed' : ''].filter(Boolean).join(', ');
     row('A', `${state.fileName}${how ? ` (${how})` : ''}`);
   }
   arith.frames.forEach((g, i) => row(imageLetter(i + 1), `${g.name}${f && (g.width !== f.width || g.height !== f.height) ? ` — ${g.width} × ${g.height}, not the frame's size` : ''}`));
@@ -4332,12 +4675,138 @@ async function saveHeaders() {
   if (files.length > 1) setStatus(`Saved ${n} of ${files.length} files with their changed headers`, n < files.length);
 }
 
-/** Save › File as FITS… (Ctrl+Shift+S): the whole open file with its headers as edited, as a new file. */
+/** The image HDU Save file as can save on its own: the one shown, when it is an image of 2 axes or more. */
+function saveAsImageHdu() {
+  const hdu = state.fits?.hdus[state.source?.hdu ?? -1];
+  if (!hdu?.isImage) return null;
+  const s = imageShape(hdu);
+  return s.width > 1 && s.height > 1 ? hdu : null;
+}
+
+/** Save › File as FITS… (Ctrl+Shift+S): the whole open file with its headers as edited, or the image shown on its own, cropped if wished. */
 async function saveFileAs() {
   setSaveMenu(false);
   if (!state.fits) { setStatus('Open a file first'); return; }
-  await saveFileHeaders(state.fits, state.fileName, { asNew: true });
+  const hdu = saveAsImageHdu();
+  if (!hdu) { await saveFileHeaders(state.fits, state.fileName, { asNew: true }); return; }
+  const n = state.fits.hdus.length, s = imageShape(hdu);
+  $('saveAsSub').textContent = state.fileName;
+  $('saWholeLabel').textContent = `The whole file (${n > 1 ? `all ${n} HDUs` : 'its one HDU'}), headers as edited`;
+  $('saImageLabel').textContent = `This image only (HDU ${hdu.index}${hdu.name ? ` ${hdu.name}` : ''}, ${s.width} × ${s.height}${s.planes > 1 ? ` × ${s.planes}` : ''})`;
+  document.querySelector('input[name="saWhat"][value="file"]').checked = true;
+  $('saPlaneRow').hidden = s.planes < 2;
+  if (s.planes > 1) $('saPlane').replaceChildren(new Option(`This plane (${(state.source.plane ?? 0) + 1} of ${s.planes})`, 'current'), new Option(`All ${s.planes} planes`, 'all'));
+  $('saCrop').checked = false;
+  setCropFields(0, s.width - 1, 0, s.height - 1);
+  delete $('saName').dataset.touched;
+  syncSaveAs({ rename: true });
+  $('saveAsDialog').showModal();
 }
+
+function setCropFields(x0, x1, y0, y1) {
+  $('saX1').value = String(x0 + 1); $('saX2').value = String(x1 + 1);
+  $('saY1').value = String(y0 + 1); $('saY2').value = String(y1 + 1);
+}
+
+/** What Save file as would save: {hdu, what, plane, crop} or {error}. */
+function saveAsPlan() {
+  const hdu = saveAsImageHdu();
+  if (!hdu) return { error: 'No image to save.' };
+  const what = document.querySelector('input[name="saWhat"]:checked').value;
+  if (what === 'file') return { hdu, what };
+  const s = imageShape(hdu);
+  const plane = s.planes > 1 && $('saPlane').value === 'all' ? null : (s.planes > 1 ? state.source.plane ?? 0 : 0);
+  let crop = null;
+  if ($('saCrop').checked) {
+    const v = ['saX1', 'saX2', 'saY1', 'saY2'].map((id) => Math.round(Number($(id).value)));
+    if (v.some((x) => !Number.isFinite(x))) return { hdu, what, error: 'Type the columns and rows to keep.' };
+    const [xa, xb] = [Math.min(v[0], v[1]), Math.max(v[0], v[1])], [ya, yb] = [Math.min(v[2], v[3]), Math.max(v[2], v[3])];
+    if (xa < 1 || ya < 1 || xb > s.width || yb > s.height) return { hdu, what, error: `The image is ${s.width} × ${s.height}: X runs from 1 to ${s.width} and Y from 1 to ${s.height}.` };
+    crop = { x0: xa - 1, y0: ya - 1, width: xb - xa + 1, height: yb - ya + 1 };
+    if (crop.width === s.width && crop.height === s.height) crop = null;
+  }
+  return { hdu, what, plane, crop };
+}
+
+/** The summary and the file name, after any change in the dialog. */
+function syncSaveAs({ rename = false } = {}) {
+  const p = saveAsPlan();
+  const image = p.what === 'image';
+  for (const el of $('saImageBox').querySelectorAll('input, select, button')) el.disabled = !image;
+  for (const el of $('saImageBox').querySelectorAll('.sa-crop input')) el.disabled = !image || !$('saCrop').checked;
+  const frameShown = !!(state.frameRaw && state.frameRaw.source?.hdu === p.hdu?.index && !state.viewFrame?.rectified);
+  $('saShown').disabled = $('saAperture').disabled = !image || !frameShown;
+  const sum = $('saSummary');
+  sum.classList.toggle('error', !!p.error);
+  $('saGo').disabled = !!p.error;
+  let suffix = '-copy';
+  if (p.error) sum.textContent = p.error;
+  else if (!image) {
+    const edited = state.fits.hdus.some((h) => h.edited);
+    sum.textContent = `Every HDU of ${state.fileName}, the data copied exactly${edited ? ', with the header changes' : ': no header has been changed, so this is a copy of the file'}.`;
+    suffix = edited ? '-edited' : '-copy';
+  } else {
+    const s = imageShape(p.hdu), w = p.crop?.width ?? s.width, h = p.crop?.height ?? s.height;
+    const n = p.plane === null ? s.planes : 1;
+    const type = p.hdu.compressed ? '32-bit floating point (decompressed)' : { 8: '8-bit integer', 16: '16-bit integer', 32: '32-bit integer', 64: '64-bit integer', '-32': '32-bit floating point', '-64': '64-bit floating point' }[p.hdu.bitpix];
+    sum.textContent = `${w} × ${h}${n > 1 ? ` × ${n} planes` : ''}, ${type}${p.hdu.compressed ? '' : ', the stored values copied exactly'}${p.crop ? `; columns ${p.crop.x0 + 1}–${p.crop.x0 + w}, rows ${p.crop.y0 + 1}–${p.crop.y0 + h}, with CRPIX and LTV moved to match` : ''}. The header is as ${p.hdu.edited ? 'edited' : 'in the file'}.`;
+    suffix = `${p.hdu.index ? `-hdu${p.hdu.index}` : ''}${s.planes > 1 && p.plane !== null ? `-plane${p.plane + 1}` : ''}${p.crop ? '-crop' : ''}` || '-image';
+  }
+  if (rename || !$('saName').dataset.touched) $('saName').value = `${fileBase(state.fileName.replace(/\.(gz|fz|bz2)$/i, ''))}${suffix}.fits`;
+}
+
+async function doSaveAs() {
+  const p = saveAsPlan();
+  if (p.error) return;
+  let name = $('saName').value.trim() || `${fileBase(state.fileName)}.fits`;
+  if (!/\.(fits?|fts)$/i.test(name)) name += '.fits';
+  if (p.what === 'file') {
+    $('saveAsDialog').close();
+    const { bytes, unchanged } = saveWholeFile(state.fits.buffer, state.fits.hdus);
+    if (await download(new Blob([bytes], { type: 'application/fits' }), name)) {
+      for (const h of state.fits.hdus) h.dirty = false;
+      if (unchanged.length) setStatus(`${els.status.textContent} (HDU ${unchanged.join(', ')} is tile-compressed: its header edits can't be stored with it, so it was copied as it was)`);
+      syncHeaderSave();
+    }
+    return;
+  }
+  const { hdu, plane, crop } = p;
+  const s = imageShape(hdu);
+  const history = [`Saved by Mira MX Spec from ${state.fileName}${hdu.index ? ` HDU ${hdu.index}` : ''}`];
+  if (s.planes > 1) history.push(plane === null ? 'All planes' : `Plane ${plane + 1} of ${s.planes}`);
+  if (crop) history.push(`Cropped to [${crop.x0 + 1}:${crop.x0 + crop.width}, ${crop.y0 + 1}:${crop.y0 + crop.height}]`);
+  let bytes;
+  try {
+    const pixels = hdu.compressed ? readImagePlane(state.fits.buffer, hdu, plane ?? 0) : null;
+    bytes = saveImage({ buffer: state.fits.buffer, hdu, plane: hdu.compressed ? 0 : plane, crop, pixels, history });
+  } catch (err) { console.error(err); $('saSummary').textContent = `Could not save: ${err.message}`; $('saSummary').classList.add('error'); return; }
+  $('saveAsDialog').close();
+  await download(new Blob([bytes], { type: 'application/fits' }), name);
+}
+
+$('saveAsDialog').addEventListener('change', (e) => { if (e.target.id !== 'saName') syncSaveAs(); });
+$('saveAsDialog').addEventListener('input', (e) => { if (e.target.id === 'saName') $('saName').dataset.touched = '1'; else if (e.target.closest('.sa-crop')) syncSaveAs(); });
+$('saCancel').addEventListener('click', () => $('saveAsDialog').close());
+$('saGo').addEventListener('click', doSaveAs);
+$('saName').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doSaveAs(); } });
+$('saAll').addEventListener('click', () => { const s = imageShape(saveAsImageHdu()); setCropFields(0, s.width - 1, 0, s.height - 1); $('saCrop').checked = false; syncSaveAs(); });
+$('saShown').addEventListener('click', () => {
+  const f = state.frameRaw, s = imageShape(saveAsImageHdu());
+  const { from, to } = frameView.cols ?? { from: 0, to: nDispOf(f) };
+  const d0 = Math.max(0, Math.floor(from)), d1 = Math.min(nDispOf(f) - 1, Math.ceil(to) - 1);
+  if (f.dispAxis === 1) setCropFields(d0, d1, 0, s.height - 1); else setCropFields(0, s.width - 1, d0, d1);
+  $('saCrop').checked = true; syncSaveAs();
+});
+$('saAperture').addEventListener('click', () => {
+  const f = state.frameRaw, s = imageShape(saveAsImageHdu()), nS = nSpatOf(f);
+  const c = ex.trace?.center ?? [ex.center];
+  let lo = Infinity, hi = -Infinity;
+  for (const v of c) { if (v < lo) lo = v; if (v > hi) hi = v; }
+  const reach = ex.whole ? nS : (ex.sky === 'none' ? Math.max(ex.lower, ex.upper) : Math.max(ex.lower, ex.upper, ex.skyOuter)) + 3;
+  const s0 = Math.max(0, Math.floor(lo - reach)), s1 = Math.min(nS - 1, Math.ceil(hi + reach));
+  if (f.dispAxis === 1) setCropFields(0, s.width - 1, s0, s1); else setCropFields(s0, s1, 0, s.height - 1);
+  $('saCrop').checked = true; syncSaveAs();
+});
 els.saveFileAs.addEventListener('click', saveFileAs);
 
 els.headerBtn.addEventListener('click', showHeader);
@@ -4359,7 +4828,7 @@ els.specSelect.addEventListener('change', () => {
 
 document.addEventListener('keydown', (e) => {
   const t = e.target;
-  if ((t instanceof HTMLInputElement && !['checkbox', 'radio', 'button'].includes(t.type)) || t instanceof HTMLSelectElement || els.headerDialog.open || tableDlg.open || $('sampDialog').open || $('plannerDialog').open || $('legalDialog').open || $('lineCloseDialog').open || $('confirmDialog').open) return;
+  if ((t instanceof HTMLInputElement && !['checkbox', 'radio', 'button'].includes(t.type)) || t instanceof HTMLSelectElement || els.headerDialog.open || tableDlg.open || $('sampDialog').open || $('plannerDialog').open || $('tkDialog').open || $('saveAsDialog').open || $('legalDialog').open || $('lineCloseDialog').open || $('confirmDialog').open) return;
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); chooseFile(); return; }
   if (mod && !e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); saveSame(); return; }
