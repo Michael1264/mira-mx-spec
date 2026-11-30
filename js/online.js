@@ -1,5 +1,6 @@
 /**
- * The Online data window: find spectra in the SDSS, MAST and ESO archives,
+ * The Online data window: find spectra in the SDSS, MAST and ESO archives (the
+ * Star and Sky image tabs are in sky-pane.js),
  * look up an object's redshift in SIMBAD and NED, fetch laboratory line
  * wavelengths from NIST, and open standard-star flux tables.
  *
@@ -167,6 +168,8 @@ export function initOnline(ctx) {
     const tab = el.tabs.find((t) => t.getAttribute('aria-selected') === 'true');
     if (tab?.id === 'tabSpectra') el.search.click();
     else if (tab?.id === 'tabRedshift') el.zLookup.click();
+    else if (tab?.id === 'tabStar') $('starLookup').click();
+    else if (tab?.id === 'tabSky') $('skyGet').click();
   });
 
   // ---------------------------------------------------------- spectra
@@ -379,5 +382,9 @@ export function initOnline(ctx) {
   el.stdOpen.addEventListener('click', () => openStar(false));
   el.stdOverlay.addEventListener('click', () => openStar(true));
 
-  return { toggle: () => setOpen(!el.dialog.open), isOpen: () => el.dialog.open };
+  return {
+    toggle: () => setOpen(!el.dialog.open), isOpen: () => el.dialog.open,
+    // For the Star and Sky image tabs (sky-pane.js)
+    targetPosition, status, fail, busy, begin,
+  };
 }

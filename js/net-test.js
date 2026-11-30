@@ -9,6 +9,7 @@
  * dependencies.
  */
 
+import { VIZIER_SERVERS, vizierUrl, finderUrl } from './sky.js';
 import { SESAME_URL, SESAME_MIRROR, MAST_RESOLVER_URL, NED_LOOKUP_URL, sdssSearchUrl, MAST_API, esoSearchUrl, nistUrl, CALSPEC } from './remote.js';
 
 /** What the test asks: the name resolvers, and each archive, for a little about M42. */
@@ -21,6 +22,9 @@ export function netTestTargets() {
     { label: 'SDSS SkyServer (spectra)', url: sdssSearchUrl(83.822, -5.391, 30, 1) },
     { label: 'MAST archive (Hubble, JWST, IUE)', url: `${MAST_API}?request=${encodeURIComponent(JSON.stringify({ service: 'Mast.Name.Lookup', params: { input: 'M42', format: 'json' } }))}` },
     { label: 'ESO archive (spectra)', url: esoSearchUrl(83.822, -5.391, 30, 1) },
+    { label: 'VizieR at CDS (star facts)', url: vizierUrl(VIZIER_SERVERS[0].url, 'I/259/tyc2', 83.822, -5.391, 30, 1) },
+    { label: 'VizieR mirror at Harvard', url: vizierUrl(VIZIER_SERVERS[1].url, 'I/259/tyc2', 83.822, -5.391, 30, 1) },
+    { label: 'CDS hips2fits (sky images)', url: finderUrl({ hips: 'CDS/P/DSS2/red', ra: 83.822, dec: -5.391, fovArcmin: 1, pixels: 16 }) },
     { label: 'NIST atomic lines', url: nistUrl('H I', 6500, 6600) },
     { label: 'STScI CALSPEC standards', url: `${CALSPEC}/` },
     { label: 'JPL Horizons (solar system)', url: 'https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27499%27&MAKE_EPHEM=%27NO%27&OBJ_DATA=%27YES%27' },
