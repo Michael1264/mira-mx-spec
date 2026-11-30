@@ -44,25 +44,169 @@ export function imageKind(buffer) {
   return { kind: 'error', message: text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim() || 'no image returned' };
 }
 
+/** How a keyword in the slit-angle list is read (Settings › Slit position angle). */
+export const SLIT_PA_KINDS = {
+  sky: 'Sky PA (N through E)',
+  rotator: 'Rotator angle + offset',
+  parallactic: 'Parallactic angle',
+  wcs: 'From the 2-D WCS',
+};
+
+/**
+ * The keywords the slit's position angle is read from, first found first: the slit's angle on the sky
+ * (ESO's long keywords are written without HIERARCH), then the rotator's angle plus the instrument's
+ * offset (each row has its own offset, in degrees, added to the keyword's value), the parallactic angle
+ * (right when the slit was set at it, as is usual), and last the direction of the slit in the frame's WCS.
+ * ESO ADA POSANG is not in the list: it is the slit's angle on FORS but 90° from it on EFOSC2.
+ */
+export const DEFAULT_SLIT_PA_KEYS = [
+  { key: 'SLITPA', kind: 'sky', offset: 0 },
+  { key: 'SLIT_PA', kind: 'sky', offset: 0 },
+  { key: 'ESO INS SLIT POSANG', kind: 'sky', offset: 0 },
+  { key: 'POSANGLE', kind: 'sky', offset: 0 },
+  { key: 'POSANG', kind: 'sky', offset: 0 },
+  { key: 'PA', kind: 'sky', offset: 0 },
+  { key: 'SKYPA', kind: 'sky', offset: 0 },
+  { key: 'ROTANGLE', kind: 'rotator', offset: 0 },
+  { key: 'ROTPA', kind: 'rotator', offset: 0 },
+  { key: 'ROTPOSN', kind: 'rotator', offset: 0 },
+  { key: 'PARANG', kind: 'parallactic', offset: 0 },
+  { key: 'WCS', kind: 'wcs', offset: 0 },
+];
+
+/** A keyword as typed in the list: upper case, single spaces, without a leading HIERARCH. */
+export function normalizeSlitKey(k) {
+  return String(k ?? '').trim().toUpperCase().replace(/^HIERARCH\s+/, '').replace(/\s+/g, ' ');
+}
+
+/** Check a slit-angle list read from settings: [{key, kind, offset}], at most 40 rows; null if it isn't one. */
+export function checkSlitPaKeys(v) {
+  if (!Array.isArray(v) || v.length > 40) return null;
+  const out = [];
+  for (const r of v) {
+    if (!r || typeof r !== 'object' || !(r.kind in SLIT_PA_KINDS)) return null;
+    const key = r.kind === 'wcs' ? 'WCS' : normalizeSlitKey(r.key);
+    if (!key || key.length > 68 || !/^[A-Z0-9 _\-.]+$/.test(key)) return null;
+    const offset = r.offset === undefined ? 0 : Number(r.offset);
+    if (!Number.isFinite(offset) || Math.abs(offset) > 360) return null;
+    out.push({ key, kind: r.kind, offset: r.kind === 'wcs' ? 0 : offset });
+  }
+  return out;
+}
+
+/** An angle in degrees as a slit's position angle: a slit has two ends, so 0 to 180 (0 inclusive). */
+export function slitAngle(deg) {
+  const a = ((deg % 180) + 180) % 180;
+  return Math.abs(a - 180) < 1e-9 ? 0 : Math.round(a * 1e6) / 1e6;
+}
+
+const headerNumber = (h, k) => {
+  const v = h?.get(k);
+  if (v === undefined || v === null || String(v).trim() === '') return null;
+  const n = typeof v === 'number' ? v : parseFloat(String(v).replace(/["″°]/g, ''));
+  return Number.isFinite(n) ? n : null;
+};
+
+/**
+ * The direction of the slit on the sky from a frame's WCS: the position angle (east of north) of the
+ * frame's spatial axis, the one across the dispersion (DISPAXIS, else a wavelength CTYPE, else the
+ * longer axis is the dispersion; dispAxis, when given, says it). Read from the CD matrix, else PCi_j with CDELTi, else CROTA2 with
+ * CDELTi. Null when the header has no celestial WCS (RA and DEC axes), or one with pixels larger
+ * than a tenth of a degree (raw frames that keep binning in CDELTi).
+ * @returns {{pa: number, axis: number, from: string}|null}
+ */
+export function slitPaFromWcs(h, dispAxis = null) {
+  if (!h) return null;
+  const n = headerNumber(h, 'WCSAXES') ?? headerNumber(h, 'NAXIS') ?? 2;
+  const axes = Array.from({ length: Math.max(2, Math.min(n, 9)) }, (_, i) => i + 1);
+  const ctype = (i) => String(h.get(`CTYPE${i}`) ?? '').toUpperCase();
+  const ra = axes.find((i) => /^(RA--|GLON|ELON)/.test(ctype(i)) || /^RA\b/.test(ctype(i)));
+  const dec = axes.find((i) => /^(DEC-|GLAT|ELAT)/.test(ctype(i)) || /^DEC\b/.test(ctype(i)));
+  if (!ra || !dec) return null;
+  // The pixel axis along the slit: across the dispersion
+  let disp = dispAxis === 1 || dispAxis === 2 ? dispAxis : headerNumber(h, 'DISPAXIS');
+  if (disp !== 1 && disp !== 2) {
+    disp = [1, 2].find((i) => /^(WAVE|AWAV|LINEAR|FREQ|LAMBDA|VRAD|VOPT|ZOPT)/.test(ctype(i))) ?? null;
+    if (!disp) {
+      const w = headerNumber(h, 'NAXIS1') ?? 0, ht = headerNumber(h, 'NAXIS2') ?? 0;
+      disp = ht > w ? 2 : 1;
+    }
+  }
+  const j = disp === 1 ? 2 : 1;
+  /** Element (i, j) of the matrix from pixels to degrees, and what it came from. */
+  let from = '';
+  const cd = (i, k) => headerNumber(h, `CD${i}_${k}`);
+  const cdelt = (i) => headerNumber(h, `CDELT${i}`) ?? 1;
+  let m;
+  if ([ra, dec].some((i) => axes.some((k) => cd(i, k) !== null))) {
+    m = (i, k) => cd(i, k) ?? 0; from = 'CD matrix';
+  } else if ([ra, dec].some((i) => axes.some((k) => headerNumber(h, `PC${i}_${k}`) !== null))) {
+    m = (i, k) => cdelt(i) * (headerNumber(h, `PC${i}_${k}`) ?? (i === k ? 1 : 0)); from = 'PC matrix';
+  } else {
+    if (headerNumber(h, 'CDELT1') === null && headerNumber(h, 'CDELT2') === null) return null;
+    // CROTA2 (AIPS): CD = [[CDELT1 cos ρ, −CDELT2 sin ρ], [CDELT1 sin ρ, CDELT2 cos ρ]], for the axes of RA and DEC
+    const rho = ((headerNumber(h, `CROTA${dec}`) ?? headerNumber(h, `CROTA${ra}`) ?? 0) * Math.PI) / 180;
+    const c = Math.cos(rho), s = Math.sin(rho);
+    m = (i, k) => {
+      if (i === ra) return k === ra ? cdelt(ra) * c : k === dec ? -cdelt(dec) * s : 0;
+      if (i === dec) return k === ra ? cdelt(ra) * s : k === dec ? cdelt(dec) * c : 0;
+      return 0;
+    };
+    from = headerNumber(h, `CROTA${dec}`) !== null || headerNumber(h, `CROTA${ra}`) !== null ? 'CROTA2' : 'CDELT';
+  }
+  // A step along pixel axis j: east (RA grows to the east) and north, in degrees
+  const east = m(ra, j), north = m(dec, j);
+  const step = Math.hypot(east, north);
+  if (!(step > 0) || step > 0.1) return null;
+  return { pa: slitAngle((Math.atan2(east, north) * 180) / Math.PI), axis: j, from };
+}
+
+/**
+ * The slit's position angle from the header, by the list of keywords (first found first).
+ * @param {{get: (k: string) => any}|null} h
+ * @param {{keys?: {key: string, kind: string, offset?: number}[], dispAxis?: number|null}} [o]
+ *   keys: the list of Settings; dispAxis: the frame's dispersion axis, for the WCS
+ * @returns {{pa: number, key: string, kind: string, raw: number|null, note: string}|null}
+ *   raw: the keyword's value; note: how the angle was made from it
+ */
+export function slitPaFromHeader(h, { keys = DEFAULT_SLIT_PA_KEYS, dispAxis = null } = {}) {
+  if (!h) return null;
+  for (const { key, kind, offset = 0 } of keys) {
+    if (kind === 'wcs') {
+      const w = slitPaFromWcs(h, dispAxis);
+      if (w) return { pa: w.pa, key: 'WCS', kind, raw: null, note: `the slit along axis ${w.axis}, ${w.from}` };
+      continue;
+    }
+    const k = normalizeSlitKey(key);
+    const v = headerNumber(h, k);
+    if (v === null) continue;
+    const off = Number(offset) || 0;
+    const plus = off ? ` ${off > 0 ? '+' : '−'} ${Math.abs(off)}°` : '';
+    const note = kind === 'rotator' ? `rotator angle${plus ? `, ${k}${plus}` : ', with no instrument offset set'}`
+      : kind === 'parallactic' ? `parallactic angle${plus ? `${plus}` : ''}: assumes the slit was set at it`
+        : plus ? `${k}${plus}` : '';
+    return { pa: slitAngle(v + off), key: k, kind, raw: v, note };
+  }
+  return null;
+}
+
 /**
  * The slit as the header has it: position angle (degrees east of north), width and length (arcseconds),
- * each null when the header doesn't say.
+ * each null when the header doesn't say; paFrom: the keyword the angle came from, and how.
  * @param {{get: (k: string) => any}|null} h
+ * @param {Parameters<typeof slitPaFromHeader>[1]} [o]  the keyword list and rotator offset (Settings)
  */
-export function slitFromHeader(h) {
+export function slitFromHeader(h, o) {
   const num = (keys) => {
-    for (const k of keys) {
-      const v = h?.get(k);
-      if (v === undefined || v === null || String(v).trim() === '') continue;
-      const n = typeof v === 'number' ? v : parseFloat(String(v).replace(/["″]/g, ''));
-      if (Number.isFinite(n)) return n;
-    }
+    for (const k of keys) { const n = headerNumber(h, k); if (n !== null && n > 0) return n; }
     return null;
   };
+  const p = slitPaFromHeader(h, o);
   return {
-    pa: num(['SLITPA', 'SLIT_PA', 'POSANG', 'PA', 'ROTPA', 'SKYPA', 'TELPA']),
-    width: num(['SLITWID', 'SLITWIDT', 'SLIT_WID', 'SLITWIDTH', 'SLITW']),
-    length: num(['SLITLEN', 'SLITLENG', 'SLIT_LEN', 'SLITLENGTH', 'SLITL']),
+    pa: p ? p.pa : null,
+    paFrom: p,
+    width: num(['SLITWID', 'SLITWIDT', 'SLIT_WID', 'SLITWIDTH', 'SLITW', 'ESO INS SLIT WID', 'ESO INS SLIT1 WID']),
+    length: num(['SLITLEN', 'SLITLENG', 'SLIT_LEN', 'SLITLENGTH', 'SLITL', 'ESO INS SLIT LEN', 'ESO INS SLIT1 LEN']),
   };
 }
 

@@ -843,7 +843,7 @@
         <h2>Settings</h2>
         <details class="settings-included">
           <summary>What is saved</summary>
-          <p>Smoothing (on or off, method, width, order, and Show original) · Draw as and Error band · continuum method, order or pieces, and clipping · Gaussian fit in LINE MEASUREMENT · cursor color and readout, and where the cursor, centroid, and line measurements are shown · Theme · Offline answers (Keep, Use first) · Include heading information in CSV · Ask before closing a changed spectrum · Extract on or off · Resampling for Rectify the frame · Show predicted wavelengths · Interpolate between arcs, by what, its order, and Beyond the arcs · the cosmic-ray settings · Calibrate the frame, Combine by, Clip and Normalize the flat · COMBINE FRAMES' Combine by, Clip, Normalize, Weight by and Calibrate each frame first · the Frame calibration window's choices · KEYWORD PLOT's keywords and Open output in the sidebar · Barycentric velocities · the IFU cube's Image, Aperture radius and Combine by · FRAME DISPLAY's Scale limits, Stretch, Color map, Invert and Slit profile · the sidebar tab, folded sections, and Show settings of tools that are off (on Tools and on Analyze).</p>
+          <p>Smoothing (on or off, method, width, order, and Show original) · Draw as and Error band · continuum method, order or pieces, and clipping · Gaussian fit in LINE MEASUREMENT · cursor color and readout, and where the cursor, centroid, and line measurements are shown · Theme · Offline answers (Keep, Use first) · Include heading information in CSV · Ask before closing a changed spectrum · Extract on or off · Resampling for Rectify the frame · Show predicted wavelengths · Interpolate between arcs, by what, its order, and Beyond the arcs · the cosmic-ray settings · Calibrate the frame, Combine by, Clip and Normalize the flat · COMBINE FRAMES' Combine by, Clip, Normalize, Weight by and Calibrate each frame first · the Frame calibration window's choices · the slit angle keywords · KEYWORD PLOT's keywords and Open output in the sidebar · Barycentric velocities · the IFU cube's Image, Aperture radius and Combine by · FRAME DISPLAY's Scale limits, Stretch, Color map, Invert and Slit profile · the sidebar tab, folded sections, and Show settings of tools that are off (on Tools and on Analyze).</p>
           <p>Not saved: the spectrum itself, the view, continuum regions, line measurements, overlays, and wavelength solutions.</p>
         </details>
         <div class="settings-buttons">
@@ -885,6 +885,7 @@
         <p class="panel-hint">A changed spectrum is marked ● in the OVERLAYS list until it is saved as shown.</p>
         </div>
         <div class="settings-buttons">
+          <button class="btn small" id="slitKeysOpen" type="button" title="The keywords the slit's position angle is read from, for the slit on the Sky image chart: in the order they are tried, each with how it is read and an offset (a rotator's angle plus the instrument's offset)">Slit angle keywords…</button>
           <button class="btn small" id="timeKeysOpen" type="button" title="The keywords Mira MX Spec reads the time and exposure time of a file from: the FITS standard's, those of common software and observatories, and yours, added when a header gives none it knows">Time keywords…</button>
           <button class="btn small" id="netTestBtn" type="button" title="Try each online service the program uses (names, SDSS, MAST, ESO, VizieR, sky images, NIST, standards), timing the name lookup, the connection and a small request, to tell a problem on this computer or its network from a service that is down">Test connections…</button>
         </div>
@@ -1139,8 +1140,9 @@
           <label class="field" title="Position angle of the slit, in degrees east of north (0: north–south)"><span>PA (°)</span><input type="number" id="skySlitPa" value="0" step="any"></label>
           <label class="field" title="Width of the slit in arcseconds"><span>Width (″)</span><input type="number" id="skySlitWidth" value="2" min="0" step="any"></label>
           <label class="field" title="Length of the slit in arcseconds"><span>Length (″)</span><input type="number" id="skySlitLength" value="120" min="0" step="any"></label>
-          <button class="btn small" id="skySlitFromSpec" type="button" title="The slit's position angle, width and length from the spectrum's header, where it gives them">From spectrum</button>
+          <button class="btn small" id="skySlitFromSpec" type="button" title="The slit's position angle, width and length from the spectrum's header, where it gives them; the position angle from the first keyword of Settings › Slit angle keywords that the header has">From spectrum</button>
         </div>
+        <p class="panel-note sky-pa-from" id="skySlitPaFrom">PA typed. <button class="link-btn" id="skySlitKeys" type="button" title="The keywords the position angle is read from, in the order they are tried">Keywords…</button></p>
         <div class="sky-chart-wrap" id="skyChartWrap" hidden><canvas class="sky-chart" id="skyChart" aria-label="Finding chart"></canvas></div>
         <div class="field-row actions">
           <button class="btn small" id="skySavePng" type="button" disabled title="Save the chart as drawn, with the slit and the labels, as a PNG file">Save PNG…</button>
@@ -1253,6 +1255,26 @@
         </table>
       </div>
       <p class="panel-hint" id="netNote">The test is run by the program on this computer, the way it makes its own requests.</p>
+    </div>
+  </dialog>
+
+  <dialog id="slitKeysDialog" class="header-dialog net-dialog slit-keys-dialog" aria-labelledby="slitKeysTitle">
+    <form method="dialog" class="dialog-head">
+      <h2 id="slitKeysTitle">Slit angle keywords</h2>
+      <span class="dialog-sub" id="slitKeysSub"></span>
+      <button class="btn small" id="slitKeysAdd" type="button" title="Add a keyword at the end of the list">Add keyword</button>
+      <button class="btn small" id="slitKeysDefaults" type="button" title="Return the list to the keywords Mira MX Spec starts with (click twice)">Defaults</button>
+      <button class="btn icon" value="close" aria-label="Close">✕</button>
+    </form>
+    <div class="net-body">
+      <p class="panel-hint">The slit's position angle on the Sky image chart (degrees east of north, 0 for a north–south slit) is read from the first of these keywords that the header has. The offset is added to the keyword's value: for a rotator's angle, the angle between the rotator's zero and the slit; for a sky angle, usually 0. <b>WCS</b> reads the direction of the slit from the frame's 2-D WCS (the CD matrix, or CROTA2), along the axis across the dispersion. ESO's long keywords are typed without HIERARCH (ESO INS SLIT POSANG).</p>
+      <div class="table-wrap">
+        <table class="net-table slit-keys-table" id="slitKeysTable">
+          <thead><tr><th scope="col">#</th><th scope="col">Keyword</th><th scope="col">Read as</th><th scope="col">Offset (°)</th><th scope="col">In the open file</th><th scope="col"><span class="sr-only">Order</span></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="panel-hint" id="slitKeysNote"></p>
     </div>
   </dialog>
 

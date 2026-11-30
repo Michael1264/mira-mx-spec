@@ -104,6 +104,20 @@ export function parseCard(card) {
 }
 
 /**
+ * The name, value and comment of an ESO HIERARCH card ("HIERARCH ESO INS SLIT POSANG = -8.2 / ..."),
+ * with the name as one string of words separated by single spaces ("ESO INS SLIT POSANG"); null if
+ * the card has no value.
+ * @param {string} raw
+ * @returns {FITSCard|null}
+ */
+export function hierarchCard(raw) {
+  const m = /^HIERARCH\s+([^=]+?)\s*=\s?(.*)$/.exec(String(raw ?? ''));
+  if (!m) return null;
+  const { value, comment } = parseValue(m[2]);
+  return { keyword: m[1].replace(/\s+/g, ' ').toUpperCase(), value, comment, raw };
+}
+
+/**
  * A FITS header: an ordered list of cards plus fast keyword lookup.
  */
 export class FITSHeader {
@@ -116,6 +130,11 @@ export class FITSHeader {
     for (const c of cards) {
       // First occurrence wins (duplicate keywords are illegal but do occur in the wild)
       if (c.value !== undefined && !this._map.has(c.keyword)) this._map.set(c.keyword, c);
+      // ESO's long keywords (HIERARCH ESO ADA POSANG = 45.0): looked up by the name after HIERARCH
+      else if (c.keyword === 'HIERARCH') {
+        const h = hierarchCard(c.raw);
+        if (h && !this._map.has(h.keyword)) this._map.set(h.keyword, h);
+      }
     }
   }
 

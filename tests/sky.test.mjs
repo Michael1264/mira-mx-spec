@@ -97,7 +97,8 @@ test('the slit is drawn at its position angle, east of north with east to the le
   const k90 = slitCorners(90, 2, 60, 1);
   assert.ok(Math.abs(Math.abs(k90[0].x) - 30) < 1e-9);
   assert.ok(k90[0].x < 0);
-  assert.deepEqual(slitFromHeader({ get: (k) => ({ POSANG: 45.5, SLITWID: '1.5"' })[k] }), { pa: 45.5, width: 1.5, length: null });
+  const s = slitFromHeader({ get: (k) => ({ POSANG: 45.5, SLITWID: '1.5"' })[k] });
+  assert.deepEqual({ pa: s.pa, width: s.width, length: s.length, key: s.paFrom.key }, { pa: 45.5, width: 1.5, length: null, key: 'POSANG' });
   assert.deepEqual(scaleBar(8), { arcmin: 2, label: '2′' });
   assert.deepEqual(scaleBar(2), { arcmin: 0.5, label: '30″' });
 });
