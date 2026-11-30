@@ -51,6 +51,16 @@ export async function readLocalFile(p) {
   return r.arrayBuffer();
 }
 
+/** Bytes start … end − 1 of a file, by its path (what there is, past its end). */
+export async function readLocalRange(p, start, end) {
+  if (end <= start) return new ArrayBuffer(0);
+  const r = await fetch(`local-file?path=${encodeURIComponent(p)}`, { headers: { ...HEADERS, Range: `bytes=${start}-${end - 1}` }, cache: 'no-store' });
+  if (r.status === 416) return new ArrayBuffer(0);
+  if (!r.ok) throw new Error(r.status === 404 ? 'not found' : (await r.text()) || `error ${r.status}`);
+  const buf = await r.arrayBuffer();
+  return r.status === 206 ? buf : buf.slice(start, end); // a server that ignores Range sends it all
+}
+
 /** Replace a file opened by its path with these bytes (Save in place). Throws with the server's reason. */
 export async function saveLocalFile(p, bytes) {
   const r = await fetch(`local-save?path=${encodeURIComponent(p)}`, { method: 'POST', headers: { ...HEADERS, 'Content-Type': 'application/octet-stream' }, body: bytes });

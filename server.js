@@ -17,7 +17,7 @@
  *      headers), so the page asks this server to fetch them instead. Only
  *      HTTPS URLs on the hosts in ALLOWED_HOSTS are relayed; add more with the
  *      FITS_VIEWER_PROXY_HOSTS environment variable (comma-separated).
- *   3. Opens files by their full paths at /local-file?path=... : the files
+ *   3. Opens files by their full paths at /local-file?path=... (a part of one with a Range header): the files
  *      chosen in the computer's own Open dialog (5) or on the Open menu's
  *      recent list. A web page can't read files by path itself, so the viewer
  *      asks this server for them. Only absolute paths to FITS files are
@@ -393,9 +393,20 @@ function serveLocalFile(req, res, p) {
       res.writeHead(413, { 'Content-Type': 'text/plain' }).end('The file is too large to open in the browser.');
       return;
     }
+    // A part of the file (Range: bytes=a-b), for combining frames a band of rows at a time
+    const range = /^bytes=(\d+)-(\d*)$/.exec(String(req.headers.range ?? ''));
+    if (range) {
+      const a = Number(range[1]), b = Math.min(stat.size - 1, range[2] === '' ? stat.size - 1 : Number(range[2]));
+      if (a >= stat.size || b < a) { res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` }).end(); return; }
+      res.writeHead(206, { 'Content-Type': 'application/octet-stream', 'Content-Length': b - a + 1, 'Content-Range': `bytes ${a}-${b}/${stat.size}`, 'Cache-Control': 'no-store' });
+      if (req.method === 'HEAD') { res.end(); return; }
+      fs.createReadStream(file, { start: a, end: b }).on('error', () => res.destroy()).pipe(res);
+      return;
+    }
     res.writeHead(200, {
       'Content-Type': 'application/octet-stream',
       'Content-Length': stat.size,
+      'Accept-Ranges': 'bytes',
       'Cache-Control': 'no-store',
     });
     if (req.method === 'HEAD') { res.end(); return; }

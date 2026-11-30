@@ -171,7 +171,7 @@
         <p class="cube-info mono" id="cubeInfo"></p>
         <label class="inline-field" title="The image shown: the mean of every plane (white light), or of the planes in the plot's view (zoom the plot to a line for a map of that line)">
           <span>Image</span>
-          <select id="cubeImage"><option value="all">All planes (white light)</option><option value="view">Wavelengths in view</option></select>
+          <select id="cubeImage"><option value="all">All planes (white light)</option><option value="view">Wavelengths in view</option><option value="m0">Moment 0: the line's flux (in view)</option><option value="m1">Moment 1: its mean wavelength (in view)</option><option value="m2">Moment 2: its width (in view)</option></select>
         </label>
         <label class="inline-field" title="The spectrum is of every spaxel within this many spaxels of the one chosen (0: that spaxel alone)">
           <span>Aperture radius</span>
@@ -181,6 +181,15 @@
           <span>Combine by</span>
           <select id="cubeCombine"><option value="sum">Sum</option><option value="mean">Mean</option></select>
         </label>
+        <div class="cube-moments" id="cubeMoments" hidden>
+          <div class="field-row">
+            <label class="field narrow-field" title="Only the values more than this many times the noise above zero are used (the noise from the planes at the ends of the range), so moment 1 and 2 are not made from noise. 0: every value."><span>Clip (σ)</span><input type="number" id="cubeClip" min="0" max="50" step="0.5" inputmode="decimal"></label>
+          </div>
+          <label class="check" title="Take off each spaxel's continuum first: a straight line through the means of the first and last three planes in view, so the maps are of the line alone. Zoom the plot so the line has some continuum on both sides."><input type="checkbox" id="cubeContSub"><span>Subtract the continuum</span></label>
+          <div class="field-row actions">
+            <button class="btn small" id="cubeSaveMoments" type="button" title="Save the moment 0, 1 and 2 maps of the wavelengths in view as three FITS images, with BUNIT, MOMENT and HISTORY, and the cube's sky coordinates">Save moment maps…</button>
+          </div>
+        </div>
         <div class="field-row actions">
           <button class="btn small" id="cubeBrightest" type="button" title="Move the aperture to the brightest spaxel of the image">Brightest spaxel</button>
         </div>
@@ -284,9 +293,10 @@
         <h3 class="panel-sub">Combine frames</h3>
         <div class="field-row">
           <label class="field" title="Make the frames match before combining them: by their exposure times (EXPTIME), or by their medians (changing sky or lamp)"><span>Scale by</span><select id="calibScale"><option value="none">None</option><option value="exposure">Exposure time</option><option value="median">Median</option></select></label>
+          <label class="field" title="For the mean methods (Mean, Sigma-clipped mean, Winsorized, Generalized ESD): each frame counts in proportion to its exposure time, or to 1/σ² of its noise, so a short or noisy frame adds less noise. The medians are not weighted."><span>Weight by</span><select id="calibWeight"><option value="none">None</option><option value="exposure">Exposure time</option><option value="noise">Inverse noise variance</option></select></label>
         </div>
         <div class="field-row actions">
-          <button class="btn small" id="combineBtn" type="button" title="Choose frames of the same target to combine (calibrated first when Calibrate the frame is ticked and there are masters), with Combine by; the result opens as a new frame">Combine frames…</button>
+          <button class="btn small" id="combineBtn" type="button" title="Choose frames of the same target to combine (calibrated first when Calibrate the frame is ticked and there are masters), with Combine by, Scale by and Weight by; the result opens as a new frame. Uncompressed FITS files are read a band of rows at a time, so a long series of large frames does not need to fit in memory.">Combine frames…</button>
         </div>
       </section>
 

@@ -120,3 +120,12 @@ test('headerBytes pads to whole blocks and ends with END', () => {
   assert.equal(b.length, 2880);
   assert.equal(String.fromCharCode(...b.subarray(80, 83)), 'END');
 });
+
+test('cards written are ASCII', async () => {
+  const { formatCard, fitsAscii } = await import('../js/fits-writer.js');
+  assert.equal(fitsAscii('erg/s/cm²/Å'), 'erg/s/cm2/Angstrom');
+  assert.equal(fitsAscii('3 σ, µm, café'), '3 sigma, um, cafe');
+  const c = formatCard('BUNIT', 'Å', 'unit – of 2 µm');
+  assert.ok(/^[\x20-\x7e]{80}$/.test(c));
+  assert.ok(c.startsWith("BUNIT   = 'Angstrom'"));
+});

@@ -30,7 +30,7 @@ import { COLORMAPS } from './colormaps.js';
 import { inkColor, printSheet, fillSheet } from './print.js';
 import { FrameView, fractionalIndex } from './frame-view.js';
 import { SMOOTHERS, smooth, oddWidth } from './smooth.js';
-import { spectrumToCSV, spectrumToFITS, safeFileName, saveAllNames } from './export.js';
+import { spectrumToCSV, spectrumToFITS, safeFileName, saveAllNames, fitsUnit } from './export.js';
 import { fitContinuum, measureLine, velocity, C_KMS, REST_LINES, measurementsToCSV } from './measure.js';
 import { FIT_MODELS } from './profiles.js';
 import { initOnline } from './online.js';
@@ -38,6 +38,7 @@ import { initHeaderWindow } from './header-window.js';
 import { recordHeaderChange, stepHeaderHistory, headerHistoryLabels } from './header-history.js';
 import { saveWholeFile, gzipBytes, imageFile, saveImage } from './fits-save.js';
 import { laCosmic, headerNoise, saturationLevel, groupCenters, countGroups, compareCosmic, arraySource, clippedMedian, scaleFactors } from './cosmic.js';
+import { combineBands, openFitsSource } from './combine-files.js';
 import { MASK_REPAIR, newMask, maskSummary, findDefects, parseDefectList, maskFromBoxes, defectList, maskFromImage, headerLtv, maskPlacement, maskForImage, repairImage, badIndices } from './pixmask.js';
 import { COMBINE_METHODS, isRejecting, combineFrames, buildMasters, calibrateFrame, checkSizes, exposureOf } from './frames.js';
 import { compileImageExpression, letterIndex, imageLetter } from './image-math.js';
@@ -46,6 +47,7 @@ import { FITSTable, isTableHDU } from './fits-table.js';
 import { TableView } from './table-view.js';
 import { isFileList, parseFileList } from './filelist.js';
 import { collapseCube, brightestSpaxel, planesBetween, apertureSpaxels } from './ifu.js';
+import { momentMaps, momentUnit } from './cube.js';
 import { computeStats, computeLimits } from './stats.js';
 import { getDisplayLUT } from './colormaps.js';
 import { headerBary, baryVelocity, headerTarget } from './barycentric.js';
@@ -59,7 +61,7 @@ import { formatCard } from './fits-writer.js';
 import { parseCard } from './fits-parser.js';
 import { airmass, siteFromHeader } from './sidereal.js';
 import { numericKeywords, timeKeywords, keywordSeries, drawKeywordPlot, keywordSeriesCSV, rawText, X_IMAGE_NUMBER } from './keyword-plot.js';
-import { fileDialogAvailable, localFilesAvailable, pickLocalFiles, readLocalFile, saveLocalFile, pathName } from './local-files.js';
+import { fileDialogAvailable, localFilesAvailable, pickLocalFiles, readLocalFile, readLocalRange, saveLocalFile, pathName } from './local-files.js';
 import { RECENT_STORE, RECENT_DEFAULT, entryFor, recentKey, addRecent, removeRecent, markRecent, parseRecent, recentText, describeRecent, pathFolder } from './recent-files.js';
 import { findLineCentroid, SEARCH_BOXES, SEARCH_LABELS, CENTROID_METHODS, CENTROID_DETECT } from './centroid.js';
 import { Sidebar } from './sidebar.js';
@@ -2895,35 +2897,74 @@ els.calibSaveMasters.addEventListener('click', async () => {
   }
 });
 
-/** Combine frames chosen now, calibrated first when there are masters, and open the result. */
+/**
+ * Choose FITS files to read a part at a time: sources {name, read(start, end)} for
+ * combineBands. The computer's own dialog when the program can show it (read by path, in
+ * pieces), else the browser's file box (read from the File, in pieces).
+ */
+async function pickFitsSources(title) {
+  if (nativeOpen) {
+    try {
+      const r = await pickLocalFiles({ title, start: recent.folder });
+      if (!r) return [];
+      if (r.paths[0]) recent.folder = pathFolder(r.paths[0]) || recent.folder;
+      return r.paths.map((p) => ({ name: pathName(p), path: p, read: (a, b) => readLocalRange(p, a, b), whole: () => readLocalFile(p) }));
+    } catch (err) {
+      if (err.status !== 501) throw err;
+      nativeOpen = false;
+    }
+  }
+  return new Promise((resolve) => {
+    const input = Object.assign(document.createElement('input'), { type: 'file', multiple: true, accept: '.fits,.fit,.fts,.fz,.gz,application/fits' });
+    input.addEventListener('change', () => resolve([...input.files].map((f) => ({ name: f.name, read: (a, b) => f.slice(a, b).arrayBuffer(), whole: () => f.arrayBuffer() }))));
+    input.addEventListener('cancel', () => resolve([]));
+    input.click();
+  });
+}
+
+/** A frame for combineBands: an uncompressed FITS file read in bands, else the file read whole (compressed). */
+async function bandFrame(src) {
+  if (!/\.(gz|fz|bz2)$/i.test(src.name)) {
+    try { return await openFitsSource(src); } catch (err) { if (!/compressed/.test(err.message)) throw err; }
+  }
+  const f = await readFrameFile({ name: src.name, buffer: await src.whole() });
+  return { kind: 'array', name: src.name, data: f.data, width: f.width, height: f.height, header: f.header };
+}
+
+/** Combine frames chosen now, a band of rows at a time, calibrated first when there are masters; open the result. */
 async function combineChosen() {
   let files;
-  try { files = await pickFitsFiles('Combine frames'); } catch (err) { setStatus(err.message, true); return; }
+  try { files = await pickFitsSources('Combine frames'); } catch (err) { setStatus(err.message, true); return; }
   if (!files.length) return;
   if (files.length < 2) { setStatus('Choose two or more frames to combine', true); return; }
-  setStatus(`Combining ${files.length} frames…`);
-  await new Promise((r) => setTimeout(r, 30));
+  setStatus(`Reading the headers of ${files.length} frames…`);
   try {
-    let frames = await Promise.all(files.map(readFrameFile));
-    checkSizes(frames);
-    let steps = null;
-    if (settings.calibOn && hasCalib()) {
-      frames = frames.map((f) => calibrateOther(f));
-      steps = frames[0].calibrated ?? null;
-    }
-    frames = frames.map((f) => repairFrame(f));
-    const fixed = repairCards(frames[0]);
-    const method = settings.calibCombine, scale = settings.calibScale;
-    const r = combineFrames(frames, { method, sigma: settings.calibSigma, scale });
+    const frames = [];
+    for (const f of files) frames.push(await bandFrame(f));
+    const masters = settings.calibOn && hasCalib() && !alreadyCalibrated(frames[0].header) ? calibMasters(dispersionAxis({ header: frames[0].header, axes: [frames[0].width, frames[0].height] })) : null;
+    const method = settings.calibCombine, scale = settings.calibScale, weight = /median/.test(method) ? 'none' : settings.calibWeight;
+    const t0 = performance.now();
+    const r = await combineBands(frames, {
+      method, sigma: settings.calibSigma, scale, weight, masters,
+      onProgress: async (done) => { setStatus(`Combining ${frames.length} frames… ${Math.round(done * 100)}%`); await new Promise((res) => setTimeout(res, 0)); },
+    });
+    let data = r.data, fixed = null;
+    const head = frames[0].header;
+    const rep = repairFrame({ data, width: r.width, height: r.height, header: head });
+    if (rep?.repaired) { data = rep.data; fixed = repairCards(rep); }
     const extra = [['NCOMBINE', frames.length, 'frames combined']];
     if (scale === 'exposure') extra.push(['EXPTIME', frames.reduce((a, f) => a + exposureOf(f.header), 0) / frames.length, '[s] mean exposure of the frames combined']);
-    if (steps) extra.push(['CALSTAT', calstat(steps), 'calibrations applied: B bias, D dark, F flat']);
-    const hist = [`${frames.length} frames combined by Mira MX Spec (${COMBINE_METHODS[method].toLowerCase()}${scale === 'none' ? '' : `, scaled by ${scale === 'exposure' ? 'exposure time' : 'median'}`})`];
-    if (steps) hist.push(`Each calibrated first (${steps.join(', ')})`, ...calibHistory(steps));
-    if (frames[0].repaired) { extra.push(...fixed.extra.slice(0, 1), fixed.extra[2]); hist.push(`Bad pixels of each ${frames[0].repaired.method === 'blank' ? 'blanked' : 'repaired'} first, with ${frames[0].repaired.name}`); }
-    for (const f of frames.slice(0, 50)) hist.push(`  ${f.name}`);
-    const bytes = newFrameFile(frames[0].header.cards, r.data, r.width, r.height, extra, hist);
+    if (r.steps) extra.push(['CALSTAT', calstat(r.steps), 'calibrations applied: B bias, D dark, F flat']);
+    if (fixed) extra.push(...fixed.extra);
+    const hist = [`${frames.length} frames combined by Mira MX Spec: ${COMBINE_METHODS[method].toLowerCase()}`];
+    if (scale !== 'none') hist.push(`Scaled by ${scale === 'exposure' ? 'exposure time' : 'median'}`);
+    if (weight !== 'none') hist.push(`Weighted by ${weight === 'exposure' ? 'exposure time' : 'inverse noise variance'}`);
+    if (r.steps) hist.push(`Each calibrated first (${r.steps.join(', ')})`, ...calibHistory(r.steps));
+    if (fixed) hist.push(...fixed.history);
+    for (const [j, f] of frames.slice(0, 50).entries()) hist.push(`  ${f.name}${weight === 'none' ? '' : ` (weight ${+r.weights[j].toPrecision(3)})`}`);
+    const bytes = newFrameFile(head.cards, data, r.width, r.height, extra, hist);
     await openMadeFrame(bytes, `${fileBase(frames[0].name)}-combined.fits`);
+    console.info(`Combined ${frames.length} frames in ${r.bands} band${r.bands === 1 ? '' : 's'} (${Math.round(performance.now() - t0)} ms)`);
   } catch (err) { console.error(err); setStatus(`Could not combine the frames: ${err.message}`, true); }
 }
 els.combineBtn.addEventListener('click', combineChosen);
@@ -2983,11 +3024,14 @@ function showCalibSettings() {
   els.calibSigma.disabled = !isRejecting(settings.calibCombine) || settings.calibCombine === 'esd';
   els.calibFlatNorm.value = settings.calibFlatNorm;
   els.calibScale.value = settings.calibScale;
+  $('calibWeight').value = settings.calibWeight;
+  $('calibWeight').disabled = /median/.test(settings.calibCombine);
   els.calibOn.checked = settings.calibOn;
 }
 els.calibCombine.addEventListener('change', () => { settings.calibCombine = els.calibCombine.value; saveSettings(); showCalibSettings(); syncCalib(); });
 els.calibFlatNorm.addEventListener('change', () => { settings.calibFlatNorm = els.calibFlatNorm.value; saveSettings(); syncCalib(); });
 els.calibScale.addEventListener('change', () => { settings.calibScale = els.calibScale.value; saveSettings(); });
+$('calibWeight').addEventListener('change', () => { settings.calibWeight = $('calibWeight').value; saveSettings(); });
 els.calibOn.addEventListener('change', () => { settings.calibOn = els.calibOn.checked; saveSettings(); syncCalib(); });
 els.calibSigma.addEventListener('change', () => {
   const v = SCHEMA.calibSigma[0].check(Number(els.calibSigma.value));
@@ -3740,16 +3784,84 @@ const cube = { key: null, image: null, off: null, timer: 0 };
 function cubeImage(src) {
   const hdu = state.fits.hdus[src.hdu];
   let k0 = 0, k1 = Infinity;
-  if (settings.cubeImage === 'view' && state.raw && plot.view) {
+  const mode = settings.cubeImage, moment = /^m[012]$/.test(mode) ? Number(mode[1]) : null;
+  if ((mode === 'view' || moment !== null) && state.raw && plot.view) {
     const r = planesBetween(state.raw.wave, plot.view.x0, plot.view.x1);
     if (r) ({ k0, k1 } = r);
   }
-  const key = `${src.hdu}:${k0}:${k1}`;
-  if (cube.fits !== state.fits || cube.key !== key) {
-    cube.image = collapseCube(state.fits.buffer, hdu, k0, k1);
+  const key = moment === null ? `${src.hdu}:${k0}:${k1}` : `${src.hdu}:${k0}:${k1}:${settings.cubeClip}:${settings.cubeContSub}:${state.raw?.waveUnit}`;
+  if (cube.fits !== state.fits || cube.key !== key || (moment !== null) !== !!cube.maps || (moment !== null && cube.image?.moment !== moment)) {
+    if (moment === null) { cube.image = collapseCube(state.fits.buffer, hdu, k0, k1); cube.maps = null; }
+    else {
+      if (cube.fits !== state.fits || cube.key !== key || !cube.maps) cube.maps = cubeMoments(hdu, k0, k1);
+      const m = cube.maps;
+      cube.image = { data: m[`m${moment}`], width: m.width, height: m.height, k0: m.k0, k1: m.k1, moment };
+    }
     cube.fits = state.fits; cube.key = key; cube.off = null;
   }
   return cube.image;
+}
+
+/**
+ * Moment maps (from Mira MX's cube.js) of planes k0 … k1, in the spectrum's wavelengths:
+ * each spaxel's continuum taken off first when asked (a straight line through the means of
+ * the first and last three planes), and only values above Clip × the noise used.
+ */
+function cubeMoments(hdu, k0, k1) {
+  const { width: W, height: H, planes } = imageShape(hdu);
+  const lo = Math.max(0, Math.min(planes - 1, k0)), hi = Math.max(lo, Math.min(planes - 1, Number.isFinite(k1) ? k1 : planes - 1));
+  const N = W * H, read = (k) => readImagePlane(state.fits.buffer, hdu, k).data;
+  const wave = state.raw?.wave && state.raw.wave.length === planes ? state.raw.wave : Float64Array.from({ length: planes }, (_, k) => k + 1);
+  const ends = Math.max(1, Math.min(3, Math.floor((hi - lo + 1) / 4)));
+  const meanOf = (a, b) => { const s = new Float64Array(N), c = new Uint16Array(N); for (let k = a; k <= b; k++) { const d = read(k); for (let i = 0; i < N; i++) if (d[i] === d[i]) { s[i] += d[i]; c[i]++; } } for (let i = 0; i < N; i++) s[i] = c[i] ? s[i] / c[i] : 0; return s; };
+  let readPlane = read;
+  if (settings.cubeContSub && hi - lo >= 3) {
+    const a = meanOf(lo, lo + ends - 1), b = meanOf(hi - ends + 1, hi);
+    const ka = lo + (ends - 1) / 2, kb = hi - (ends - 1) / 2;
+    readPlane = (k) => { const d = read(k), out = new Float32Array(N), f = (k - ka) / (kb - ka); for (let i = 0; i < N; i++) out[i] = d[i] - (a[i] + (b[i] - a[i]) * f); return out; };
+  }
+  // The noise: the robust spread of the values in the planes at the ends of the range (continuum only)
+  let threshold = null, noise = NaN;
+  if (settings.cubeClip > 0) {
+    const v = [];
+    for (const k of new Set([lo, lo + 1, hi - 1, hi].filter((k) => k >= lo && k <= hi))) {
+      const d = readPlane(k), step = Math.max(1, Math.floor(N / 4000));
+      for (let i = 0; i < N; i += step) if (d[i] === d[i]) v.push(d[i]);
+    }
+    v.sort((p, q) => p - q);
+    const med = v[v.length >> 1] ?? 0, dev = v.map((x) => Math.abs(x - med)).sort((p, q) => p - q);
+    noise = 1.4826 * (dev[dev.length >> 1] ?? 0);
+    if (noise > 0) threshold = settings.cubeClip * noise;
+  }
+  const r = momentMaps(readPlane, W, H, wave, { k0: lo, k1: hi, threshold });
+  return { ...r, width: W, height: H, k0: lo, k1: hi, noise, threshold, contSub: readPlane !== read };
+}
+
+/** Save the moment maps of the planes in view as three FITS images. */
+async function saveCubeMoments() {
+  const src = state.source;
+  if (src?.kind !== 'cube') return;
+  const hdu = state.fits.hdus[src.hdu];
+  let k0 = 0, k1 = Infinity;
+  if (state.raw && plot.view) { const r = planesBetween(state.raw.wave, plot.view.x0, plot.view.x1); if (r) ({ k0, k1 } = r); }
+  setStatus('Making the moment maps…');
+  await new Promise((r) => setTimeout(r, 20));
+  const m = cube.maps && cube.image?.k0 === Math.max(0, k0) && cube.image?.k1 === Math.min(imageShape(hdu).planes - 1, k1) ? cube.maps : cubeMoments(hdu, k0, k1);
+  const w = state.raw?.wave, wu = state.raw && state.raw.waveUnit !== 'pixel' ? fitsUnit(state.raw.waveUnit) : '';
+  const bunit = String(hdu.header.get('BUNIT') ?? state.raw?.fluxUnit ?? '');
+  const axis3 = /^((CTYPE|CUNIT|CRVAL|CRPIX|CDELT|CROTA|CNAME|CRDER|CSYER)[3-9]|(PC|CD)([3-9]_\d|\d_[3-9])|P[VS][3-9]_\d+|WCSAXES|BUNIT|SPECSYS|RESTFRQ|RESTWAV|VELREF)[A-Z]?$/;
+  const cards = hdu.header.cards.filter((c) => !axis3.test(c.keyword));
+  const what = { 0: 'integrated line flux', 1: 'intensity-weighted mean wavelength', 2: 'intensity-weighted wavelength dispersion' };
+  const range = `planes ${m.k0 + 1}-${m.k1 + 1}${w ? ` (${fmtWave(w[m.k0])}-${fmtWave(w[m.k1])}${wu ? ` ${wu}` : ''})` : ''}`;
+  for (const order of [0, 1, 2]) {
+    const unit = momentUnit(order, bunit, wu);
+    const extra = [['MOMENT', order, `moment map: ${what[order]}`]];
+    if (unit) extra.push(['BUNIT', unit.slice(0, 68), `moment ${order}`]);
+    if (m.threshold != null) extra.push(['MOMCLIP', +m.threshold.toPrecision(6), `values used above (${settings.cubeClip} sigma)`]);
+    const hist = [`Moment ${order} by Mira MX Spec of ${state.fileName}`, `Over ${range}`, ...(m.contSub ? ['Each spaxel\'s continuum subtracted first (line through the end planes)'] : [])];
+    const bytes = imageFile(cards, m[`m${order}`], [m.width, m.height], { extra, history: hist });
+    if (!(await download(new Blob([bytes], { type: 'application/fits' }), `${fileBase(state.fileName.replace(/\.(gz|fz|bz2)$/i, ''))}-mom${order}.fits`))) return;
+  }
 }
 
 /** A cube chosen for the first time: the aperture goes on its brightest spaxel, with the section's radius. */
@@ -3835,7 +3947,10 @@ function drawCube() {
   const planes = state.fits.hdus[src.hdu].axes[2];
   const w = state.raw?.wave, u = state.raw && state.raw.waveUnit !== 'pixel' ? ` ${state.raw.waveUnit}` : '';
   const range = img.k0 === 0 && img.k1 === planes - 1 ? `all ${planes} planes` : `planes ${img.k0 + 1}–${img.k1 + 1}${w ? ` (${fmtWave(w[img.k0])}–${fmtWave(w[img.k1])}${u})` : ''}`;
-  $('cubeInfo').textContent = `Spaxel ${src.x + 1}, ${src.y + 1}${src.r > 0 ? ` · radius ${src.r} · ${n} spaxels, ${src.combine}` : ''}\nImage: ${img.width} × ${img.height}, mean of ${range}`;
+  const of = img.moment == null ? 'mean' : ['moment 0 (line flux)', `moment 1 (mean wavelength${u ? `,${u}` : ''})`, `moment 2 (width${u ? `,${u}` : ''})`][img.moment];
+  const clip = img.moment != null && cube.maps?.threshold != null ? `, values above ${fmt(cube.maps.threshold)}` : '';
+  $('cubeInfo').textContent = `Spaxel ${src.x + 1}, ${src.y + 1}${src.r > 0 ? ` · radius ${src.r} · ${n} spaxels, ${src.combine}` : ''}\nImage: ${img.width} × ${img.height}, ${of} of ${range}${img.moment != null && cube.maps?.contSub ? ', continuum subtracted' : ''}${clip}`;
+  $('cubeMoments').hidden = img.moment == null;
 }
 const fmtWave = (v) => String(+Number(v).toPrecision(6));
 
@@ -3866,6 +3981,15 @@ const fmtWave = (v) => String(+Number(v).toPrecision(6));
   sel('cubeRadius', 'cubeRadius', Number);
   sel('cubeCombine', 'cubeCombine', String);
   sel('cubeImage', 'cubeImage', String);
+  $('cubeClip').value = String(settings.cubeClip);
+  $('cubeClip').addEventListener('change', () => {
+    const v = Number($('cubeClip').value);
+    if ($('cubeClip').value.trim() === '' || SCHEMA.cubeClip[0].check(v) === undefined) { $('cubeClip').value = String(settings.cubeClip); setStatus('Clip (σ): 0–50', true); return; }
+    settings.cubeClip = v; saveSettings(); drawCube();
+  });
+  $('cubeContSub').checked = settings.cubeContSub;
+  $('cubeContSub').addEventListener('change', () => { settings.cubeContSub = $('cubeContSub').checked; saveSettings(); drawCube(); });
+  $('cubeSaveMoments').addEventListener('click', saveCubeMoments);
   $('cubeBrightest').addEventListener('click', () => {
     if (state.source?.kind !== 'cube') return;
     const p = brightestSpaxel(cubeImage(state.source));
@@ -3875,7 +3999,8 @@ const fmtWave = (v) => String(+Number(v).toPrecision(6));
 
 /** The IFU CUBE section's choices as the settings have them (after Restore or Defaults). */
 function showCubeSettings() {
-  for (const k of ['cubeRadius', 'cubeCombine', 'cubeImage']) $(k).value = String(settings[k]);
+  for (const k of ['cubeRadius', 'cubeCombine', 'cubeImage', 'cubeClip']) $(k).value = String(settings[k]);
+  $('cubeContSub').checked = settings.cubeContSub;
   if (state.source?.kind === 'cube') setCubeAperture({ r: settings.cubeRadius, combine: settings.cubeCombine });
 }
 
@@ -3888,7 +4013,7 @@ function onCubeSetting(key) {
 
 /** With Image: Wavelengths in view, the image follows the plot's view (once it has settled). */
 function cubeViewChanged() {
-  if (settings.cubeImage !== 'view' || state.source?.kind !== 'cube') return;
+  if (settings.cubeImage === 'all' || state.source?.kind !== 'cube') return;
   clearTimeout(cube.timer);
   cube.timer = setTimeout(drawCube, 250);
 }

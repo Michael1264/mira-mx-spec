@@ -115,7 +115,9 @@ export const SCHEMA = {
   lineBary: [bool(), false],
   cubeRadius: [oneOf([0, 1, 1.5, 2, 3, 4, 5, 8, 12]), 2],
   cubeCombine: [oneOf(['sum', 'mean']), 'sum'],
-  cubeImage: [oneOf(['all', 'view']), 'all'],
+  cubeImage: [oneOf(['all', 'view', 'm0', 'm1', 'm2']), 'all'],
+  cubeClip: [number(0, 50), 3],
+  cubeContSub: [bool(), true],
   // Pixel mask (from Mira MX's pixmask.js): bad pixels and columns found, opened or saved, and repaired in 2-D frames
   pmOn: [bool(), false],
   pmFind: [oneOf(Object.keys(MASK_FIND)), 'flat'],
@@ -131,6 +133,7 @@ export const SCHEMA = {
   calibSigma: [number(1, 10), 3],
   calibFlatNorm: [oneOf(['dispersion', 'median']), 'dispersion'],
   calibScale: [oneOf(['none', 'exposure', 'median']), 'none'],
+  calibWeight: [oneOf(['none', 'exposure', 'noise']), 'none'],
   extractOn: [bool(), true],
   calTrend: [bool(), false],
   calPredict: [bool(), true],
