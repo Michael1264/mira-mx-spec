@@ -462,12 +462,16 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .arith-list span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); }
 
 /* Keyword plot */
-.header-dialog.kw-dialog { width: min(760px, calc(100vw - 32px)); height: fit-content; max-height: 94vh; }
-.kw-body { padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
-.kw-body .field-row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
-.kw-body .field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--text-dim); }
-.kw-body select { min-width: 220px; }
-.kw-canvas { width: 100%; height: 320px; background: var(--surface); border: 1px solid var(--border); border-radius: 4px; }
+.plot-pane .kw-card { top: auto; right: auto; left: 70px; bottom: 46px; width: min(460px, calc(100% - 100px)); min-width: 0; pointer-events: auto; }
+.kw-card .region-head { display: flex; align-items: center; gap: 6px; padding: 5px 6px 0 8px; }
+.kw-card .region-title { font-size: 11px; color: var(--text); min-width: 3em; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kw-card .kw-sum { font-size: 11px; color: var(--text-dim); white-space: nowrap; min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+.kw-card .btn.small { height: 20px; padding: 0 6px; font-size: 11px; flex: none; }
+.kw-canvas { display: block; width: calc(100% - 12px); height: 220px; margin: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 4px; }
+.kw-card.docked .kw-canvas { height: 200px; }
+.kw-hover { margin: 0; padding: 0 8px 6px; font-size: 11px; color: var(--text-dim); height: 1.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#kwplotPanel .card-slot:empty { display: none; }
+#kwplotPanel .card-slot { margin: 8px 0; }
 
 /* Test connections */
 .header-dialog.net-dialog { width: min(980px, calc(100vw - 32px)); height: fit-content; max-height: 90vh; }

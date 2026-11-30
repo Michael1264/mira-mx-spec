@@ -39,7 +39,7 @@ export const PROCESS_SECTIONS = ['reducePanel', 'pmPanel', 'combinePanel', 'crPa
 export const SIDEBAR_SECTIONS = [
   'dataPanel', 'cubePanel', 'infoPanel', 'displayPanel', 'framePanel', 'overlayPanel', 'printPanel', 'cursorReadoutPanel',
   'extractPanel', 'calPanel', 'smoothPanel', 'centroidPanel',
-  'contPanel', 'linePanel',
+  'contPanel', 'linePanel', 'kwplotPanel',
   'reducePanel', 'pmPanel', 'combinePanel', 'crPanel', 'arithPanel', 'batchPanel',
 ];
 
@@ -50,6 +50,7 @@ const number = (min, max, { integer = false } = {}) => ({
   describe: `${integer ? 'a whole number' : 'a number'} from ${min} to ${max}`,
 });
 const color = () => ({ check: (v) => normalizeColor(v) ?? undefined, describe: 'a color such as #7fb4ff' });
+const text = (max = 80) => ({ check: (v) => (typeof v === 'string' && v.length <= max ? v : undefined), describe: `text of at most ${max} characters` });
 const object = () => ({ check: (v) => (v && typeof v === 'object' && !Array.isArray(v) ? structuredClone(v) : undefined), describe: 'a list of names and values' });
 const sections = () => ({
   check: (v) => (Array.isArray(v) && v.every((x) => typeof x === 'string') ? SIDEBAR_SECTIONS.filter((s) => v.includes(s)) : undefined),
@@ -88,6 +89,9 @@ export const SCHEMA = {
   lineInSidebar: [bool(), false],
   cursorInSidebar: [bool(), false],
   centroidInSidebar: [bool(), false],
+  kwplotInSidebar: [bool(), false],
+  kwY: [text(), ''],
+  kwX: [text(), ''],
   lineCardCollapsed: [bool(), false],
   cursorColor: [color(), DEFAULT_CURSOR_COLOR],
   cursorReadout: [bool(), true],

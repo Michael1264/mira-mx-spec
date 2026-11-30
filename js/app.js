@@ -108,7 +108,7 @@ const els = {
   contPanel: $('contPanel'), contMethod: $('contMethod'), contOrder: $('contOrder'), contOrderLabel: $('contOrderLabel'), contLow: $('contLow'), contHigh: $('contHigh'),
   contFit: $('contFit'), contClear: $('contClear'), contClearRegions: $('contClearRegions'), contNormalize: $('contNormalize'), contInfo: $('contInfo'),
   linePanel: $('linePanel'), lineModel: $('lineModel'), lineRest: $('lineRest'), restLines: $('restLines'), lineTable: $('lineTable'), lineCard: $('lineCard'), lineFold: $('lineFold'), lineMeasureAll: $('lineMeasureAll'), lineMeasureAllField: $('lineMeasureAllField'), smoothAll: $('smoothAll'), smoothAllField: $('smoothAllField'), contAll: $('contAll'), contAllField: $('contAllField'), lineInSidebar: $('lineInSidebar'), lineDock: $('lineDock'), lineCardTitle: $('lineCardTitle'), smoothEnable: $('smoothEnable'), calEnable: $('calEnable'),
-  lineZ: $('lineZ'), lineMarkSet: $('lineMarkSet'), lineBary: $('lineBary'), lineBaryNote: $('lineBaryNote'), kwPlotBtn: $('kwPlotBtn'), netTestBtn: $('netTestBtn'), netDialog: $('netDialog'), netTable: $('netTable'), netSummary: $('netSummary'), netNote: $('netNote'), netAgain: $('netAgain'), netCopy: $('netCopy'), kwDialog: $('kwDialog'), kwY: $('kwY'), kwX: $('kwX'), kwCopy: $('kwCopy'), kwCanvas: $('kwCanvas'), kwHover: $('kwHover'), kwSummary: $('kwSummary'),
+  lineZ: $('lineZ'), lineMarkSet: $('lineMarkSet'), lineBary: $('lineBary'), lineBaryNote: $('lineBaryNote'), netTestBtn: $('netTestBtn'), netDialog: $('netDialog'), netTable: $('netTable'), netSummary: $('netSummary'), netNote: $('netNote'), netAgain: $('netAgain'), netCopy: $('netCopy'), kwY: $('kwY'), kwX: $('kwX'), kwCopy: $('kwCopy'), kwCanvas: $('kwCanvas'), kwHover: $('kwHover'), kwSummary: $('kwSummary'),
   lineInfo: $('lineInfo'), lineCopy: $('lineCopy'), lineSave: $('lineSave'), lineClear: $('lineClear'),
   displayPanel: $('displayPanel'), lineStyle: $('lineStyle'), showErrors: $('showErrors'),
   overlayPanel: $('overlayPanel'), plotTiles: $('plotTiles'), mainTile: $('mainTile'), mainTileName: $('mainTileName'), plotLayout: $('plotLayout'), overlayInput2: $('overlayInput2'), layerList: $('layerList'), pinBtn: $('pinBtn'), clearOverlaysBtn: $('clearOverlaysBtn'),
@@ -588,7 +588,7 @@ function showNothing() {
   frameView.setFrame(null);
   els.stage.classList.remove('with-frame');
   els.framePane.hidden = true;
-  for (const p of [$('cubePanel'), $('framePanel'), els.infoPanel, els.extractPanel, $('calibFrameBox'), $('pmPanel'), els.crPanel, els.arithPanel, els.calPanel, els.smoothPanel, els.centroidPanel, els.contPanel, els.linePanel, els.displayPanel, els.overlayPanel, els.printPanel]) p.hidden = true;
+  for (const p of [$('cubePanel'), $('framePanel'), els.infoPanel, els.extractPanel, $('calibFrameBox'), $('pmPanel'), els.crPanel, els.arithPanel, els.calPanel, els.smoothPanel, els.centroidPanel, els.contPanel, els.linePanel, els.displayPanel, els.overlayPanel, els.printPanel, $('kwplotPanel')]) p.hidden = true;
   els.extractBtn.disabled = true;
   lastOverlay = null;
   setToolsEnabled(false);
@@ -721,7 +721,7 @@ function setToolsEnabled(on) {
 }
 
 function showPanels() {
-  for (const p of [els.smoothPanel, els.centroidPanel, els.contPanel, els.linePanel, els.displayPanel, els.overlayPanel, els.printPanel]) p.hidden = false;
+  for (const p of [els.smoothPanel, els.centroidPanel, els.contPanel, els.linePanel, els.displayPanel, els.overlayPanel, els.printPanel, $('kwplotPanel')]) p.hidden = false;
   setToolsEnabled(true);
   updateCursorCard();
 }
@@ -1160,7 +1160,8 @@ function fillKwSelect(sel, keys, keep, first = null) {
   for (const k of keys) sel.add(new Option(kwLabel(k), k));
   if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
 }
-function openKwPlot() {
+/** KEYWORD PLOT: the keywords the spectra in the list have, in its two lists. */
+function fillKwControls() {
   const items = kwSpectra();
   const heads = items.map((i) => i.header);
   const num = numericKeywords(heads), times = timeKeywords(heads);
@@ -1168,13 +1169,30 @@ function openKwPlot() {
   const computed = Object.keys(KW_COMPUTED).filter((k) => heads.some((h) => h.get(k) !== undefined) && !(k === '@AIRMASS' && heads.every((h) => typeof h.get('AIRMASS') === 'number')));
   const angle = /(^|[^A-Z])(RA|DEC)([^A-Z]|$)|RA$|DEC$|^HA$|LST|SIDTIME|^ST$/;
   const plain = (list) => list.filter((k) => !k.startsWith('@'));
-  fillKwSelect(els.kwY, [...computed.filter((k) => k !== '@MID'), ...plain(num)], els.kwY.value || (computed.includes('@BC') ? '@BC' : plain(num).includes('AIRMASS') ? 'AIRMASS' : ''));
-  fillKwSelect(els.kwX, [...computed.filter((k) => k === '@MID' || k === '@BJD'), ...plain(times).filter((k) => !angle.test(k)), ...plain(num)], els.kwX.value || X_IMAGE_NUMBER, [X_IMAGE_NUMBER, 'Spectrum number (order in the list)']);
-  els.kwSummary.textContent = `${items.length} spectr${items.length === 1 ? 'um' : 'a'}`;
-  if (!els.kwDialog.open) els.kwDialog.showModal();
+  fillKwSelect(els.kwY, [...computed.filter((k) => k !== '@MID'), ...plain(num)], els.kwY.value || settings.kwY || (computed.includes('@BC') ? '@BC' : plain(num).includes('AIRMASS') ? 'AIRMASS' : ''));
+  fillKwSelect(els.kwX, [...computed.filter((k) => k === '@MID' || k === '@BJD'), ...plain(times).filter((k) => !angle.test(k)), ...plain(num)], els.kwX.value || settings.kwX || X_IMAGE_NUMBER, [X_IMAGE_NUMBER, 'Spectrum number (order in the list)']);
+  $('kwPlot').disabled = !els.kwY.options.length;
+  return items;
+}
+/** Plot: the card over the plot, or in the section with Open output in the sidebar. */
+function openKwPlot() {
+  fillKwControls();
+  if (!els.kwY.value) { setStatus('The spectra have no numeric keyword to plot', true); return; }
+  placeKwCard();
+  $('kwCard').hidden = false;
   drawKw();
 }
+function placeKwCard() {
+  const card = $('kwCard'), slot = $('kwplotCardSlot');
+  if (!cardHomes.has(card)) cardHomes.set(card, { parent: card.parentNode, next: card.nextSibling });
+  const home = cardHomes.get(card);
+  if (settings.kwplotInSidebar && card.parentNode !== slot) slot.append(card);
+  else if (!settings.kwplotInSidebar && card.parentNode !== home.parent) home.parent.insertBefore(card, home.next);
+  card.classList.toggle('docked', !!settings.kwplotInSidebar);
+  $('kwplotInSidebar').checked = !!settings.kwplotInSidebar;
+}
 function drawKw() {
+  if ($('kwCard').hidden) return;
   const items = kwSpectra();
   const c = els.kwCanvas, dpr = window.devicePixelRatio || 1;
   const W = Math.round(c.clientWidth * dpr), H = Math.round(c.clientHeight * dpr);
@@ -1187,19 +1205,23 @@ function drawKw() {
   const col = (v, d) => css.getPropertyValue(v).trim() || d;
   kwGeom = drawKeywordPlot(c.getContext('2d'), W, H, series, { ink: col('--text', '#dde3ee'), dim: col('--text-dim', '#8a94a8'), grid: col('--border', '#283044'), point: col('--accent', '#ffbe50'), line: col('--section-title', '#93b4dc') }, dpr);
   kwSeriesNow = series;
+  $('kwTitle').textContent = `${series.yLabel}${series.xIsIndex ? '' : ` vs ${series.xLabel}`}`;
   els.kwCopy.disabled = !series.points.length;
   els.kwSummary.textContent = `${series.points.length} of ${items.length} spectr${items.length === 1 ? 'um' : 'a'}${series.skipped ? ` (${series.skipped} without a value)` : ''}`;
 }
-els.kwPlotBtn.addEventListener('click', openKwPlot);
+$('kwPlot').addEventListener('click', () => kwChanged(true));
+$('kwClose').addEventListener('click', () => { $('kwCard').hidden = true; kwSeriesNow = null; });
+$('kwplotInSidebar').addEventListener('change', () => { settings.kwplotInSidebar = $('kwplotInSidebar').checked; saveSettings(); placeKwCard(); drawKw(); });
 /** A computed value (the times, the correction, the Airmass) needs each file's time: ask for those that lack one. */
-async function kwChanged() {
-  drawKw();
+async function kwChanged(open = false) {
+  settings.kwY = els.kwY.value; settings.kwX = els.kwX.value; saveSettings();
+  if (open) openKwPlot(); else drawKw();
   if (![els.kwY.value, els.kwX.value].some((v) => v?.startsWith('@'))) return;
   const files = timeFiles(), lacking = files.filter((f) => readObsTime(f.header).mid == null);
-  if (lacking.length && await ensureTimes(lacking.map((f) => f.id), { need: ['start'], purpose: 'The computed values of the keyword plot need the time of each exposure.' })) openKwPlot();
+  if (lacking.length && await ensureTimes(lacking.map((f) => f.id), { need: ['start'], purpose: 'The computed values of the keyword plot need the time of each exposure.' })) { fillKwControls(); drawKw(); }
 }
-els.kwY.addEventListener('change', kwChanged);
-els.kwX.addEventListener('change', kwChanged);
+els.kwY.addEventListener('change', () => kwChanged(!$('kwCard').hidden));
+els.kwX.addEventListener('change', () => kwChanged(!$('kwCard').hidden));
 els.kwCopy.addEventListener('click', () => {
   if (!kwSeriesNow) return;
   navigator.clipboard?.writeText(keywordSeriesCSV(kwSeriesNow)).then(() => setStatus('Keyword plot values copied as CSV'), () => setStatus('Could not copy to the clipboard', true));
@@ -1294,7 +1316,7 @@ const timeKeys = initTimeKeysPanel({
   currentId: () => (state.fits ? 0 : null),
   write: (id, entries, history) => { const f = timeFiles().find((g) => g.id === id); if (f) setHeaderKeywords(f.hdu, entries, history); },
   save: saveTimeKeys,
-  changed: () => { updateInfo(); renderBaryNote(); if (els.kwDialog.open) openKwPlot(); },
+  changed: () => { updateInfo(); renderBaryNote(); fillKwControls(); drawKw(); },
   writeChoice: () => timeKeysPrefs.write,
   setWriteChoice: (on) => { timeKeysPrefs.write = !!on; saveTimeKeys(); },
   setStatus,
@@ -2126,6 +2148,7 @@ els.showErrors.addEventListener('change', () => { plot.showErrors = settings.sho
 // Overlays
 
 function renderLayerList() {
+  queueMicrotask(() => { fillKwControls(); drawKw(); });
   const scrolled = els.layerList.scrollTop; // keep a long list where it was
   els.layerList.innerHTML = '';
   const list = spectraList();
@@ -5308,6 +5331,7 @@ function dockCard(card, inSidebar) {
   card.style.top = '';
 }
 function placeSidebarCards() {
+  placeKwCard();
   dockCard(els.cursorCard, settings.cursorInSidebar);
   dockCard($('centroidCard'), settings.centroidInSidebar);
   updateCursorCard();

@@ -33,6 +33,7 @@ export const HELP_TOPICS = {
   smoothPanel: 'Smoothing',
   centroidPanel: 'Centroid',
   // Analyze tab
+  kwplotPanel: 'The keyword plot',
   linePanel: 'The LINE MEASUREMENT section',
   contPanel: '14. The continuum',
   // Process tab
@@ -45,10 +46,10 @@ export const HELP_TOPICS = {
   // The gear button's Settings
   settingsPanel: '22. Settings',
   // Windows
+  calDialog: 'The Frame calibration window',
   onlineDialog: '16. Online data',
   headerDialog: 'The FITS header',
   mergeDialog: 'Merging HDUs into one file',
-  kwDialog: 'The keyword plot',
   netDialog: 'Testing connections',
   tableDialog: 'The Table window',
   saveAllDialog: 'Saving every spectrum at once',

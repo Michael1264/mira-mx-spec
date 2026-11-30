@@ -166,7 +166,7 @@ export class Sidebar {
       if (show && TOOL_SECTIONS[s.id] && !this.showAll[s.dataset.tab] && !this.toolOn(s.id)) show = false;
       if (show && !s.hidden) {
         shown++;
-        if (s.dataset.tab in SHOW_ALL) toolsShown++;
+        if (s.dataset.tab in SHOW_ALL && TOOL_SECTIONS[s.id]) toolsShown++;
       }
       s.classList.toggle('tab-hidden', !show);
       const folded = this.folded.has(s.id);
