@@ -14,7 +14,7 @@
 import { BLOCK_SIZE, parseCard, parseFITS } from './fits-parser.js';
 import { formatCard } from './fits-writer.js';
 import { hduBytes } from './fits-save.js';
-import { reorientMap, reorientChanges, applyReorient, reorientBytes, reorientWords } from './reorient.js';
+import { reorientMap, reorientChanges, applyReorient, reorientBytes, reorientWords, composeReorient } from './reorient.js';
 
 export { reorientWords };
 
@@ -119,4 +119,16 @@ export function reorientFile(buffer, hdus, index, op, program = 'Mira MX Spec') 
   for (const p of parts) { bytes.set(p, o); o += p.length; }
   parseFITS(bytes.buffer); // throws if something went wrong
   return { bytes, notes };
+}
+
+/**
+ * The turn of a frame so far ('' for none, or rot180, flipH or flipV) after one more of the buttons' turns. The
+ * three turns and none make a group in which each is its own inverse, so turning a frame by its turn so far
+ * brings it back (Reset).
+ */
+const TURN_STATE = { '': { q: 0, m: false }, rot180: { q: 2, m: false }, flipH: { q: 0, m: true }, flipV: { q: 2, m: true } };
+export function addTurn(sofar, op) {
+  const r = composeReorient(TURN_STATE[sofar] ?? TURN_STATE[''], op);
+  const q = ((r.q % 4) + 4) % 4;
+  return Object.keys(TURN_STATE).find((k) => TURN_STATE[k].q === q && TURN_STATE[k].m === r.m) ?? '';
 }

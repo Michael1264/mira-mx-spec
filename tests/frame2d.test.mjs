@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { imageHDU, writeFITSFile } from '../js/fits-hdu-writer.js';
 import { parseFITS, readImagePlane } from '../js/fits-parser.js';
 import { wavelengthAxis, findSpectra } from '../js/spectrum.js';
-import { reorientFile, frameReorientChanges } from '../js/frame-reorient.js';
+import { reorientFile, frameReorientChanges, addTurn } from '../js/frame-reorient.js';
 import { slitProfile } from '../js/frame-tools.js';
 
 const W = 5, H = 3;
@@ -71,4 +71,15 @@ test('slit profile: the mean of a few columns across the slit', () => {
   assert.deepEqual([p.from, p.to], [1, 3]);
   const q = slitProfile({ data, width: W, height: H, dispAxis: 2 }, 1, 0);
   assert.deepEqual([...q.values], [10, 11, 12, 13, 14]);
+});
+
+test('the turn so far, and Reset turning the frame back', () => {
+  assert.equal(addTurn('', 'rot180'), 'rot180');
+  assert.equal(addTurn('', 'flipH'), 'flipH');
+  assert.equal(addTurn('flipH', 'flipV'), 'rot180');
+  assert.equal(addTurn('rot180', 'flipH'), 'flipV');
+  assert.equal(addTurn('flipV', 'flipV'), '');
+  // each turn so far, turned by itself (what Reset does), is back to none
+  for (const t of ['rot180', 'flipH', 'flipV']) assert.equal(addTurn(t, t), '');
+  for (const a of ['rot180', 'flipH', 'flipV']) for (const b of ['rot180', 'flipH', 'flipV']) assert.equal(addTurn(addTurn(addTurn('', a), b), addTurn(addTurn('', a), b)), '');
 });

@@ -24,7 +24,7 @@ import { initListMaker } from './list-maker.js';
 import { initSkyPane } from './sky-pane.js';
 import { initSolarPane } from './solar-pane.js';
 import { setCacheOptions, cacheSummary, clearCache, exportCache, importCache } from './answer-cache.js';
-import { reorientFile, reorientWords } from './frame-reorient.js';
+import { addTurn, reorientFile, reorientWords } from './frame-reorient.js';
 import { slitProfile, drawSlitProfile } from './frame-tools.js';
 import { STRETCHES } from './stretch.js';
 import { COLORMAPS } from './colormaps.js';
@@ -3530,8 +3530,7 @@ function setMouseAdjust(on, announce = true) {
   if (on === mouseAdjust) return;
   mouseAdjust = on;
   showFrameAdjust();
-  if (on) frameView.onHover?.(null);
-  if (announce) setStatus(on ? 'Mouse adjust is on: drag on the frame to change the contrast (up and down) and the brightness (left and right); the frame inspection tools wait meanwhile. B or Esc turns it off' : 'Mouse adjust is off: drag with the right button to change the contrast and brightness');
+  if (announce) setStatus(on ? 'Mouse adjust is on: drag on the frame to change the contrast (up and down) and the brightness (left and right); the frame inspection tools hold still while you drag. B or Esc turns it off' : 'Mouse adjust is off: drag with the right button to change the contrast and brightness');
 }
 $('frameMouseAdjust').addEventListener('change', () => setMouseAdjust($('frameMouseAdjust').checked));
 let adjustHud = null;
@@ -3748,8 +3747,11 @@ frameView.onFrame = (isNew) => {
 };
 showInspectSettings();
 
-/** Turn or mirror the 2-D frame shown, in its file (not saved yet: Save writes it). */
-function turnFrame(op) {
+/** The turn of a frame since its file was opened, as one of the buttons' operations ('' for none). */
+function turnSoFar(fits, idx) { return fits?.turns?.[idx] ?? ''; }
+
+/** Turn or mirror the 2-D frame shown, in its file (not saved yet: Save writes it). With `reset`, turn it back. */
+function turnFrame(op, reset = false) {
   const fits = state.fits, src = state.source;
   if (!fits || src?.kind !== '2d') { setStatus('Open a 2-D frame to rotate or mirror it', true); return; }
   const idx = src.hdu;
@@ -3758,6 +3760,7 @@ function turnFrame(op) {
   let nf;
   try { nf = parseFITS(r.bytes.buffer); } catch (err) { setStatus(`The frame was not turned: ${err.message}`, true); return; }
   nf.fileHandle = fits.fileHandle; nf.localPath = fits.localPath; nf.converted = fits.converted;
+  nf.turns = { ...fits.turns, [idx]: addTurn(turnSoFar(fits, idx), op) };
   // edited headers are in the new bytes now; what wasn't saved still isn't
   nf.hdus.forEach((h, i) => { h.dirty = !!fits.hdus[i]?.dirty || i === idx; });
   const sources = findSpectra(nf);
@@ -3770,9 +3773,17 @@ function turnFrame(op) {
   const s2 = sources.find((x) => x.kind === '2d' && x.hdu === idx) ?? sources[0];
   if (s2) { selectSource(s2); plot.fit(); } else showNothing();
   syncHeaderSave();
-  setStatus(`${state.fileName}: frame ${reorientWords(op)}, with its wavelength keywords and DISPAXIS changed to match; not saved yet (Save writes the file)${r.notes.length ? `. ${r.notes.join(' ')}` : ''}`);
+  const what = reset ? 'frame back in the orientation it had when opened' : `frame ${reorientWords(op)}`;
+  setStatus(`${state.fileName}: ${what}, with its wavelength keywords and DISPAXIS changed to match; not saved yet (Save writes the file)${r.notes.length ? `. ${r.notes.join(' ')}` : ''}`);
 }
 for (const b of document.querySelectorAll('#framePanel [data-turn]')) b.addEventListener('click', () => turnFrame(b.dataset.turn));
+$('frameTurnReset').addEventListener('click', () => {
+  const src = state.source;
+  if (!state.fits || src?.kind !== '2d') { setStatus('Open a 2-D frame to rotate or mirror it', true); return; }
+  const sofar = turnSoFar(state.fits, src.hdu);
+  if (!sofar) { setStatus('The frame is already in the orientation it had when opened'); return; }
+  turnFrame(sofar, true);
+});
 
 // ---------------------------------------------------------------------------
 // Wavelength calibration
