@@ -899,3 +899,15 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 #starResults td:nth-child(2) { text-align: left; white-space: normal; }
 .online-body .tabs [role="tab"] { white-space: nowrap; padding-left: 9px; padding-right: 9px; }
 #starResults td:first-child, #starResults th:first-child { text-align: left; white-space: nowrap; }
+
+/* Settings › Slit angle keywords, and where the Sky image's slit angle came from */
+.header-dialog.slit-keys-dialog { width: min(820px, calc(100vw - 32px)); }
+.slit-keys-table td { vertical-align: middle; }
+.slit-keys-table input[type="text"] { width: 100%; min-width: 150px; font-family: var(--mono, monospace); text-transform: uppercase; }
+.slit-keys-table input[type="number"] { width: 6em; }
+.slit-keys-table td.found { color: var(--text-dim); }
+.slit-keys-table tr.used td.found { color: var(--ok); font-weight: 600; }
+.slit-keys-table td.order { white-space: nowrap; }
+.slit-keys-table td.order .btn { min-width: 26px; padding: 2px 4px; }
+.sky-pa-from { margin: 2px 0 6px; }
+.sky-pa-from.from-header { color: var(--ok); }

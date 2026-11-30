@@ -16,6 +16,7 @@ import { SEARCH_BOXES, CENTROID_METHODS, CENTROID_DETECT } from './centroid.js';
 import { FIT_MODELS } from './profiles.js';
 import { COMBINE_METHODS } from './frames.js';
 import { MASK_FIND, MASK_REPAIR } from './pixmask.js';
+import { DEFAULT_SLIT_PA_KEYS, checkSlitPaKeys } from './sky.js';
 
 export const SETTINGS_VERSION = 1;
 export const SETTINGS_APP = 'Mira MX Spec';
@@ -52,6 +53,7 @@ const number = (min, max, { integer = false } = {}) => ({
 const color = () => ({ check: (v) => normalizeColor(v) ?? undefined, describe: 'a color such as #7fb4ff' });
 const text = (max = 80) => ({ check: (v) => (typeof v === 'string' && v.length <= max ? v : undefined), describe: `text of at most ${max} characters` });
 const object = () => ({ check: (v) => (v && typeof v === 'object' && !Array.isArray(v) ? structuredClone(v) : undefined), describe: 'a list of names and values' });
+const slitKeys = () => ({ check: (v) => checkSlitPaKeys(v) ?? undefined, describe: 'a list of keywords, each with how it is read and an offset' });
 const sections = () => ({
   check: (v) => (Array.isArray(v) && v.every((x) => typeof x === 'string') ? SIDEBAR_SECTIONS.filter((s) => v.includes(s)) : undefined),
   describe: 'a list of section names',
@@ -174,6 +176,8 @@ export const SCHEMA = {
   calTrendKey: [oneOf(['time', 'airmass']), 'time'],
   calTrendOrder: [number(1, 6, { integer: true }), 1],
   calTrendBeyond: [oneOf(['nearest', 'extrapolate']), 'nearest'],
+  // The keywords the slit's position angle is read from (Online data › Sky image), first found first
+  slitPaKeys: [slitKeys(), DEFAULT_SLIT_PA_KEYS],
   // The Frame calibration window's choices (as Mira MX's Image calibration window), and its flats normalized along the dispersion
   calibration: [object(), { method: 'clipped-median', sigma: 3, flatMethod: 'one', smooth: 64, flatNorm: 'dispersion', scaleDarks: true, saturation: null, minFlat: 0.05, normBias: true, normDark: false, darkOptimize: false, variance: true, gain: null, readNoise: null, shutterFrom: 'auto', shutterSmooth: 32, fringeLights: '', fringeSmooth: 128, use: { bias: true, dark: true, flat: true, shutter: false, fringe: false }, overscan: { mode: 'none', order: 3, pieces: 4, biassec: '', trimsec: '' }, mask: { use: false, method: 'interp' }, debayer: { make: 'off', method: 'bilinear', pattern: 'header' }, roles: {} }],
 };

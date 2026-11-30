@@ -16,6 +16,9 @@ import { formatRA, formatDec } from './wcs.js';
  * @param {ReturnType<typeof import('./online.js').initOnline>} ctx.online
  * @param {() => ({get: (k: string) => any}|null)} ctx.currentHeader
  * @param {(name: string, blob: Blob) => Promise<boolean>} ctx.offerFile
+ * @param {() => {key: string, kind: string, offset: number}[]} ctx.slitKeys  Settings › Slit angle keywords
+ * @param {() => (number|null)} ctx.dispAxis   the dispersion axis of the frame shown, if any (for the WCS)
+ * @param {() => void} ctx.openSlitKeys        open Settings › Slit angle keywords
  */
 export function initSkyPane(ctx) {
   const $ = (id) => /** @type {any} */ (document.getElementById(id));
@@ -23,7 +26,7 @@ export function initSkyPane(ctx) {
   const el = {
     radius: $('starRadius'), lookup: $('starLookup'), copy: $('starCopy'), summary: $('starSummary'), wrap: $('starResultsWrap'), body: $('starResults').querySelector('tbody'),
     survey: $('skySurvey'), surveys: $('skySurveys'), field: $('skyField'), get: $('skyGet'),
-    slitOn: $('skySlitOn'), pa: $('skySlitPa'), width: $('skySlitWidth'), length: $('skySlitLength'), slitFromSpec: $('skySlitFromSpec'),
+    slitOn: $('skySlitOn'), pa: $('skySlitPa'), width: $('skySlitWidth'), length: $('skySlitLength'), slitFromSpec: $('skySlitFromSpec'), paFrom: $('skySlitPaFrom'), slitKeys: $('skySlitKeys'),
     wrapChart: $('skyChartWrap'), chart: $('skyChart'), png: $('skySavePng'), fits: $('skySaveFits'), credit: $('skyCredit'),
   };
   const fmt = (v, d = 2) => (Number.isFinite(v) ? v.toFixed(d) : '—');
@@ -106,13 +109,24 @@ export function initSkyPane(ctx) {
   /** @type {{img: HTMLImageElement, pos: any, hips: string, fov: number, url: string}|null} */
   let chart = null;
 
+  /** Say where the position angle came from: a keyword (and how it was read), or typed. */
+  function showPaFrom(p) {
+    el.paFrom.firstChild.textContent = p ? `PA from ${p.key}${p.raw !== null && p.raw !== p.pa ? ` = ${p.raw}` : ''}${p.note ? ` (${p.note})` : ''}. ` : 'PA typed. ';
+    el.paFrom.classList.toggle('from-header', !!p);
+  }
+  el.slitKeys.addEventListener('click', () => ctx.openSlitKeys());
+  el.pa.addEventListener('input', () => showPaFrom(null));
+
   function slitFromSpectrum(quiet = false) {
-    const s = slitFromHeader(ctx.currentHeader());
-    if (s.pa != null) el.pa.value = String(s.pa);
+    const s = slitFromHeader(ctx.currentHeader(), { keys: ctx.slitKeys(), dispAxis: ctx.dispAxis() });
+    if (s.pa != null) { el.pa.value = String(s.pa); showPaFrom(s.paFrom); }
     if (s.width != null) el.width.value = String(s.width);
     if (s.length != null) el.length.value = String(s.length);
     const got = [s.pa != null && 'position angle', s.width != null && 'width', s.length != null && 'length'].filter(Boolean);
-    if (!quiet) online.status(got.length ? `The slit's ${got.join(', ')} from the header` : 'The header gives no slit position angle, width or length: type them.', got.length ? '' : 'warn');
+    if (!quiet) {
+      const where = s.paFrom ? ` (the angle, ${s.pa}°, from ${s.paFrom.key})` : '; none of the slit angle keywords is in it (Keywords…)';
+      online.status(got.length ? `The slit's ${got.join(', ')} from the header${where}` : 'The header gives no slit position angle, width or length: type them, or add the header\'s keyword with Keywords….', got.length ? '' : 'warn');
+    }
   }
   el.slitFromSpec.addEventListener('click', () => slitFromSpectrum(false));
 

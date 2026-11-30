@@ -22,6 +22,7 @@ import { SpectrumPlot, LINE_STYLES } from './plot.js';
 import { makeDialogsMovable } from './dialog-move.js';
 import { initListMaker } from './list-maker.js';
 import { initSkyPane } from './sky-pane.js';
+import { initSlitKeysPanel } from './slit-keys-panel.js';
 import { initSolarPane } from './solar-pane.js';
 import { setCacheOptions, cacheSummary, clearCache, exportCache, importCache } from './answer-cache.js';
 import { addTurn, reorientFile, reorientWords } from './frame-reorient.js';
@@ -5587,7 +5588,12 @@ const online = initOnline({
   setStatus,
 });
 
-initSkyPane({ online, currentHeader: () => { const hs = [state.raw?.header ?? state.frame?.header, state.fits?.hdus[0]?.header].filter(Boolean); return hs.length ? { get: (k) => { for (const h of hs) { const v = h.get(k); if (v !== undefined && v !== null && String(v).trim() !== '') return v; } return undefined; } } : null; }, offerFile: (name, blob) => download(blob, name) });
+const skyHeader = () => { const hs = [state.raw?.header ?? state.frame?.header, state.fits?.hdus[0]?.header].filter(Boolean); return hs.length ? { get: (k) => { for (const h of hs) { const v = h.get(k); if (v !== undefined && v !== null && String(v).trim() !== '') return v; } return undefined; } } : null; };
+const skyDispAxis = () => state.frame?.dispAxis ?? null;
+// Settings › Slit angle keywords: where the Sky image's slit angle is read from
+const slitKeys = initSlitKeysPanel({ get: () => settings.slitPaKeys, set: (keys) => { settings.slitPaKeys = keys; saveSettings(); }, currentHeader: skyHeader, dispAxis: skyDispAxis });
+$('slitKeysOpen').addEventListener('click', () => slitKeys.open());
+initSkyPane({ online, currentHeader: skyHeader, offerFile: (name, blob) => download(blob, name), slitKeys: () => settings.slitPaKeys, dispAxis: skyDispAxis, openSlitKeys: () => slitKeys.open() });
 
 initSolarPane({
   currentHeader: () => {
