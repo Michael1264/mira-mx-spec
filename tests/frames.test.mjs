@@ -102,3 +102,16 @@ test('frame arithmetic and the frame file round trip', () => {
   assert.equal(fits.hdus[0].header.get('NCOMBINE'), 3);
   assert.equal(readImagePlane(fits.buffer, fits.hdus[0]).data[W + 30], 10);
 });
+
+test('frame arithmetic: the variance of the result by first-order error propagation (A - 2B, A / B)', async () => {
+  const imgs = { A: { data: new Float32Array([100, 200]), variance: new Float32Array([4, 9]) }, B: { data: new Float32Array([10, 20]), variance: new Float32Array([1, 2]) } };
+  const c = compileImageExpression('A - 2*B', (n) => imgs[n] ?? null);
+  assert.ok(c.withVariance);
+  const v = c.evaluateVariance(new Float32Array(2));
+  assert.ok(Math.abs(v[0] - 8) < 1e-3 && Math.abs(v[1] - 17) < 1e-3, `${v}`);
+  const r = compileImageExpression('A / B', (n) => imgs[n] ?? null).evaluateVariance(new Float32Array(2));
+  // var(A/B) = var(A)/B² + A² var(B)/B⁴
+  assert.ok(Math.abs(r[0] - (4 / 100 + 10000 / 10000)) < 1e-3, `${r[0]}`);
+  // Without a variance image for every frame, none
+  assert.equal(compileImageExpression('A + 1', (n) => (n === 'A' ? { data: imgs.A.data } : null)).withVariance, false);
+});

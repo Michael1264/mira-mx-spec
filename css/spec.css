@@ -462,12 +462,16 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .arith-list span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); }
 
 /* Keyword plot */
-.header-dialog.kw-dialog { width: min(760px, calc(100vw - 32px)); height: fit-content; max-height: 94vh; }
-.kw-body { padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
-.kw-body .field-row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
-.kw-body .field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--text-dim); }
-.kw-body select { min-width: 220px; }
-.kw-canvas { width: 100%; height: 320px; background: var(--surface); border: 1px solid var(--border); border-radius: 4px; }
+.plot-pane .kw-card { top: auto; right: auto; left: 70px; bottom: 46px; width: min(460px, calc(100% - 100px)); min-width: 0; pointer-events: auto; }
+.kw-card .region-head { display: flex; align-items: center; gap: 6px; padding: 5px 6px 0 8px; }
+.kw-card .region-title { font-size: 11px; color: var(--text); min-width: 3em; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kw-card .kw-sum { font-size: 11px; color: var(--text-dim); white-space: nowrap; min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+.kw-card .btn.small { height: 20px; padding: 0 6px; font-size: 11px; flex: none; }
+.kw-canvas { display: block; width: calc(100% - 12px); height: 220px; margin: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 4px; }
+.kw-card.docked .kw-canvas { height: 200px; }
+.kw-hover { margin: 0; padding: 0 8px 6px; font-size: 11px; color: var(--text-dim); height: 1.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#kwplotPanel .card-slot:empty { display: none; }
+#kwplotPanel .card-slot { margin: 8px 0; }
 
 /* Test connections */
 .header-dialog.net-dialog { width: min(980px, calc(100vw - 32px)); height: fit-content; max-height: 90vh; }
@@ -756,4 +760,103 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .offline-list.tk-builtin td, .offline-list.tk-cands td { white-space: normal; }
 
 /* Pixel mask: its rows of buttons wrap */
-#pmPanel .field-row.actions { flex-wrap: wrap; }
+#pmPanel .field-row.actions, #combinePanel .field-row.actions { flex-wrap: wrap; }
+#combinePanel .field-row { gap: 8px; }
+
+/* The gear button at the right of the sidebar tabs, and its Settings popover (from Mira MX) */
+.sidebar-tabs .gear-btn { flex: 0 0 auto; width: 26px; padding: 0; font-size: 14px; line-height: 1; }
+.sidebar-tabs .gear-btn[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
+.gear-popover {
+  position: fixed; z-index: 100;
+  width: min(340px, calc(100vw - 16px)); max-height: calc(100vh - 80px); overflow: auto;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.gear-popover > #settingsPanel { border: 0; }
+.settings-startup { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.settings-startup-label { font-size: 12px; color: var(--text-dim); margin-right: 2px; }
+.settings-startup-note { flex-basis: 100%; margin: 0; font-size: 12px; color: var(--text-dim); }
+.settings-group { margin: 10px 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); }
+.settings-group .panel-hint { margin-bottom: 0; }
+.settings-startup + .settings-field { margin-top: 10px; }
+/* COMBINE FRAMES: the list of frames to combine */
+.combine-list { max-height: 220px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); margin: 4px 0 6px; }
+.combine-table { width: 100%; border-collapse: collapse; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.combine-table th, .combine-table td { padding: 2px 4px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--separator, var(--border)); }
+.combine-table th { position: sticky; top: 0; background: var(--surface); color: var(--text-dim); font-weight: 500; }
+.combine-table td.name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+.combine-table td.num { text-align: right; }
+.combine-table tr.off td { color: var(--text-dim); }
+.combine-table .x { padding: 0 4px; height: 18px; min-width: 0; }
+.combine-table tbody:empty::after { content: 'No frames yet: Add frames…'; display: block; padding: 6px; color: var(--text-dim); }
+
+/* The Frame calibration window (Mira MX's Image calibration window) */
+.header-dialog.red-dialog { width: min(1180px, calc(100vw - 32px)); height: min(88vh, 760px); }
+.red-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(320px, 430px) minmax(0, 1fr); gap: 14px; padding: 12px 14px; }
+.red-side { display: flex; flex-direction: column; gap: 8px; overflow: auto; min-height: 0; padding-right: 4px; }
+.red-main { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; }
+.red-h { margin: 6px 0 0; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--section-title); }
+.red-h:first-child { margin-top: 0; }
+.red-scroll { overflow: auto; max-height: 220px; border: 1px solid var(--border); border-radius: 6px; }
+.red-table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
+.red-table th { position: sticky; top: 0; background: var(--surface); text-align: left; color: var(--text-dim); font-weight: 500; padding: 4px 6px; border-bottom: 1px solid var(--separator); white-space: nowrap; }
+.red-table td { padding: 3px 6px; border-bottom: 1px solid var(--separator); white-space: nowrap; }
+.red-table tr:last-child td { border-bottom: none; }
+.red-table td.red-name { max-width: 128px; overflow: hidden; text-overflow: ellipsis; }
+.red-table td, .red-table th { padding-left: 5px; padding-right: 5px; }
+.red-table select { min-width: 3.6em; }
+.red-table input[type="number"] { width: 6.2em; }
+.red-table .red-sub td { color: var(--text-dim); }
+.red-table .red-err { color: var(--text-dim); }
+.red-row { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+.red-row .field { flex: 1; min-width: 0; }
+.red-row .field.narrow { flex: 0 0 80px; }
+.red-note { margin: 0; font-size: 12px; color: var(--text-dim); line-height: 1.45; white-space: pre-line; }
+.red-table tr.red-untrans td { color: var(--text-dim); }
+.red-table tr.red-file td.red-name { font-style: italic; }
+/* Image calibration window */
+.header-dialog.cal-dialog { width: min(1120px, calc(100vw - 32px)); }
+.cal-main { gap: 8px; }
+.cal-pathrow { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 8px; }
+.cal-pathrow[hidden] { display: none; }
+.cal-pathrow .field { flex: 1; margin-bottom: 0; }
+.cal-pathrow .btn { height: 28px; }
+#calPath { font-family: var(--mono); font-size: 12px; }
+.cal-tabs { align-self: flex-start; flex-wrap: wrap; max-width: 100%; }
+.cal-pane { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.cal-pane[hidden] { display: none; }
+.cal-list { max-height: 210px; }
+.cal-lights { max-height: 240px; min-height: 104px; flex-shrink: 0; }
+#calPaneFull { overflow-y: auto; }
+#calPaneFull > * { flex-shrink: 0; }
+.cal-list td.cal-path { max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
+.cal-list tr.cal-found td { color: var(--text-dim); }
+.cal-list td.cal-notes { white-space: normal; min-width: 12em; color: var(--text-dim); }
+.cal-list tr.cal-warn-row td.cal-notes { color: var(--warn, #ffbe50); }
+#calDialog .red-side .red-scroll { max-height: 270px; min-height: 92px; flex-shrink: 0; }
+.cal-list td.cal-empty { color: var(--text-dim); font-style: italic; white-space: normal; }
+.cal-radio { display: flex; flex-direction: column; gap: 2px; }
+.cal-radio .check { margin: 0; }
+#calSmoothRow .field.narrow { flex: 0 0 130px; }
+.cal-use { align-items: flex-end; }
+.cal-use .field.narrow { flex: 0 0 96px; }
+.cal-progress-row { display: flex; gap: 8px; align-items: center; min-height: 0; }
+.cal-progress-row progress { flex: 1; height: 8px; }
+.cal-log { flex: 1; min-height: 90px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.cal-line { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-dim); }
+.cal-line.cal-ok { color: var(--ok); }
+.cal-line.cal-warn { color: var(--warn, #ffbe50); }
+.cal-line.cal-error { color: var(--error); }
+.red-note.cal-warn { color: var(--warn, #ffbe50); }
+.cal-mask, .cal-shutter, .cal-fringe { align-items: flex-end; }
+.cal-mask .check, .cal-shutter .check, .cal-fringe .check { padding-bottom: 0; }
+.cal-mask .field, .cal-debayer .field { min-width: 150px; }
+.cal-shutter .check, .cal-fringe .check { min-width: 170px; }
+.cal-shutter .field.narrow, .cal-fringe .field.narrow { flex: 0 0 120px; }
+.cal-log-tools { margin-left: auto; display: inline-flex; gap: 6px; }
+@media (max-width: 760px) { .red-body { grid-template-columns: 1fr; overflow: auto; } }
+/* The Frame calibration window's fields: the label over its control, as in Mira MX */
+.cal-dialog .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 0; min-width: 0; font-size: 12px; color: var(--text-dim); }
+.cal-dialog .field > span { color: var(--text-dim); font-size: 12px; }
+/* A long setting wraps in the Settings window instead of running out of its box */
+.gear-popover .check { white-space: normal; height: auto; min-height: 28px; }

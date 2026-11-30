@@ -17,7 +17,7 @@
  *      headers), so the page asks this server to fetch them instead. Only
  *      HTTPS URLs on the hosts in ALLOWED_HOSTS are relayed; add more with the
  *      FITS_VIEWER_PROXY_HOSTS environment variable (comma-separated).
- *   3. Opens files by their full paths at /local-file?path=... : the files
+ *   3. Opens files by their full paths at /local-file?path=... (a part of one with a Range header): the files
  *      chosen in the computer's own Open dialog (5) or on the Open menu's
  *      recent list. A web page can't read files by path itself, so the viewer
  *      asks this server for them. Only absolute paths to FITS files are
@@ -46,10 +46,13 @@
  *      program opens at /local-folder?path=... (names, sizes and dates only;
  *      with no path, places to start from), and shows the computer's own
  *      folder dialog at POST /local-pick-folder. Same guard as /local-file.
- *   9. For batches and scripts: makes new files at POST /local-create?path=...
- *      (FITS files, CSV tables and text logs), only in a folder whose name
- *      begins with Batch or Script, inside a folder of files it served (3) or
- *      chosen in the folder dialog (8), never replacing a file; same guard.
+ *   9. Makes new files at POST /local-create?path=...: for batches and
+ *      scripts (FITS files, CSV tables and text logs), only in a folder whose
+ *      name begins with Batch or Script, inside a folder of files it served
+ *      (3) or chosen in the folder dialog (8); for Frame calibration, Combine
+ *      frames and cosmic-ray removal (FITS files), only in a folder named
+ *      Masters, Calibrated, Cleaned or Combined, inside or above such a
+ *      folder. Never replacing a file; same guard.
  *   (4 to 9 are ported from Mira MX.)
  *
  * The server listens on 127.0.0.1 only, so other computers can't use it.
@@ -393,9 +396,20 @@ function serveLocalFile(req, res, p) {
       res.writeHead(413, { 'Content-Type': 'text/plain' }).end('The file is too large to open in the browser.');
       return;
     }
+    // A part of the file (Range: bytes=a-b), for combining frames a band of rows at a time
+    const range = /^bytes=(\d+)-(\d*)$/.exec(String(req.headers.range ?? ''));
+    if (range) {
+      const a = Number(range[1]), b = Math.min(stat.size - 1, range[2] === '' ? stat.size - 1 : Number(range[2]));
+      if (a >= stat.size || b < a) { res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` }).end(); return; }
+      res.writeHead(206, { 'Content-Type': 'application/octet-stream', 'Content-Length': b - a + 1, 'Content-Range': `bytes ${a}-${b}/${stat.size}`, 'Cache-Control': 'no-store' });
+      if (req.method === 'HEAD') { res.end(); return; }
+      fs.createReadStream(file, { start: a, end: b }).on('error', () => res.destroy()).pipe(res);
+      return;
+    }
     res.writeHead(200, {
       'Content-Type': 'application/octet-stream',
       'Content-Length': stat.size,
+      'Accept-Ranges': 'bytes',
       'Cache-Control': 'no-store',
     });
     if (req.method === 'HEAD') { res.end(); return; }
@@ -474,6 +488,9 @@ function saveLocalFile(req, res, p) {
   });
 }
 
+/** The folders Frame calibration, Combine frames and cosmic-ray removal make FITS files in (lower case), as Mira MX's. */
+const CREATE_FOLDERS = new Set(['masters', 'calibrated', 'cleaned', 'combined']);
+
 /** Output folders of batches and scripts (Batch, Batch 2, Script…), which hold spectra, tables and logs. */
 const OUTPUT_FOLDER = /^(batch|script)/i;
 const OUTPUT_FILE = /\.(fits?|fts|csv|txt)$/i;
@@ -489,11 +506,14 @@ function isAncestorOrSelf(a, b, pathApi = path) {
 }
 
 /**
- * Create a new file for a batch or a script (from Mira MX): a FITS file, a
+ * Create a new file (from Mira MX): for a batch or a script, a FITS file, a
  * CSV table or a text file (a log), only in a folder whose name begins with
  * Batch or Script (made if it isn't there), inside a folder of a file this
  * server served or a folder chosen in the computer's folder dialog (or one
- * of their subfolders); never replacing a file that is there.
+ * of their subfolders); for Frame calibration, Combine frames and cosmic-ray
+ * removal, a FITS file in a folder named Masters, Calibrated, Cleaned or
+ * Combined, inside such a folder or at or above one (a Masters folder
+ * above the night's subfolders); never replacing a file that is there.
  */
 export async function createLocalFile(p, bytes, { served = servedFolders, fsApi = fs.promises, pathApi = path } = {}) {
   const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -502,9 +522,12 @@ export async function createLocalFile(p, bytes, { served = servedFolders, fsApi 
   const folder = pathApi.dirname(file);
   const parent = pathApi.dirname(folder);
   const name = pathApi.basename(file);
-  if (!OUTPUT_FOLDER.test(pathApi.basename(folder))) throw fail(403, 'New files can only be made in a folder whose name begins with Batch or Script.');
-  if (!OUTPUT_FILE.test(name) || name.startsWith('.')) throw fail(403, 'Only FITS files, CSV tables and text files can be made in a batch or script folder.');
-  if (![...served].some((d) => isAncestorOrSelf(d, parent, pathApi))) throw fail(403, 'New files can only be made beside files Mira MX Spec has opened by their path, or in a folder chosen in its folder dialog.');
+  // A Masters, Calibrated, Cleaned or Combined folder (FITS files only) may be at or above the folder of a file served, as in Mira MX
+  const made = CREATE_FOLDERS.has(pathApi.basename(folder).toLowerCase());
+  if (!made && !OUTPUT_FOLDER.test(pathApi.basename(folder))) throw fail(403, 'New files can only be made in a Masters, Calibrated, Cleaned, Combined, Batch or Script folder.');
+  if (made ? !/\.(fits?|fts)$/i.test(name) || name.startsWith('.') : !OUTPUT_FILE.test(name) || name.startsWith('.')) throw fail(403, made ? 'Only FITS files can be made in a Masters, Calibrated, Cleaned or Combined folder.' : 'Only FITS files, CSV tables and text files can be made in a batch or script folder.');
+  if (![...served].some((d) => isAncestorOrSelf(d, parent, pathApi) || (made && isAncestorOrSelf(parent, d, pathApi)))) throw fail(403, 'New files can only be made beside files Mira MX Spec has opened by their path, or in a folder chosen in its folder dialog.');
+  if (made && TEXT_FILE.test(name)) throw fail(403, 'Only FITS files can be made there.');
   if (TEXT_FILE.test(name) ? !looksLikeText(bytes) : !looksLikeFits(bytes)) throw fail(400, `That is not a ${TEXT_FILE.test(name) ? 'text file' : 'FITS file'}.`);
   try {
     await fsApi.mkdir(folder);

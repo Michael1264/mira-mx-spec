@@ -64,3 +64,18 @@ test('the spectrum of an aperture, summed or averaged, with wavelengths from the
   assert.equal(s.flux[0], 51);
   assert.match(s.name, /spaxel 8, 4/);
 });
+
+test('moment maps: the flux, mean wavelength and width of a line', async () => {
+  const { momentMaps } = await import('../js/cube.js');
+  const W = 3, H = 2, n = 61, wave = Float64Array.from({ length: n }, (_, k) => 6500 + k);
+  const centers = [6520, 6530, 6540, 6525, 6535, 6545], sig = [2, 3, 4, 2, 3, 4], amp = 10;
+  const plane = (k) => Float32Array.from(centers, (c, i) => amp * Math.exp(-0.5 * ((wave[k] - c) / sig[i]) ** 2));
+  const m = momentMaps(plane, W, H, wave);
+  for (let i = 0; i < W * H; i++) {
+    assert.ok(Math.abs(m.m0[i] - amp * sig[i] * Math.sqrt(2 * Math.PI)) < 0.05, `m0 ${i}`);
+    assert.ok(Math.abs(m.m1[i] - centers[i]) < 0.01, `m1 ${i}`);
+    assert.ok(Math.abs(m.m2[i] - sig[i]) < 0.02, `m2 ${i}`);
+  }
+  const clipped = momentMaps(() => new Float32Array(W * H).fill(1), W, H, wave, { threshold: 2 });
+  assert.ok(Number.isNaN(clipped.m1[0]) && clipped.m0[0] === 0);
+});

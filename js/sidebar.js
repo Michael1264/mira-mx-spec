@@ -2,8 +2,16 @@
  * The sidebar's tabs, folding sections and tool sections, laid out as in
  * Mira MX.
  *
- * - Four tabs (Data, Tools, Analyze, Settings) each show their own sections;
- *   every section names its tab in data-tab.
+ * - Four tabs (Data, Tools, Analyze, Process) each show their own sections;
+ *   every section names its tab in data-tab. Settings (save, copy, restore,
+ *   reset, startup, theme and the program's options) moved from a tab to the
+ *   gear button at the right of the tabs in December 2026, as in Mira MX; it is
+ *   wired in app.js.
+ * - The Process tab (frame calibration, pixel mask, combining, cosmic rays,
+ *   frame arithmetic, batch and scripts) has a "Show settings of all tools"
+ *   box, as Mira MX's has: checking it unfolds every section of the tab,
+ *   clearing it folds them to their titles (the default). It is checked while
+ *   none of the tab's sections is folded.
  * - Click a section's title (or press Enter or Space on it) to fold or unfold
  *   it; folds are remembered.
  * - The Tools and Analyze tabs show only the tools that are on (on Analyze,
@@ -16,7 +24,10 @@
  *   stays hidden on its tab; a tab with nothing to show says why.
  */
 
-import { SIDEBAR_TABS, SIDEBAR_SECTIONS } from './settings.js';
+import { SIDEBAR_TABS, SIDEBAR_SECTIONS, PROCESS_SECTIONS } from './settings.js';
+
+/** Tabs whose sections a "Show settings of all tools" box folds and unfolds together. */
+export const FOLD_TABS = { process: PROCESS_SECTIONS };
 
 /** Sections of tools that are turned on and off → the toolbar button that does it. */
 export const TOOL_SECTIONS = { smoothPanel: 'smoothBtn', calPanel: 'calBtn', extractPanel: 'extractBtn', centroidPanel: 'centroidBtn', linePanel: 'linesBtn', contPanel: 'regionsBtn' };
@@ -40,6 +51,8 @@ export class Sidebar {
     this.toolsHeads = [...el.querySelectorAll(':scope > .tools-head[data-tab]')];
     this.showAllBoxes = Object.fromEntries(Object.entries(SHOW_ALL).map(([tab, id]) => [tab, el.querySelector('#' + id)]));
     this.toolEmpties = [...el.querySelectorAll('.tools-head .tools-empty[data-tab]')];
+    this.foldBoxes = { process: el.querySelector('#showProcessSettings') };
+    for (const [tab, box] of Object.entries(this.foldBoxes)) box?.addEventListener('change', () => this.showTabSettings(tab, box.checked));
 
     for (const b of this.tabButtons) {
       b.addEventListener('click', () => this.setTab(b.dataset.tab, { user: true }));
@@ -90,6 +103,7 @@ export class Sidebar {
   }
 
   setTab(tab, { user = false } = {}) {
+    if (tab === 'settings') tab = 'data'; // Settings moved to the gear button
     if (!(tab in SIDEBAR_TABS)) tab = 'data';
     const changed = tab !== this.tab;
     this.tab = tab;
@@ -102,6 +116,23 @@ export class Sidebar {
     if (this.folded.has(id)) this.folded.delete(id); else this.folded.add(id);
     this.update();
     this.onChange();
+  }
+
+  /** Unfold all of a tab's sections (true) or fold them to their titles (false). */
+  showTabSettings(tab, show) {
+    for (const id of FOLD_TABS[tab] || []) { if (show) this.folded.delete(id); else this.folded.add(id); }
+    this.update();
+    this.onChange();
+  }
+
+  /** Open a section: its tab shown, unfolded, and scrolled to. */
+  reveal(id) {
+    const s = document.getElementById(id);
+    if (!s) return;
+    this.folded.delete(id);
+    this.setTab(s.dataset.tab, { user: true });
+    this.onChange();
+    s.scrollIntoView({ block: 'start' });
   }
 
   /** Apply saved settings. */
@@ -135,7 +166,7 @@ export class Sidebar {
       if (show && TOOL_SECTIONS[s.id] && !this.showAll[s.dataset.tab] && !this.toolOn(s.id)) show = false;
       if (show && !s.hidden) {
         shown++;
-        if (s.dataset.tab in SHOW_ALL) toolsShown++;
+        if (s.dataset.tab in SHOW_ALL && TOOL_SECTIONS[s.id]) toolsShown++;
       }
       s.classList.toggle('tab-hidden', !show);
       const folded = this.folded.has(s.id);
@@ -147,5 +178,6 @@ export class Sidebar {
     const tabEmpty = this.empties.some((p) => p.dataset.tab === this.tab) && available === 0;
     for (const p of this.toolEmpties) p.hidden = p.dataset.tab !== this.tab || toolsShown > 0 || tabEmpty;
     for (const p of this.empties) p.hidden = p.dataset.tab !== this.tab || available > 0;
+    for (const [tab, box] of Object.entries(this.foldBoxes)) if (box) box.checked = (FOLD_TABS[tab] || []).every((id) => !this.folded.has(id));
   }
 }

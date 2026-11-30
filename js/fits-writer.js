@@ -22,7 +22,16 @@ function formatNumber(v) {
  * @param {string|number|boolean|undefined} [value]  undefined for COMMENT/HISTORY/blank cards
  * @param {string} [comment]
  */
+const ASCII = { 'Å': 'Angstrom', 'µ': 'u', 'μ': 'u', 'σ': 'sigma', '°': 'deg', '±': '+/-', '×': 'x', '–': '-', '—': '-', '−': '-', '⁻': '-', '‘': "'", '’': "'", '“': '"', '”': '"', '…': '...',
+  '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9' };
+/** Text a FITS header can hold: printable ASCII ('Å' → 'Angstrom', 'cm⁻²' → 'cm-2'; anything else '?'). */
+export function fitsAscii(text) {
+  return String(text).replace(/[^\x20-\x7e]/gu, (ch) => ASCII[ch] ?? (ch.normalize('NFD').replace(/[^\x20-\x7e]/g, '') || '?'));
+}
+
 export function formatCard(keyword, value, comment = '') {
+  if (typeof value === 'string') value = fitsAscii(value);
+  comment = fitsAscii(comment);
   const key = keyword.toUpperCase().padEnd(8).slice(0, 8);
   let card;
   if (value === undefined) {

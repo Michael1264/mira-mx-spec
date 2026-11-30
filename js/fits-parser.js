@@ -20,7 +20,7 @@
  * Reference: FITS Standard 4.0, https://fits.gsfc.nasa.gov/fits_standard.html
  */
 
-import { describeCompressed, imageCardsFromTable, readCompressedPlane } from './fits-compressed.js';
+import { describeCompressed, imageCardsFromTable, readCompressedPlane, readCompressedRows } from './fits-compressed.js';
 
 export const BLOCK_SIZE = 2880;
 export const CARD_SIZE = 80;
@@ -231,62 +231,143 @@ export function parseFITS(buffer) {
     }
 
     const { cards, end } = readHeader(bytes, offset);
-    const header = new FITSHeader(cards);
-    const bitpix = Number(header.get('BITPIX'));
-    if (!VALID_BITPIX.has(bitpix)) throw new FITSError(`HDU ${hdus.length}: invalid BITPIX ${bitpix}.`);
-
-    const naxis = Number(header.get('NAXIS', 0));
-    const axes = [];
-    for (let n = 1; n <= naxis; n++) axes.push(Number(header.get(`NAXIS${n}`, 0)));
-
-    const type = hdus.length === 0 ? 'PRIMARY' : String(header.get('XTENSION', 'UNKNOWN')).trim();
-    const gcount = Number(header.get('GCOUNT', 1));
-    const pcount = Number(header.get('PCOUNT', 0));
-
-    // Data size, FITS Standard eq. 1 and 2 (random groups have NAXIS1 = 0)
-    let elements = 0;
-    if (naxis > 0) {
-      const groups = header.get('GROUPS', false) === true && axes[0] === 0;
-      elements = (groups ? axes.slice(1) : axes).reduce((a, b) => a * b, 1);
-    }
-    const dataBytes = (Math.abs(bitpix) / 8) * gcount * (pcount + elements);
-    const paddedBytes = Math.ceil(dataBytes / BLOCK_SIZE) * BLOCK_SIZE;
-
-    const hdu = {
-      index: hdus.length,
-      type,
-      name: String(header.get('EXTNAME', type === 'PRIMARY' ? 'PRIMARY' : '')).trim(),
-      header,
-      headerOffset: offset,
-      dataOffset: end,
-      dataBytes,
-      bitpix,
-      axes,
-      isImage: (type === 'PRIMARY' || type === 'IMAGE') && naxis >= 1 && elements > 0 && pcount === 0,
-      compressed: false,
-      truncated: end + dataBytes > bytes.length,
-    };
-
-    // A tile-compressed image is a BINTABLE that stands in for an IMAGE extension:
-    // present it as the image it represents, keeping the table header for decoding.
-    if (type === 'BINTABLE' && header.get('ZIMAGE', false) === true) {
-      const info = describeCompressed(header);
-      Object.assign(hdu, {
-        compressed: true,
-        compression: info.compression,
-        tableHeader: header,
-        header: new FITSHeader(imageCardsFromTable(cards)),
-        bitpix: info.bitpix,
-        axes: info.axes,
-        isImage: info.supported && info.axes.length >= 1 && info.axes.every((n) => n > 0),
-      });
-    }
+    const hdu = describeHdu(cards, hdus.length, offset, end, bytes.length);
     hdus.push(hdu);
-
-    offset = end + paddedBytes;
+    offset = end + Math.ceil(hdu.dataBytes / BLOCK_SIZE) * BLOCK_SIZE;
   }
 
   return { hdus, buffer };
+}
+
+/** An HDU from its header cards: `offset` and `end` are where its header starts and ends in the file of `fileBytes` bytes. */
+function describeHdu(cards, index, offset, end, fileBytes) {
+  const header = new FITSHeader(cards);
+  const bitpix = Number(header.get('BITPIX'));
+  if (!VALID_BITPIX.has(bitpix)) throw new FITSError(`HDU ${index}: invalid BITPIX ${bitpix}.`);
+
+  const naxis = Number(header.get('NAXIS', 0));
+  const axes = [];
+  for (let n = 1; n <= naxis; n++) axes.push(Number(header.get(`NAXIS${n}`, 0)));
+
+  const type = index === 0 ? 'PRIMARY' : String(header.get('XTENSION', 'UNKNOWN')).trim();
+  const gcount = Number(header.get('GCOUNT', 1));
+  const pcount = Number(header.get('PCOUNT', 0));
+
+  // Data size, FITS Standard eq. 1 and 2 (random groups have NAXIS1 = 0)
+  let elements = 0;
+  if (naxis > 0) {
+    const groups = header.get('GROUPS', false) === true && axes[0] === 0;
+    elements = (groups ? axes.slice(1) : axes).reduce((a, b) => a * b, 1);
+  }
+  const dataBytes = (Math.abs(bitpix) / 8) * gcount * (pcount + elements);
+
+  const hdu = {
+    index,
+    type,
+    name: String(header.get('EXTNAME', type === 'PRIMARY' ? 'PRIMARY' : '')).trim(),
+    header,
+    headerOffset: offset,
+    dataOffset: end,
+    dataBytes,
+    bitpix,
+    axes,
+    isImage: (type === 'PRIMARY' || type === 'IMAGE') && naxis >= 1 && elements > 0 && pcount === 0,
+    compressed: false,
+    truncated: end + dataBytes > fileBytes,
+  };
+
+  // A tile-compressed image is a BINTABLE that stands in for an IMAGE extension:
+  // present it as the image it represents, keeping the table header for decoding.
+  if (type === 'BINTABLE' && header.get('ZIMAGE', false) === true) {
+    const info = describeCompressed(header);
+    Object.assign(hdu, {
+      compressed: true,
+      compression: info.compression,
+      tableHeader: header,
+      header: new FITSHeader(imageCardsFromTable(cards)),
+      bitpix: info.bitpix,
+      axes: info.axes,
+      isImage: info.supported && info.axes.length >= 1 && info.axes.every((n) => n > 0),
+    });
+  }
+  return hdu;
+}
+
+/**
+ * The HDUs of a FITS file on disk (a File or Blob), reading only their
+ * headers: the data are skipped, so a file of any size costs only its headers'
+ * few kilobytes. The HDUs are as {@link parseFITS} gives them; read an image
+ * from one with {@link readHduPlane}. (A gzipped file has to be decompressed
+ * whole: use parseFITS on the decompressed bytes instead.)
+ * @param {Blob} blob
+ * @returns {Promise<HDU[]>}
+ */
+export async function scanFITSHeaders(blob) {
+  const size = blob.size;
+  if (size < BLOCK_SIZE) throw new FITSError('File is too small to be a FITS file.');
+  const read = async (from, n) => new Uint8Array(await blob.slice(from, Math.min(size, from + n)).arrayBuffer());
+  const hdus = [];
+  let offset = 0;
+  while (offset + BLOCK_SIZE <= size) {
+    let bytes = await read(offset, 4 * BLOCK_SIZE);
+    const kw = String.fromCharCode(...bytes.subarray(0, 9));
+    if (hdus.length === 0 && kw !== 'SIMPLE  =') throw new FITSError('Not a FITS file (missing SIMPLE keyword).');
+    if (hdus.length > 0 && kw.slice(0, 8) !== 'XTENSION') break;
+    // Read more blocks until the header's END card is in them
+    let head;
+    for (;;) {
+      try { head = readHeader(bytes, 0); break; } catch (err) {
+        if (offset + bytes.length >= size) throw err;
+        bytes = await read(offset, bytes.length * 2);
+      }
+    }
+    const hdu = describeHdu(head.cards, hdus.length, offset, offset + head.end, size);
+    hdus.push(hdu);
+    offset = hdu.dataOffset + Math.ceil(hdu.dataBytes / BLOCK_SIZE) * BLOCK_SIZE;
+  }
+  return hdus;
+}
+
+/**
+ * Rows y0 to y1 − 1 of one plane of an image HDU of a file on disk (a strip),
+ * reading from the file only the bytes that hold them: for a tile-compressed
+ * image, the table of tiles (once) and the tiles that cross those rows. Row 0
+ * is the first row in the file, as in {@link readImagePlane}.
+ * @param {Blob} blob
+ * @param {HDU} hdu
+ * @param {number} y0  first row
+ * @param {number} y1  one past the last row
+ * @param {number} [plane=0]
+ * @returns {Promise<ImagePlane & {y0: number}>}  height = y1 − y0 (clipped to the image)
+ */
+/**
+ * One plane of an image HDU of a file on disk, reading only that HDU's data
+ * from the file (see {@link scanFITSHeaders}).
+ * @param {Blob} blob
+ * @param {HDU} hdu
+ * @param {number} [plane=0]
+ * @returns {Promise<ImagePlane>}
+ */
+export async function readHduRows(blob, hdu, y0, y1, plane = 0) {
+  if (!hdu.isImage) throw new FITSError(`HDU ${hdu.index} does not contain image data.`);
+  const { width, height, planes } = imageShape(hdu);
+  if (plane < 0 || plane >= planes) throw new FITSError(`Plane ${plane} out of range (0-${planes - 1}).`);
+  y0 = Math.max(0, Math.floor(y0));
+  y1 = Math.min(height, Math.floor(y1));
+  if (y1 <= y0) return { data: new Float32Array(0), width, height: 0, y0 };
+  if (hdu.compressed) return { data: await readCompressedRows(blob, hdu, plane, y0, y1), width, height: y1 - y0, y0 };
+  // Uncompressed: the rows are one run of bytes
+  const bpp = Math.abs(hdu.bitpix) / 8;
+  const from = hdu.dataOffset + (plane * width * height + y0 * width) * bpp;
+  const data = await blob.slice(from, from + (y1 - y0) * width * bpp).arrayBuffer();
+  const part = readImagePlane(data, { ...hdu, dataOffset: 0, axes: [width, y1 - y0] }, 0);
+  return { ...part, y0 };
+}
+
+export async function readHduPlane(blob, hdu, plane = 0) {
+  const data = await blob.slice(hdu.dataOffset, hdu.dataOffset + hdu.dataBytes).arrayBuffer();
+  // The image and compressed-image readers count from the start of the data
+  return readImagePlane(data, { ...hdu, dataOffset: 0, headerOffset: hdu.headerOffset - hdu.dataOffset }, plane);
 }
 
 /** Width, height and number of planes of an image HDU. */

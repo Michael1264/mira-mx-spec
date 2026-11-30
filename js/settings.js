@@ -22,17 +22,25 @@ export const SETTINGS_APP = 'Mira MX Spec';
 export const STORAGE_KEY = 'miraMxSpec.settings';
 /** Where settings were kept before the program was renamed from Mira FITS Spec; read once if STORAGE_KEY is empty. */
 export const OLD_STORAGE_KEY = 'miraFitsSpec.settings';
+/**
+ * Startup settings (from Mira MX): a copy of the settings, kept apart from the
+ * ones remembered as you work, that Mira MX Spec opens with every time until
+ * they are forgotten (the Startup row of the gear button's Settings).
+ */
+export const STARTUP_KEY = 'miraMxSpec.startupSettings';
 /** Earlier names of this program, whose settings files are still accepted. */
 export const SETTINGS_APP_OLD = ['Mira FITS Spec'];
 
 /** Sidebar tabs, in order: key → label. */
-export const SIDEBAR_TABS = { data: 'Data', tools: 'Tools', analyze: 'Analyze', settings: 'Settings' };
+export const SIDEBAR_TABS = { data: 'Data', tools: 'Tools', analyze: 'Analyze', process: 'Process' };
+/** The Process tab's sections, folded to their titles at first, as in Mira MX; its "Show settings of all tools" unfolds them. */
+export const PROCESS_SECTIONS = ['reducePanel', 'pmPanel', 'combinePanel', 'crPanel', 'arithPanel', 'batchPanel'];
 /** Every sidebar section (each can be folded). */
 export const SIDEBAR_SECTIONS = [
-  'dataPanel', 'cubePanel', 'infoPanel', 'displayPanel', 'framePanel', 'overlayPanel', 'printPanel',
-  'extractPanel', 'reducePanel', 'crPanel', 'arithPanel', 'calPanel', 'smoothPanel', 'centroidPanel',
-  'contPanel', 'linePanel',
-  'cursorReadoutPanel', 'csvPanel', 'unsavedPanel', 'settingsPanel',
+  'dataPanel', 'cubePanel', 'infoPanel', 'displayPanel', 'framePanel', 'overlayPanel', 'printPanel', 'cursorReadoutPanel',
+  'extractPanel', 'calPanel', 'smoothPanel', 'centroidPanel',
+  'contPanel', 'linePanel', 'kwplotPanel',
+  'reducePanel', 'pmPanel', 'combinePanel', 'crPanel', 'arithPanel', 'batchPanel',
 ];
 
 const bool = () => ({ check: (v) => (typeof v === 'boolean' ? v : undefined), describe: 'true or false' });
@@ -42,6 +50,8 @@ const number = (min, max, { integer = false } = {}) => ({
   describe: `${integer ? 'a whole number' : 'a number'} from ${min} to ${max}`,
 });
 const color = () => ({ check: (v) => normalizeColor(v) ?? undefined, describe: 'a color such as #7fb4ff' });
+const text = (max = 80) => ({ check: (v) => (typeof v === 'string' && v.length <= max ? v : undefined), describe: `text of at most ${max} characters` });
+const object = () => ({ check: (v) => (v && typeof v === 'object' && !Array.isArray(v) ? structuredClone(v) : undefined), describe: 'a list of names and values' });
 const sections = () => ({
   check: (v) => (Array.isArray(v) && v.every((x) => typeof x === 'string') ? SIDEBAR_SECTIONS.filter((s) => v.includes(s)) : undefined),
   describe: 'a list of section names',
@@ -79,11 +89,14 @@ export const SCHEMA = {
   lineInSidebar: [bool(), false],
   cursorInSidebar: [bool(), false],
   centroidInSidebar: [bool(), false],
+  kwplotInSidebar: [bool(), false],
+  kwY: [text(), ''],
+  kwX: [text(), ''],
   lineCardCollapsed: [bool(), false],
   cursorColor: [color(), DEFAULT_CURSOR_COLOR],
   cursorReadout: [bool(), true],
   sidebarTab: [oneOf(Object.keys(SIDEBAR_TABS)), 'data'],
-  sidebarFolded: [sections(), []],
+  sidebarFolded: [sections(), PROCESS_SECTIONS],
   showAllTools: [bool(), false],
   showAllAnalyze: [bool(), false],
   csvHeading: [bool(), true],
@@ -115,7 +128,9 @@ export const SCHEMA = {
   lineBary: [bool(), false],
   cubeRadius: [oneOf([0, 1, 1.5, 2, 3, 4, 5, 8, 12]), 2],
   cubeCombine: [oneOf(['sum', 'mean']), 'sum'],
-  cubeImage: [oneOf(['all', 'view']), 'all'],
+  cubeImage: [oneOf(['all', 'view', 'm0', 'm1', 'm2']), 'all'],
+  cubeClip: [number(0, 50), 3],
+  cubeContSub: [bool(), true],
   // Pixel mask (from Mira MX's pixmask.js): bad pixels and columns found, opened or saved, and repaired in 2-D frames
   pmOn: [bool(), false],
   pmFind: [oneOf(Object.keys(MASK_FIND)), 'flat'],
@@ -130,7 +145,11 @@ export const SCHEMA = {
   calibCombine: [oneOf(Object.keys(COMBINE_METHODS)), 'median'],
   calibSigma: [number(1, 10), 3],
   calibFlatNorm: [oneOf(['dispersion', 'median']), 'dispersion'],
-  calibScale: [oneOf(['none', 'exposure', 'median']), 'none'],
+  combineMethod: [oneOf(['mean', 'median', 'sum', 'clipped-mean', 'winsorized', 'esd']), 'clipped-mean'],
+  combineSigma: [number(1, 10), 3],
+  combineNorm: [oneOf(['none', 'offset', 'exposure', 'median']), 'none'],
+  combineWeight: [oneOf(['none', 'noise', 'exposure']), 'noise'],
+  combineCalib: [bool(), true],
   extractOn: [bool(), true],
   calTrend: [bool(), false],
   calPredict: [bool(), true],
@@ -139,10 +158,12 @@ export const SCHEMA = {
   calTrendKey: [oneOf(['time', 'airmass']), 'time'],
   calTrendOrder: [number(1, 6, { integer: true }), 1],
   calTrendBeyond: [oneOf(['nearest', 'extrapolate']), 'nearest'],
+  // The Frame calibration window's choices (as Mira MX's Image calibration window), and its flats normalized along the dispersion
+  calibration: [object(), { method: 'clipped-median', sigma: 3, flatMethod: 'one', smooth: 64, flatNorm: 'dispersion', scaleDarks: true, saturation: null, minFlat: 0.05, normBias: true, normDark: false, darkOptimize: false, variance: true, gain: null, readNoise: null, shutterFrom: 'auto', shutterSmooth: 32, fringeLights: '', fringeSmooth: 128, use: { bias: true, dark: true, flat: true, shutter: false, fringe: false }, overscan: { mode: 'none', order: 3, pieces: 4, biassec: '', trimsec: '' }, mask: { use: false, method: 'interp' }, debayer: { make: 'off', method: 'bilinear', pattern: 'header' }, roles: {} }],
 };
 
 export function defaultSettings() {
-  return Object.fromEntries(Object.entries(SCHEMA).map(([k, [, d]]) => [k, Array.isArray(d) ? [...d] : d]));
+  return Object.fromEntries(Object.entries(SCHEMA).map(([k, [, d]]) => [k, d && typeof d === 'object' ? structuredClone(d) : d]));
 }
 
 /**
@@ -160,6 +181,11 @@ export function validateSettings(raw) {
     if (k === 'smoothMethod' && typeof v === 'string' && v in SMOOTHERS && !('smoothOn' in raw)) settings.smoothOn = true;
     // Before November 2026 a Gaussian fit checkbox stood where Fitting Model is
     if (k === 'lineGauss') { if (typeof v === 'boolean' && !('lineModel' in raw)) settings.lineModel = v ? 'gaussian' : 'none'; continue; }
+    // Before December 2026 Settings was a sidebar tab; it is the gear button now
+    if (k === 'sidebarTab' && v === 'settings') { settings.sidebarTab = 'data'; continue; }
+    // Before December 2026 Combine frames used FRAME CALIBRATION's Scale by and Weight by
+    if (k === 'calibScale') { if (['none', 'exposure', 'median'].includes(v) && !('combineNorm' in raw)) settings.combineNorm = v; continue; }
+    if (k === 'calibWeight') { if (['none', 'exposure', 'noise'].includes(v) && !('combineWeight' in raw)) settings.combineWeight = v; continue; }
     const spec = SCHEMA[k];
     if (!spec) { rejected.push(`${k} (not a Mira MX Spec setting)`); continue; }
     const ok = spec[0].check(v);
@@ -194,4 +220,29 @@ export function parseSettingsFile(text) {
   }
   if (json.version > SETTINGS_VERSION) throw new Error('These settings come from a newer version of Mira MX Spec.');
   return validateSettings(json.settings);
+}
+
+/**
+ * The record kept for the startup settings.
+ * @param {object} settings  current settings (validated here)
+ * @param {Date} [when]
+ */
+export function startupRecord(settings, when = new Date()) {
+  return { saved: when.toISOString(), settings: validateSettings(settings).settings };
+}
+
+/**
+ * The settings the program opens with: the startup settings when there are
+ * any, otherwise those remembered from the last visit, otherwise the defaults.
+ * @param {any} startup  the stored startup record (or null)
+ * @param {any} last     the stored settings of the last visit (or null)
+ * @returns {{settings: object, source: 'startup'|'last'|'defaults', saved: string|null}}
+ */
+export function openingSettings(startup, last) {
+  if (startup && typeof startup === 'object' && startup.settings && typeof startup.settings === 'object') {
+    const saved = typeof startup.saved === 'string' && !Number.isNaN(Date.parse(startup.saved)) ? startup.saved : null;
+    return { settings: validateSettings(startup.settings).settings, source: 'startup', saved };
+  }
+  if (last) return { settings: validateSettings(last).settings, source: 'last', saved: null };
+  return { settings: defaultSettings(), source: 'defaults', saved: null };
 }
