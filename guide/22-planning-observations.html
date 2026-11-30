@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Planning observations · Mira MX Spec User’s Guide</title>
+<meta name="description" content="Mira MX Spec User’s Guide">
+<link rel="icon" type="image/png" sizes="32x32" href="img/favicon.png">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<div class="frame">
+<nav class="side" aria-label="Chapters">
+  <a class="brand" href="index.html"><img class="brand-logo" src="img/logo.png" alt="" width="32" height="32"><span><span class="brand-name">Mira MX Spec</span><span class="brand-sub">User’s Guide</span></span></a>
+  <details class="toc" open><summary>Chapters</summary><ol><li><a href="01-introduction.html"><span class="nav-num">1</span><span>Introduction</span></a></li><li><a href="02-getting-started.html"><span class="nav-num">2</span><span>Getting started</span></a></li><li><a href="03-the-mira-mx-spec-window.html"><span class="nav-num">3</span><span>The Mira MX Spec window</span></a></li><li><a href="04-viewing-spectra.html"><span class="nav-num">4</span><span>Viewing spectra</span></a></li><li><a href="05-zooming-and-panning.html"><span class="nav-num">5</span><span>Zooming and panning</span></a></li><li><a href="06-smoothing-and-display.html"><span class="nav-num">6</span><span>Smoothing and display</span></a></li><li><a href="07-comparing-spectra.html"><span class="nav-num">7</span><span>Comparing spectra</span></a></li><li><a href="08-long-slit-extraction.html"><span class="nav-num">8</span><span>Long-slit extraction</span></a></li><li><a href="09-wavelength-calibration.html"><span class="nav-num">9</span><span>Wavelength calibration</span></a></li><li><a href="10-measuring-lines.html"><span class="nav-num">10</span><span>Measuring lines</span></a></li><li><a href="11-the-continuum.html"><span class="nav-num">11</span><span>The continuum</span></a></li><li><a href="12-online-data.html"><span class="nav-num">12</span><span>Online data</span></a></li><li><a href="13-saving-and-copying.html"><span class="nav-num">13</span><span>Saving and copying</span></a></li><li><a href="14-settings.html"><span class="nav-num">14</span><span>Settings</span></a></li><li><a href="15-keyboard-shortcuts.html"><span class="nav-num">15</span><span>Keyboard shortcuts</span></a></li><li><a href="16-troubleshooting.html"><span class="nav-num">16</span><span>Troubleshooting</span></a></li><li><a href="17-opening-and-saving-files.html"><span class="nav-num">17</span><span>Opening and saving files</span></a></li><li><a href="18-editing-the-fits-header.html"><span class="nav-num">18</span><span>Editing the FITS header</span></a></li><li><a href="19-working-with-2-d-frames.html"><span class="nav-num">19</span><span>Working with 2-D frames</span></a></li><li><a href="20-tables-and-ifu-cubes.html"><span class="nav-num">20</span><span>Tables and IFU cubes</span></a></li><li><a href="21-times-and-the-barycentric-correction.html"><span class="nav-num">21</span><span>Times and the barycentric correction</span></a></li><li aria-current="page"><a href="22-planning-observations.html"><span class="nav-num">22</span><span>Planning observations</span></a></li><li><a href="23-working-with-other-programs.html"><span class="nav-num">23</span><span>Working with other programs</span></a></li><li><a href="24-batch-processing-and-scripts.html"><span class="nav-num">24</span><span>Batch processing and scripts</span></a></li><li><a href="appendix-a-how-measurements-are-made.html"><span class="nav-num">A</span><span>How measurements are made</span></a></li><li><a href="appendix-b-glossary.html"><span class="nav-num">B</span><span>Glossary</span></a></li><li><a href="appendix-c-acknowledgments.html"><span class="nav-num">C</span><span>Acknowledgments</span></a></li><li><a href="appendix-d-references.html"><span class="nav-num">D</span><span>References</span></a></li><li><a href="terms.html"><span class="nav-num">→</span><span>Index of terms</span></a></li></ol></details>
+</nav>
+<main id="main">
+<article class="chapter">
+<header class="chapter-head"><span class="eyebrow">Chapter 22</span><h1>Planning observations</h1></header>
+<nav class="on-page" aria-label="In this chapter"><span class="eyebrow">In this chapter</span><ol><li><a href="#the-airmass-planner">The Airmass planner</a></li><li><a href="#solar-system-objects">Solar system objects</a></li><li class="home-item"><a class="home-link" href="index.html" title="Back to the home page and the contents">⌂ Home</a></li></ol></nav>
+<div class="prose">
+<h2 id="the-airmass-planner"><a class="anchor" href="#the-airmass-planner" aria-label="Link to this section">#</a>The Airmass planner</h2>
+<p><strong>Airmass planner...</strong> in the <strong>DATA</strong> section opens Mira MX's Airmass planner, to see when targets are best placed on a night. The window floats, so the plot and the sidebar stay usable while it is open.</p>
+<div class="table-wrap"><table class="controls"><thead><tr><th scope="col">Part</th><th scope="col">What it holds</th></tr></thead><tbody><tr><th scope="row"><strong>Site</strong></th><td>An <strong>Observatory</strong> from the list, <strong>Typed below</strong> (give the <strong>Latitude</strong> and <strong>Longitude</strong>), or <strong>From the shown spectrum's header</strong>.</td></tr><tr><th scope="row"><strong>Targets</strong></th><td>Up to 8 targets: a name, looked up as in Online data, or coordinates. <strong>Add target</strong> adds one, <strong>Shown spectrum</strong> adds the object of the spectrum shown, from its header, and <strong>Clear all</strong> removes them.</td></tr><tr><th scope="row"><strong>Night</strong></th><td><strong>Evening of</strong> a date (<strong>Tonight</strong>), <strong>From–to</strong> (sunset to sunrise, the end of civil, nautical, or astronomical twilight, or UTC times you give), the time step (<strong>Every</strong>), the local time (<strong>Local = UTC +</strong>), and the <strong>Airmass limit</strong>.</td></tr></tbody></table></div>
+<p>The plot shows the Airmass of each target against local time, with daylight and twilight shaded and the Moon drawn. For each target it gives the time it crosses the meridian, its best Airmass, and when it is below the Airmass limit in a dark sky. <strong>Table for target</strong> chooses a target for a table of its hour angle, altitude, azimuth, and Airmass, with the Sun and the Moon, at each time step; <strong>Copy table</strong> and <strong>Save table...</strong> give it as CSV.</p>
+<h2 id="solar-system-objects"><a class="anchor" href="#solar-system-objects" aria-label="Link to this section">#</a>Solar system objects</h2>
+<p>The <strong>Solar system</strong> tab of the Online data window (<strong>Online...</strong>, <a href="12-online-data.html">Chapter 12</a>) asks JPL Horizons where an asteroid, comet, or planet was at the middle of the exposure, as Mira MX's Horizons tool does. Give the <strong>Object</strong>, the <strong>Observatory code</strong> (or leave it blank to use the site in the header), the <strong>Exposure start (UT)</strong>, and the <strong>Exposure (s)</strong>; <strong>From spectrum</strong> fills them in from the header. Then click <strong>Get position</strong>.</p>
+<p>The result gives the object's position, magnitude, distance and speed from the Sun (r and ṙ) and from you (Δ and Δ̇), its phase angle, and its elongation. Sunlight it reflects is shifted by both speeds, by (1 + ṙ/c)(1 + Δ̇/c) − 1. <strong>Use as redshift</strong> puts that shift in the <strong>LINE MEASUREMENT</strong> section, so that <strong>Mark lines</strong> shows where the solar lines fall in its spectrum (<a href="10-measuring-lines.html">Chapter 10</a>). <strong>Save CSV</strong> saves the result.</p>
+</div>
+<nav class="pager" aria-label="Previous and next chapters">
+<a class="prev" href="21-times-and-the-barycentric-correction.html"><span class="eyebrow">← Chapter 21</span><span>Times and the barycentric correction</span></a>
+<a class="next" href="23-working-with-other-programs.html"><span class="eyebrow">Chapter 23 →</span><span>Working with other programs</span></a>
+</nav>
+</article>
+<footer class="foot"><span>Mira MX Spec User’s Guide · Version 1.0 · November 2026</span><a href="index.html">Contents</a><span class="copyright">Mira MX Spec is a trademark of Mirametrics, Inc. Copyright © 2026 Mirametrics, Inc.</span></footer>
+</main>
+</div>
+<script>
+// Keep the chapter list open on wide screens and folded on phones
+(function () {
+  var d = document.querySelector('details.toc');
+  var mq = window.matchMedia('(max-width: 880px)');
+  function set() { if (d) d.open = !mq.matches; }
+  set(); mq.addEventListener ? mq.addEventListener('change', set) : mq.addListener(set);
+})();
+// Served by Mira MX Spec's own server: keep it running while the guide is open
+if (window.EventSource && /^(127\.0\.0\.1|localhost)$/.test(location.hostname)) new EventSource('/alive?guide');
+</script>
+</body>
+</html>

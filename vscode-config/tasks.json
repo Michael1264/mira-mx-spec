@@ -1,0 +1,27 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "serve",
+      "type": "shell",
+      "command": "node server.js",
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "mira-mx-spec",
+        "pattern": { "regexp": "^__never_matches__$" },
+        "background": {
+          "activesBegin": ".",
+          "beginsPattern": ".",
+          "endsPattern": "Mira (MX|FITS) Spec running at"
+        }
+      }
+    },
+    {
+      "label": "test",
+      "type": "shell",
+      "command": "node --test tests/spectrum.test.mjs tests/online.test.mjs tests/settings.test.mjs",
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": []
+    }
+  ]
+}

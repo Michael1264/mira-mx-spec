@@ -1,0 +1,181 @@
+/**
+ * User settings: every preference Mira MX Spec remembers, its default and
+ * its allowed values, and the checks applied to settings read from the
+ * browser's storage or from a settings file. No DOM dependencies (tested);
+ * app.js reads and applies the values.
+ *
+ * Settings are preferences, not the state of the current spectrum: the open
+ * file, the view, continuum regions, line measurements and wavelength
+ * solutions belong to the data and are not saved.
+ */
+
+import { SMOOTHERS } from './smooth.js';
+import { LINE_STYLES } from './plot.js';
+import { normalizeColor, DEFAULT_CURSOR_COLOR } from './cursor.js';
+import { SEARCH_BOXES, CENTROID_METHODS, CENTROID_DETECT } from './centroid.js';
+import { FIT_MODELS } from './profiles.js';
+import { COMBINE_METHODS } from './frames.js';
+
+export const SETTINGS_VERSION = 1;
+export const SETTINGS_APP = 'Mira MX Spec';
+export const STORAGE_KEY = 'miraMxSpec.settings';
+/** Where settings were kept before the program was renamed from Mira FITS Spec; read once if STORAGE_KEY is empty. */
+export const OLD_STORAGE_KEY = 'miraFitsSpec.settings';
+/** Earlier names of this program, whose settings files are still accepted. */
+export const SETTINGS_APP_OLD = ['Mira FITS Spec'];
+
+/** Sidebar tabs, in order: key → label. */
+export const SIDEBAR_TABS = { data: 'Data', tools: 'Tools', analyze: 'Analyze', settings: 'Settings' };
+/** Every sidebar section (each can be folded). */
+export const SIDEBAR_SECTIONS = [
+  'dataPanel', 'cubePanel', 'infoPanel', 'displayPanel', 'framePanel', 'overlayPanel', 'printPanel',
+  'extractPanel', 'reducePanel', 'crPanel', 'arithPanel', 'calPanel', 'smoothPanel', 'centroidPanel',
+  'contPanel', 'linePanel',
+  'cursorReadoutPanel', 'csvPanel', 'unsavedPanel', 'settingsPanel',
+];
+
+const bool = () => ({ check: (v) => (typeof v === 'boolean' ? v : undefined), describe: 'true or false' });
+const oneOf = (values) => ({ check: (v) => (values.includes(v) ? v : undefined), describe: `one of ${values.join(', ')}` });
+const number = (min, max, { integer = false } = {}) => ({
+  check: (v) => (typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max && (!integer || Number.isInteger(v)) ? v : undefined),
+  describe: `${integer ? 'a whole number' : 'a number'} from ${min} to ${max}`,
+});
+const color = () => ({ check: (v) => normalizeColor(v) ?? undefined, describe: 'a color such as #7fb4ff' });
+const sections = () => ({
+  check: (v) => (Array.isArray(v) && v.every((x) => typeof x === 'string') ? SIDEBAR_SECTIONS.filter((s) => v.includes(s)) : undefined),
+  describe: 'a list of section names',
+});
+
+/** key → [type, default] */
+export const SCHEMA = {
+  smoothOn: [bool(), false],
+  smoothMethod: [oneOf(Object.keys(SMOOTHERS).filter((k) => k !== 'none')), 'boxcar'],
+  smoothWidth: [number(2, 501, { integer: true }), 5],
+  smoothOrder: [number(2, 4, { integer: true }), 2],
+  smoothDegree: [oneOf([1, 2]), 2],
+  smoothRobust: [bool(), false],
+  smoothShowOriginal: [bool(), true],
+  centroidOn: [bool(), false],
+  centroidBox: [oneOf(SEARCH_BOXES), 'f2'],
+  centroidMethod: [oneOf(Object.keys(CENTROID_METHODS)), 'moments'],
+  centroidDetect: [oneOf(CENTROID_DETECT), 5],
+  lineStyle: [oneOf(Object.keys(LINE_STYLES)), 'line'],
+  plotLayout: [oneOf(['single', 'overlay', 'stacked', 'tiled']), 'overlay'],
+  showErrors: [bool(), true],
+  contMethod: [oneOf(['poly', 'spline', 'loess']), 'poly'],
+  contOrder: [number(0, 15, { integer: true }), 3],
+  contPieces: [number(1, 60, { integer: true }), 8],
+  contSpan: [number(0.02, 1), 0.3],
+  contDegree: [oneOf([1, 2]), 2],
+  contRobust: [bool(), false],
+  contLow: [number(0.5, 10), 2],
+  contHigh: [number(0.5, 10), 3],
+  lineModel: [oneOf(Object.keys(FIT_MODELS)), 'gaussian'],
+  lineIgnoreRegions: [bool(), false],
+  lineMeasureAll: [bool(), false],
+  smoothAll: [bool(), false],
+  contAll: [bool(), false],
+  lineInSidebar: [bool(), false],
+  cursorInSidebar: [bool(), false],
+  centroidInSidebar: [bool(), false],
+  lineCardCollapsed: [bool(), false],
+  cursorColor: [color(), DEFAULT_CURSOR_COLOR],
+  cursorReadout: [bool(), true],
+  sidebarTab: [oneOf(Object.keys(SIDEBAR_TABS)), 'data'],
+  sidebarFolded: [sections(), []],
+  showAllTools: [bool(), false],
+  showAllAnalyze: [bool(), false],
+  csvHeading: [bool(), true],
+  theme: [oneOf(['dark', 'light', 'system']), 'dark'],
+  cacheKeep: [bool(), true],
+  cacheFirst: [bool(), true],
+  // FRAME DISPLAY: how a 2-D frame is shown
+  frameScale: [oneOf(['zscale', 'minmax', '99.5', '99', '98', '95', '90']), 'zscale'],
+  frameStretch: [oneOf(['linear', 'sqrt', 'log', 'asinh', 'squared', 'sinh']), 'linear'],
+  frameColormap: [oneOf(['gray', 'heat', 'cool', 'viridis', 'inferno', 'turbo', 'cubehelix']), 'gray'],
+  frameInvert: [bool(), false],
+  frameProfile: [bool(), true],
+  askUnsaved: [bool(), true],
+  rectMethod: [oneOf(['bilinear', 'bicubic']), 'bilinear'],
+  // Cosmic rays (L.A.Cosmic) in 2-D frames; gain and read noise 0 = from the header
+  crOn: [bool(), false],
+  crSigClip: [number(2, 20), 4.5],
+  crObjLim: [number(1, 20), 2],
+  crSigFrac: [number(0.05, 1), 0.3],
+  crIterations: [number(1, 10, { integer: true }), 4],
+  crGain: [number(0, 1000), 0],
+  crReadNoise: [number(0, 1000), 0],
+  crMarks: [bool(), true],
+  lineBary: [bool(), false],
+  cubeRadius: [oneOf([0, 1, 1.5, 2, 3, 4, 5, 8, 12]), 2],
+  cubeCombine: [oneOf(['sum', 'mean']), 'sum'],
+  cubeImage: [oneOf(['all', 'view']), 'all'],
+  calibOn: [bool(), true],
+  calibCombine: [oneOf(Object.keys(COMBINE_METHODS)), 'median'],
+  calibSigma: [number(1, 10), 3],
+  calibFlatNorm: [oneOf(['dispersion', 'median']), 'dispersion'],
+  calibScale: [oneOf(['none', 'exposure', 'median']), 'none'],
+  extractOn: [bool(), true],
+  calTrend: [bool(), false],
+  calPredict: [bool(), true],
+  calReject: [number(0, 10), 3],
+  calRejectPix: [number(0, 10), 0.5],
+  calTrendKey: [oneOf(['time', 'airmass']), 'time'],
+  calTrendOrder: [number(1, 6, { integer: true }), 1],
+  calTrendBeyond: [oneOf(['nearest', 'extrapolate']), 'nearest'],
+};
+
+export function defaultSettings() {
+  return Object.fromEntries(Object.entries(SCHEMA).map(([k, [, d]]) => [k, Array.isArray(d) ? [...d] : d]));
+}
+
+/**
+ * Check settings read from storage or a file: known keys with allowed values
+ * are kept, anything else falls back to its default.
+ * @returns {{settings: object, rejected: string[]}} rejected: the keys that were not used, with why
+ */
+export function validateSettings(raw) {
+  const settings = defaultSettings();
+  const rejected = [];
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { settings, rejected: ['the settings are not a list of names and values'] };
+  for (const [k, v] of Object.entries(raw)) {
+    // Before November 2026 smoothing was off when the method was "none"
+    if (k === 'smoothMethod' && v === 'none') { if (!('smoothOn' in raw)) settings.smoothOn = false; continue; }
+    if (k === 'smoothMethod' && typeof v === 'string' && v in SMOOTHERS && !('smoothOn' in raw)) settings.smoothOn = true;
+    // Before November 2026 a Gaussian fit checkbox stood where Fitting Model is
+    if (k === 'lineGauss') { if (typeof v === 'boolean' && !('lineModel' in raw)) settings.lineModel = v ? 'gaussian' : 'none'; continue; }
+    const spec = SCHEMA[k];
+    if (!spec) { rejected.push(`${k} (not a Mira MX Spec setting)`); continue; }
+    const ok = spec[0].check(v);
+    if (ok === undefined) rejected.push(`${k} (must be ${spec[0].describe})`);
+    else settings[k] = ok;
+  }
+  return { settings, rejected };
+}
+
+/** The text of a settings file. */
+export function serializeSettings(settings, now = new Date()) {
+  const { settings: clean } = validateSettings(settings);
+  return `${JSON.stringify({ app: SETTINGS_APP, version: SETTINGS_VERSION, saved: now.toISOString(), settings: clean }, null, 2)}\n`;
+}
+
+/** The file name a settings file is saved under. */
+export function settingsFileName(now = new Date()) {
+  const d = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  return `mira-mx-spec-settings-${d}.json`;
+}
+
+/**
+ * Read a settings file (or copied settings text).
+ * @returns {{settings: object, rejected: string[]}}
+ * @throws {Error} with a message for the user when the text is not Mira MX Spec settings
+ */
+export function parseSettingsFile(text) {
+  let json;
+  try { json = JSON.parse(text); } catch { throw new Error('This is not a settings file: it is not JSON text.'); }
+  if (!(json?.app === SETTINGS_APP || SETTINGS_APP_OLD.includes(json?.app)) || typeof json.settings !== 'object') {
+    throw new Error(json?.app ? `These are settings of ${json.app}, not of ${SETTINGS_APP}.` : 'This is not a Mira MX Spec settings file.');
+  }
+  if (json.version > SETTINGS_VERSION) throw new Error('These settings come from a newer version of Mira MX Spec.');
+  return validateSettings(json.settings);
+}

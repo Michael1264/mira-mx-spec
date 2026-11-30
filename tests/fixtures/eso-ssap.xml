@@ -1,0 +1,375 @@
+<?xml version="1.0" encoding="UTF-8"?><VOTABLE version="1.3" xmlns="http://www.ivoa.net/xml/VOTable/v1.3" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.ivoa.net/xml/VOTable/v1.3 http://www.ivoa.net/xml/VOTable/v1.3">
+<RESOURCE type="results">
+<INFO name="SERVICE_PROTOCOL" value="1.1">SSAP</INFO>
+<INFO name="QUERY_STATUS" value="OK"/>
+<INFO name="QUERY" value="SELECT * FROM dbo.ssa WHERE CONTAINS(s_region, CIRCLE(&apos;&apos;,40.6696,-0.0133,0.02)) = 1"/>
+<TABLE>
+<FIELD datatype="long" name="access_estsize" ucd="phys.size;meta.file" unit="kbyte" utype="ssa:Access.Size">
+<DESCRIPTION>The size in kilobytes of the downloaded file.</DESCRIPTION>
+</FIELD>
+<FIELD arraysize="*" datatype="char" name="access_url" ucd="meta.ref.url" utype="ssa:Access.Reference">
+<DESCRIPTION>The URL that can be used to download the data set.</DESCRIPTION>
+</FIELD>
+<FIELD datatype="double" name="APERTURE" ucd="phys.angSize;instr.fov" unit="arcsec" utype="ssa:Char.SpatialAxis.Coverage.Bounds.Extent">
+<DESCRIPTION>Aperture angular size, in degrees. Set to the width of the slit or the diameter of the fiber. Ref. the APERTURE keyword in the ESO SDP standard.</DESCRIPTION>
+</FIELD>
+<FIELD arraysize="*" datatype="char" name="COLLECTION" ucd="meta.id" utype="ssa:DataID.Collection">
+<DESCRIPTION>The name of the data collection the data set belongs to.</DESCRIPTION>
+</FIELD>
+<FIELD arraysize="*" datatype="char" name="creation_type" utype="ssa:DataID.CreationType">
+<DESCRIPTION>The creation type describes the process used to produce the dataset as returned by the service, from the data source. At the moment no cutout is provided, and the entire archival or project dataset is returned.  Transformations such as metadata or data model mediation or format conversions may take place, but the content of the dataset is not substantially modified (e.g., all the data is returned and the sample values are not modified).</DESCRIPTION>
+</FIELD>
+<FIELD arraysize="*" datatype="char" name="CREATORDID" ucd="meta.id" utype="ssa:DataID.CreatorDID">
+<DESCRIPTION>The original file name as assigned by the data producer, in form of a IVOA identifier.</DESCRIPTION>
+</FIELD>
+<FIELD arraysize="*" datatype="char" name="curation_reference" ucd="meta.bib.bibcode" utype="ssa:Curation.Reference">
+<DESCRIPTION>Link to the release notes pertaining to the dataset, describing the calibration process, and other data qualities, written by the data provider.</DESCRIPTION>
+</FIELD>
+<FIELD arraysize="*" datatype="char" name="datalink_url" ucd="meta.ref.url" utype="eso:Access.Datalink">
+<DESCRIPTION>The URL that can be used to download the spectrum, and its associated files (if any).</DESCRIPTION>
+</FIELD>
+<FIELD arraysize="*" datatype="char" name="DATAMODEL" ucd="meta.id" utype="ssa:Dataset.DataModel">
+<DESCRIPTION>Data model used, compliant with the IVOA SpectrumDM recommendation.</DESCRIPTION>
+</FIELD>
+<FIELD datatype="long" name="dataset_length" ucd="meta.number" utype="ssa:Dataset.Length">
+<DESCRIPTION>Number of pixels in the spectrum.</DESCRIPTION>
+</FIELD>
+<FIELD arraysize="*" datatype="char" name="dataset_title" ucd="meta.title;meta.dataset" utype="ssa:DataID.Title">
+<DESCRIPTION>A short, human-readable description of a dataset, and should be less than one line of text. The exact contents of Dataset.Title are up to the data provider.</DESCRIPTION>
+</FIELD>
+<FIELD arraysize="*" datatype="char" name="dp_id" ucd="meta.ref.uri" utype="eso:Curation.PublisherDID">
+<DESCRIPTION>ESO dataset identifier for the published data set. It is unique within the namespace controlled by the publisher.</DESCRIPTION>
+</FIELD>
+<FIELD datatype="double" name="em_bw" ucd="em.wl;instr.bandwidth" unit="m" utype="ssa:Char.SpectralAxis.Coverage.Bounds.Extent">
+<DESCRIPTION>Length in meters of the spectrum. Ref. SPEC_BW keyword in ESO SDP standard.</DESCRIPTION>
+</FIELD>
+<FIELD datatype="double" name="em_max" ucd="em.wl;stat.max" unit="m" utype="ssa:Char.SpectralAxis.Coverage.Bounds.Stop">
+<DESCRIPTION>Maximum spectral value observed, expressed in vacuum wavelength in meters; ref. WAVELMAX keyword in ESO SDP standard.</DESCRIPTION>
+</FIELD>
+<FIELD datatype="double" name="em_min" ucd="em.wl;stat.min" unit="m" utype="ssa:Char.SpectralAxis.Coverage.Bounds.Start">
+<DESCRIPTION>Minimum specrtal value observed, expressed in vacuum wavelength in meters; ref. WAVELMIN keyword in ESO SDP standard.</DESCRIPTION>
+</FIELD>
+<FIELD datatype="double" name="em_val" ucd="em.wl;instr.bandpass" unit="m" utype="ssa:Char.SpectralAxis.Coverage.Location.Value">
+<DESCRIPTION>The central wavelength of the spectrum, expressed in meters</DESCRIPTION>
+</FIELD>
+<FIELD datatype="double" name="equinox" ucd="time.equinox;pos.frame" utype="ssa:CoordSys.SpaceFrame.Equinox">
+<DESCRIPTION>ESO coordinates are in FK5, equinox 2000, epoch 2000.</DESCRIPTION>
+</FIELD>
+<FIELD arraysize="*" datatype="char" name="flux_ucd" ucd="meta.ucd" utype="ssa:Char.FluxAxis.Ucd">
+<DESCRIPTION>The Unified Content Descriptor of the observed flux: typically phot.flux.density;em.wl: a flux density sampled in wavelength (as opposed to frequency: em.freq), or phot.flux.density;em.wl;stat.uncalib if uncalibrated in flux.</DESCRIPTION>
+</FIELD>
+<FIELD arraysize="*" datatype="char" name="FLUXCALIB" ucd="meta.code.qual" utype="ssa:Char.FluxAxis.Calibration">
+<DESCRIPTION>Level of the calibration of the observable (typically flux); one of: UNCALIBRATED, ABSOLUTE, NORMALIZED. Ref. FLUXCAL in ESO SDP standard.</DESCRIPTION>
+</FIELD>
+<FIELD arraysize="*" datatype="char" name="FORMAT" ucd="meta.code.mime" utype="ssa:Access.Format">
+<DESCRIPTION>The format of the downloaded file.</DESCRIPTION>
+</FIELD>
+<FIELD datatype="double" name="gal_lat" ucd="pos.galactic.lat" unit="deg" utype="galactic:Char.SpatialAxis.Coverage.Location.Coord.Position2D.Value2.C2">
+<DESCRIPTION>Galactic coordinate: latitude of the spectroscopic target.</DESCRIPTION>
+</FIELD>
+<FIELD datatype="double" name="gal_lon" ucd="pos.galactic.lon" unit="deg" utype="galactic:Char.SpatialAxis.Coverage.Location.Coord.Position2D.Value2.C1">
+<DESCRIPTION>Galactic coordinate: longitude of the spectroscopic target.</DESCRIPTION>
+</FIELD>
+<FIELD arraysize="*" datatype="char" name="instrument_name" ucd="meta.id;instr" utype="ssa:DataID.Instrument">
+<DESCRIPTION>Instrument name</DESCRIPTION>
+</FIELD>
+<FIELD arraysize="*" datatype="char" name="MTIME" ucd="time" utype="ssa:Curation.Date" xtype="timestamp">
+<DESCRIPTION>ISO 8601 of the last modification date of the dataset: deleted datasets are currently not exposed via this interface.</DESCRIPTION>
+</FIELD>
+<FIELD arraysize="*" datatype="char" name="obs_creator_name" ucd="meta.id.PI" utype="ssa:DataID.Creator">
+<DESCRIPTION>The Principal Investigator either of the team that provided the data set to ESO through the Phase 3 process, or of the observing team in case the data have been certified by ESO.</DESCRIPTION>
+</FIELD>
+<FIELD arraysize="2" datatype="double" name="positionJ2000" ucd="pos.eq" unit="deg" utype="ssa:Char.SpatialAxis.Coverage.Location.Value">
+<DESCRIPTION>Equatorial coordinates (FK5/J2000); spectroscopic target position. Ref. RA and DEC keyword in ESO SDP standard. Identical information is also provided both: in individual s_ra and s_dec columns, and in the s_region column (useful for spatial queries using intersects or contains</DESCRIPTION>
+</FIELD>
+<FIELD arraysize="*" datatype="char" name="PUBDID" ucd="meta.ref.ivoid" utype="ssa:Curation.PublisherDID">
+<DESCRIPTION>IVOA dataset identifier for the published data set. It is unique within the namespace controlled by the publisher.</DESCRIPTION>
+</FIELD>
+<FIELD arraysize="*" datatype="char" name="publication_date" ucd="time;meta.dataset" utype="ssa:DataID.Date" xtype="timestamp">
+<DESCRIPTION>Date when the dataset was published at ESO.</DESCRIPTION>
+</FIELD>
+<FIELD arraysize="*" datatype="char" name="publisher" ucd="meta.curation" utype="ssa:Curation.Publisher">
+<DESCRIPTION>A short string identifying the publisher of the data.</DESCRIPTION>
+</FIELD>
+<FIELD arraysize="*" datatype="char" name="rights" utype="ssa:Curation.Rights">
+<DESCRIPTION>Either public or proprietary</DESCRIPTION>
+</FIELD>
+<FIELD datatype="double" name="s_dec" ucd="pos.eq.dec" unit="deg" utype="obscore:Char.SpatialAxis.Coverage.Location.Coord.Position2D.Value2.C2">
+<DESCRIPTION>Equatorial coordinate: Declination (FK5/J2000); spectroscopic target position. Ref. DEC keyword in ESO SDP standard.</DESCRIPTION>
+</FIELD>
+<FIELD datatype="double" name="s_ra" ucd="pos.eq.ra" unit="deg" utype="obscore:Char.SpatialAxis.Coverage.Location.Coord.Position2D.Value2.C1">
+<DESCRIPTION>Equatorial coordinate: Right Ascension (FK5/J2000); spectroscopic target position. Ref. RA keyword in ESO SDP standard.</DESCRIPTION>
+</FIELD>
+<FIELD arraysize="*" datatype="char" name="s_region" ucd="pos.outline;instr.fov" utype="ssa:Char.SpatialAxis.Coverage.Support.Area" xtype="adql:REGION">
+<DESCRIPTION>The spatial footprint of the data set. For an ESO spectrum, the returned footprint is the position (s_ra,s_dec).</DESCRIPTION>
+</FIELD>
+<FIELD datatype="double" name="SNR" ucd="stat.snr" utype="ssa:Derived.SNR">
+<DESCRIPTION>Signal to noise ratio (average)</DESCRIPTION>
+</FIELD>
+<FIELD arraysize="*" datatype="char" name="space_frame" ucd="pos.frame" utype="ssa:CoordSys.SpaceFrame.Name">
+<DESCRIPTION>ESO coordinates are in FK5, equinox 2000, epoch 2000.</DESCRIPTION>
+</FIELD>
+<FIELD datatype="double" name="spatial_resolution" ucd="pos.angResolution" unit="deg" utype="ssa:Char.SpatialAxis.Resolution">
+<DESCRIPTION>The spatial resolution in degrees.</DESCRIPTION>
+</FIELD>
+<FIELD datatype="double" name="SPECRP" ucd="spect.resolution" utype="ssa:Char.SpectralAxis.ResPower">
+<DESCRIPTION>The characteristic spectral resolving power (lambda/delta(lambda)) of the data set. Ref. SPECRES keyword in ESO SDP standard.</DESCRIPTION>
+</FIELD>
+<FIELD datatype="double" name="t_elapsed" ucd="time.interval" unit="s" utype="ssa:Char.TimeAxis.Coverage.Bounds.Extent">
+<DESCRIPTION>The elapsed time, in seconds, between the beginning of the (first) observation and the end of the (last) observation.</DESCRIPTION>
+</FIELD>
+<FIELD datatype="double" name="t_exptime" ucd="time.duration;obs.exposure" unit="s" utype="ssa:Char.TimeAxis.Coverage.Support.Extent">
+<DESCRIPTION>Total integration time per pixel (in seconds); ref. EXPTIME keyword in ESO SDP standard.</DESCRIPTION>
+</FIELD>
+<FIELD datatype="double" name="t_max" ucd="time.end;obs.exposure" unit="d" utype="ssa:Char.TimeAxis.Coverage.Bounds.Stop">
+<DESCRIPTION>Stop time in MJD; ref. MJD-END keyword in ESO SDP standard.</DESCRIPTION>
+</FIELD>
+<FIELD datatype="double" name="t_mid" ucd="time.epoch" unit="d" utype="ssa:Char.TimeAxis.Coverage.Location.Value">
+<DESCRIPTION>Midpoint of the observation.</DESCRIPTION>
+</FIELD>
+<FIELD datatype="double" name="t_min" ucd="time.start;obs.exposure" unit="d" utype="ssa:Char.TimeAxis.Coverage.Bounds.Start">
+<DESCRIPTION>Start time in MJD; ref MJD-OBS keyword in ESO SDP standard.</DESCRIPTION>
+</FIELD>
+<FIELD arraysize="*" datatype="char" name="TARGETNAME" ucd="meta.id;src" utype="ssa:Target.Name">
+<DESCRIPTION>The target name as assigned by the Principal Investigator; ref. Ref. OBJECT keyword in ESO SDP standard. For spectroscopic public surveys, the value shall be set to the survey source identifier, which shall be unique within the survey</DESCRIPTION>
+</FIELD>
+<FIELD arraysize="*" datatype="char" name="WAVECALIB" ucd="meta.code.qual" utype="ssa:Char.SpectralAxis.Calibration">
+<DESCRIPTION>The calibration status of the spectral axis (default: absolute).</DESCRIPTION>
+</FIELD>
+<DATA>
+<TABLEDATA>
+  <TR>
+    <TD>46</TD>
+    <TD>https://dataportal.eso.org/dataPortal/file/ADP.2021-03-23T16:54:29.623</TD>
+    <TD>0.999972</TD>
+    <TD>PESSTO</TD>
+    <TD>archival</TD>
+    <TD>ivo://eso.org/origfile?SN2018ivc_20181214_Gr16_OG530_slit1.0_58737_1_sb.fits</TD>
+    <TD>2015A&amp;A...579A..40S</TD>
+    <TD>https://archive.eso.org/datalink/links?ID=ivo://eso.org/ID?ADP.2021-03-23T16:54:29.623</TD>
+    <TD>Spectrum-1.0</TD>
+    <TD>950</TD>
+    <TD>SN2018ivc</TD>
+    <TD>ADP.2021-03-23T16:54:29.623</TD>
+    <TD>3.9996000000000004E-7</TD>
+    <TD>9.9959E-7</TD>
+    <TD>5.9963E-7</TD>
+    <TD>7.9961E-7</TD>
+    <TD>2000.0</TD>
+    <TD></TD>
+    <TD>absolute</TD>
+    <TD>application/x-fits-bintable</TD>
+    <TD>-51.928898</TD>
+    <TD>172.101683</TD>
+    <TD>EFOSC</TD>
+    <TD>2026-02-17T12:25:00.630Z</TD>
+    <TD>SMARTT, STEPHEN</TD>
+    <TD>40.672 -0.008879</TD>
+    <TD>ivo://eso.org/ID?ADP.2021-03-23T16:54:29.623</TD>
+    <TD>2021-03-23T18:21:22Z</TD>
+    <TD>ESO</TD>
+    <TD>public</TD>
+    <TD>-0.008879</TD>
+    <TD>40.67199</TD>
+    <TD>POSITION J2000 40.671989999999994 -0.008879</TD>
+    <TD>51.9</TD>
+    <TD>FK5</TD>
+    <TD></TD>
+    <TD>591.0313</TD>
+    <TD>0.010416689998237416</TD>
+    <TD>900.002</TD>
+    <TD>58467.1436109</TD>
+    <TD>58467.138402555</TD>
+    <TD>58467.13319421</TD>
+    <TD>SN2018ivc</TD>
+    <TD>absolute</TD>
+  </TR>
+  <TR>
+    <TD>46</TD>
+    <TD>https://dataportal.eso.org/dataPortal/file/ADP.2021-03-23T16:54:29.979</TD>
+    <TD>0.999972</TD>
+    <TD>PESSTO</TD>
+    <TD>archival</TD>
+    <TD>ivo://eso.org/origfile?SN2018ivc_20190112_Gr13_Free_slit1.0_58871_1_sb.fits</TD>
+    <TD>2015A&amp;A...579A..40S</TD>
+    <TD>https://archive.eso.org/datalink/links?ID=ivo://eso.org/ID?ADP.2021-03-23T16:54:29.979</TD>
+    <TD>Spectrum-1.0</TD>
+    <TD>1015</TD>
+    <TD>SN2018ivc</TD>
+    <TD>ADP.2021-03-23T16:54:29.979</TD>
+    <TD>5.5988E-7</TD>
+    <TD>9.23548E-7</TD>
+    <TD>3.63668E-7</TD>
+    <TD>6.43608E-7</TD>
+    <TD>2000.0</TD>
+    <TD></TD>
+    <TD>absolute</TD>
+    <TD>application/x-fits-bintable</TD>
+    <TD>-51.928898</TD>
+    <TD>172.101683</TD>
+    <TD>EFOSC</TD>
+    <TD>2026-02-17T12:25:03.060Z</TD>
+    <TD>SMARTT, STEPHEN</TD>
+    <TD>40.672 -0.008879</TD>
+    <TD>ivo://eso.org/ID?ADP.2021-03-23T16:54:29.979</TD>
+    <TD>2021-03-23T18:21:22Z</TD>
+    <TD>ESO</TD>
+    <TD>public</TD>
+    <TD>-0.008879</TD>
+    <TD>40.67199</TD>
+    <TD>POSITION J2000 40.671989999999994 -0.008879</TD>
+    <TD>34.8</TD>
+    <TD>FK5</TD>
+    <TD></TD>
+    <TD>360.5982</TD>
+    <TD>0.017361129997880198</TD>
+    <TD>1500.001</TD>
+    <TD>58496.06578461</TD>
+    <TD>58496.057104045</TD>
+    <TD>58496.04842348</TD>
+    <TD>SN2018ivc</TD>
+    <TD>absolute</TD>
+  </TR>
+  <TR>
+    <TD>46</TD>
+    <TD>https://dataportal.eso.org/dataPortal/file/ADP.2021-03-23T16:54:31.072</TD>
+    <TD>0.999972</TD>
+    <TD>PESSTO</TD>
+    <TD>archival</TD>
+    <TD>ivo://eso.org/origfile?SN2018ivc_20181208_Gr11_Free_slit1.0_58737_1_sb.fits</TD>
+    <TD>2015A&amp;A...579A..40S</TD>
+    <TD>https://archive.eso.org/datalink/links?ID=ivo://eso.org/ID?ADP.2021-03-23T16:54:31.072</TD>
+    <TD>Spectrum-1.0</TD>
+    <TD>1011</TD>
+    <TD>SN2018ivc</TD>
+    <TD>ADP.2021-03-23T16:54:31.072</TD>
+    <TD>4.1220099999999997E-7</TD>
+    <TD>7.45842E-7</TD>
+    <TD>3.3364100000000004E-7</TD>
+    <TD>5.397415000000001E-7</TD>
+    <TD>2000.0</TD>
+    <TD></TD>
+    <TD>absolute</TD>
+    <TD>application/x-fits-bintable</TD>
+    <TD>-51.928898</TD>
+    <TD>172.101683</TD>
+    <TD>EFOSC</TD>
+    <TD>2026-02-17T12:25:00.003Z</TD>
+    <TD>SMARTT, STEPHEN</TD>
+    <TD>40.672 -0.008879</TD>
+    <TD>ivo://eso.org/ID?ADP.2021-03-23T16:54:31.072</TD>
+    <TD>2021-03-23T18:21:22Z</TD>
+    <TD>ESO</TD>
+    <TD>public</TD>
+    <TD>-0.008879</TD>
+    <TD>40.67199</TD>
+    <TD>POSITION J2000 40.671989999999994 -0.008879</TD>
+    <TD>64.0</TD>
+    <TD>FK5</TD>
+    <TD></TD>
+    <TD>396.5839</TD>
+    <TD>0.010416689998237416</TD>
+    <TD>900.002</TD>
+    <TD>58461.16218219</TD>
+    <TD>58461.156973845</TD>
+    <TD>58461.1517655</TD>
+    <TD>SN2018ivc</TD>
+    <TD>absolute</TD>
+  </TR>
+  <TR>
+    <TD>46</TD>
+    <TD>https://dataportal.eso.org/dataPortal/file/ADP.2021-03-23T16:54:31.279</TD>
+    <TD>0.999972</TD>
+    <TD>PESSTO</TD>
+    <TD>archival</TD>
+    <TD>ivo://eso.org/origfile?SN2018ivc_20181214_Gr11_Free_slit1.0_58737_1_sb.fits</TD>
+    <TD>2015A&amp;A...579A..40S</TD>
+    <TD>https://archive.eso.org/datalink/links?ID=ivo://eso.org/ID?ADP.2021-03-23T16:54:31.279</TD>
+    <TD>Spectrum-1.0</TD>
+    <TD>1011</TD>
+    <TD>SN2018ivc</TD>
+    <TD>ADP.2021-03-23T16:54:31.279</TD>
+    <TD>4.120410000000001E-7</TD>
+    <TD>7.458060000000001E-7</TD>
+    <TD>3.3376499999999997E-7</TD>
+    <TD>5.397855E-7</TD>
+    <TD>2000.0</TD>
+    <TD></TD>
+    <TD>absolute</TD>
+    <TD>application/x-fits-bintable</TD>
+    <TD>-51.928898</TD>
+    <TD>172.101683</TD>
+    <TD>EFOSC</TD>
+    <TD>2026-02-17T12:25:03.983Z</TD>
+    <TD>SMARTT, STEPHEN</TD>
+    <TD>40.672 -0.008879</TD>
+    <TD>ivo://eso.org/ID?ADP.2021-03-23T16:54:31.279</TD>
+    <TD>2021-03-23T18:21:22Z</TD>
+    <TD>ESO</TD>
+    <TD>public</TD>
+    <TD>-0.008879</TD>
+    <TD>40.67199</TD>
+    <TD>POSITION J2000 40.671989999999994 -0.008879</TD>
+    <TD>45.4</TD>
+    <TD>FK5</TD>
+    <TD></TD>
+    <TD>397.1896</TD>
+    <TD>0.010416680001071654</TD>
+    <TD>900.001</TD>
+    <TD>58467.13260864</TD>
+    <TD>58467.1274003</TD>
+    <TD>58467.12219196</TD>
+    <TD>SN2018ivc</TD>
+    <TD>absolute</TD>
+  </TR>
+  <TR>
+    <TD>46</TD>
+    <TD>https://dataportal.eso.org/dataPortal/file/ADP.2021-03-23T16:54:31.351</TD>
+    <TD>0.999972</TD>
+    <TD>PESSTO</TD>
+    <TD>archival</TD>
+    <TD>ivo://eso.org/origfile?SN2018ivc_20190114_Gr13_Free_slit1.0_58871_1_sb.fits</TD>
+    <TD>2015A&amp;A...579A..40S</TD>
+    <TD>https://archive.eso.org/datalink/links?ID=ivo://eso.org/ID?ADP.2021-03-23T16:54:31.351</TD>
+    <TD>Spectrum-1.0</TD>
+    <TD>1015</TD>
+    <TD>SN2018ivc</TD>
+    <TD>ADP.2021-03-23T16:54:31.351</TD>
+    <TD>5.59868E-7</TD>
+    <TD>9.23641E-7</TD>
+    <TD>3.63773E-7</TD>
+    <TD>6.437070000000001E-7</TD>
+    <TD>2000.0</TD>
+    <TD></TD>
+    <TD>absolute</TD>
+    <TD>application/x-fits-bintable</TD>
+    <TD>-51.928898</TD>
+    <TD>172.101683</TD>
+    <TD>EFOSC</TD>
+    <TD>2026-02-17T12:25:05.660Z</TD>
+    <TD>SMARTT, STEPHEN</TD>
+    <TD>40.672 -0.008879</TD>
+    <TD>ivo://eso.org/ID?ADP.2021-03-23T16:54:31.351</TD>
+    <TD>2021-03-23T18:21:22Z</TD>
+    <TD>ESO</TD>
+    <TD>public</TD>
+    <TD>-0.008879</TD>
+    <TD>40.67199</TD>
+    <TD>POSITION J2000 40.671989999999994 -0.008879</TD>
+    <TD>60.0</TD>
+    <TD>FK5</TD>
+    <TD></TD>
+    <TD>359.8907</TD>
+    <TD>0.02083336000214331</TD>
+    <TD>1800.002</TD>
+    <TD>58498.05761611</TD>
+    <TD>58498.04719943</TD>
+    <TD>58498.03678275</TD>
+    <TD>SN2018ivc</TD>
+    <TD>absolute</TD>
+  </TR>
+</TABLEDATA>
+</DATA>
+</TABLE>
+<INFO name="QUERY_STATUS" value="OVERFLOW"/></RESOURCE>
+</VOTABLE>

@@ -1,0 +1,23 @@
+node_modules/
+.vs/
+*.user
+.DS_Store
+Thumbs.db
+# Packaging: downloaded runtimes and built programs
+build/
+dist/
+# Transfer leftovers in PRIVATE (update packs and their pieces, checksums, extracted edits)
+PRIVATE/pk*.tgz
+PRIVATE/img.tgz
+PRIVATE/g[0-9]*_[0-9]*
+PRIVATE/q[0-9]*
+PRIVATE/part[0-9]*
+PRIVATE/*.md5
+PRIVATE/ed/
+# Dated copies of the User's Guide with edits (the current guide is tracked at the top level)
+PRIVATE/User's Guide - *edits*.docx
+# Never shipped or committed: the license signing key
+PRIVATE/licensing/*-private.pem
+
+# Never committed: the whole PRIVATE folder (licensing tool, signing key, obsolete files)
+PRIVATE/

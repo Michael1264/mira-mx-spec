@@ -1,0 +1,1309 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mira MX Spec</title>
+  <meta name="description" content="View and measure astronomical spectra in FITS files with HTML5 canvas and JavaScript.">
+  <link rel="icon" type="image/png" href="img/logo.png">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/spec.css">
+  <script src="js/drop-guard.js"></script>
+  <script type="module" src="js/app.js" onerror="window.miraLoadError = 'js/app.js did not load'; document.getElementById('status') && (document.getElementById('status').textContent = 'The program could not start: js/app.js did not load. Reload the page (Ctrl+F5).')"></script>
+</head>
+<body>
+  <header class="toolbar">
+    <div class="brand">
+      <img src="img/logo.png" alt="" class="brand-logo">
+      <span>Mira MX Spec</span>
+    </div>
+
+    <div class="tool-group drop open-split" id="openMenu">
+      <label class="btn primary" id="openBtn" title="Open one or more files holding spectra (Ctrl+O): FITS (.fits, .fit, .fts, .fits.fz, .fits.gz or .fits.bz2), long-slit frames as TIFF, PNG, XISF or camera raw images, or a Mira File List (.axf). The first opens; the others are added to the Spectra list">
+        Open…
+        <input type="file" id="fileInput" accept=".fits,.fit,.fts,.fz,.gz,.bz2,.tif,.tiff,.png,.xisf,.dng,.cr2,.cr3,.nef,.nrw,.arw,.raf,.orf,.rw2,.pef,.axf,application/fits" multiple hidden>
+      </label>
+      <button class="btn primary drop-btn recent-btn" id="recentBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="recentPanel" aria-label="Recent files" title="Open a recent file" hidden><span class="drop-caret" aria-hidden="true">▾</span></button>
+      <div class="drop-panel recent-panel" id="recentPanel" role="menu" aria-label="Recent files" hidden></div>
+    </div>
+
+    <div class="tool-group drop open-split save-split" id="saveMenu">
+      <button class="btn" id="saveMain" type="button" title="Save the changes to the file the spectrum came from (Ctrl+S): edited headers, or the spectrum as shown when it is the file's only spectrum. Otherwise it is saved as a new FITS file, asking where." disabled>Save</button>
+      <button class="btn drop-btn recent-btn" id="saveBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="savePanel" aria-label="More ways to save" title="Save as…, Save all to…, Copy as CSV" disabled><span class="drop-caret" aria-hidden="true">▾</span></button>
+      <div class="drop-panel" id="savePanel" role="menu" aria-label="Save" hidden>
+        <button class="drop-item" id="saveSame" type="button" role="menuitem" disabled>Save <kbd>Ctrl S</kbd></button>
+        <button class="drop-item" id="saveFits" type="button" role="menuitem" title="Save the spectrum as shown as a new FITS file, choosing its name and folder">Spectrum as FITS…</button>
+        <button class="drop-item" id="saveCsv" type="button" role="menuitem" title="Save the spectrum as shown as a CSV table, choosing its name and folder">Spectrum as CSV…</button>
+        <button class="drop-item" id="saveFileAs" type="button" role="menuitem" title="Save the whole file (every HDU, the data as read) with its headers as edited in the Header window, as a new file">File as FITS… <kbd>Ctrl Shift S</kbd></button>
+        <button class="drop-item" id="saveAllTo" type="button" role="menuitem" title="Save every spectrum in the Spectra list (or those with unsaved changes) as new files in a folder you choose, with text added to each name">Save all to…</button>
+        <button class="drop-item" id="copyCsv" type="button" role="menuitem">Copy as CSV <kbd>Ctrl C</kbd></button>
+      </div>
+    </div>
+
+    <div class="tool-group" role="group" aria-label="View">
+      <button class="btn icon" id="zoomOutBtn" type="button" title="Zoom out in wavelength (−)" aria-label="Zoom out" disabled>−</button>
+      <button class="btn" id="fitBtn" type="button" title="Show everything (F, or double-click the plot)" disabled>Fit</button>
+      <button class="btn icon" id="zoomInBtn" type="button" title="Zoom in in wavelength (+)" aria-label="Zoom in" disabled>+</button>
+      <button class="btn" id="fitYBtn" type="button" title="Fit the flux axis to the wavelengths shown (Y)" disabled>Fit flux</button>
+      <button class="btn icon undo-btn" id="backBtn" type="button" title="Undo the last zoom or pan: back to the previous view (Backspace)" aria-label="Back to the previous view" disabled><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M5.5 3 2 6.5 5.5 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.5 6.5h7a4 4 0 0 1 0 8H7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+      <button class="btn icon undo-btn" id="redoBtn" type="button" title="Redo: forward again to the view you went back from (Shift+Backspace or Ctrl+Y)" aria-label="Forward to the next view" disabled><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" style="transform: scaleX(-1)"><path d="M5.5 3 2 6.5 5.5 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.5 6.5h7a4 4 0 0 1 0 8H7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+    </div>
+
+    <div class="tool-group">
+      <div class="mode-buttons" id="modeButtons" role="group" aria-label="What a drag on the plot does">
+        <button class="btn toggle" id="expandBtn" type="button" aria-pressed="true" title="Expand: drag a box from corner to corner to zoom into it (Z). Turns off Lines and Continuum." disabled>Expand</button>
+        <button class="btn toggle" id="linesBtn" type="button" aria-pressed="false" title="Lines: drag across a line to measure it (M). Turns off Expand and Continuum." disabled>Lines</button>
+        <button class="btn toggle" id="regionsBtn" type="button" aria-pressed="false" title="Continuum: drag across continuum to mark it as a region (R). Turns off Expand and Lines." disabled>Continuum</button>
+      </div>
+    </div>
+
+    <div class="tool-group">
+      <button class="btn" id="headerBtn" type="button" title="Show the FITS header (H)" disabled>Header</button>
+      <button class="btn" id="tableBtn" type="button" title="Show the file's tables (T): sort, filter, plot any column against another, copy or save them, and open any columns as a spectrum" disabled>Table</button>
+      <button class="btn" id="onlineBtn" type="button" title="Find spectra, redshifts, line lists, and standard stars in online archives (O)" aria-pressed="false">Online…</button>
+      <button class="btn toggle" id="cursorBtn" type="button" aria-pressed="true" title="Show or hide the cursor readout on the plot (X)">Cursor</button>
+    </div>
+
+    <div class="tool-group" role="group" aria-label="Tools">
+      <button class="btn toggle" id="smoothBtn" type="button" aria-pressed="false" title="Turn smoothing on or off; its settings are on the Tools tab (S)" disabled>Smooth</button>
+      <button class="btn toggle" id="calBtn" type="button" aria-pressed="false" title="Turn wavelength calibration on or off, for a spectrum in pixels such as an arc lamp; its settings are on the Tools tab (W)" disabled>Calibrate</button>
+      <button class="btn toggle" id="extractBtn" type="button" aria-pressed="true" title="Turn extraction from a long-slit frame on or off: the EXTRACTION section on the Tools tab, the aperture drawn on the frame, and clicking the frame to place it" disabled>Extract</button>
+      <button class="btn toggle" id="centroidBtn" type="button" aria-pressed="false" title="Centroid of the spectral line near the cursor; its settings are on the Tools tab (E; L holds it)" disabled>Centroid</button>
+    </div>
+
+    <div class="tool-group">
+      <a class="btn" id="helpBtn" href="guide/index.html" target="mira-spec-guide" title="Open the User's Guide in a new browser tab. The ? button on a section opens the guide at that section.">Help</a>
+    </div>
+
+    <span class="file-name" id="fileName"></span>
+  </header>
+
+  <main class="layout">
+    <div class="stage spec-stage" id="stage">
+      <section class="frame-pane" id="framePane" hidden aria-label="2-D frame">
+        <canvas id="frameCanvas"></canvas>
+      </section>
+      <section class="viewport plot-pane" id="plotPane" aria-label="Spectrum plot">
+        <div class="plot-tiles" id="plotTiles">
+          <div class="plot-tile current" id="mainTile"><canvas id="plotCanvas"></canvas><span class="tile-name" id="mainTileName"></span></div>
+        </div>
+        <div class="drop-hint" id="dropHint">
+          <div class="drop-card">
+            <p class="drop-title">Drop a FITS spectrum file here</p>
+            <p class="drop-sub">or use <strong>Open…</strong></p>
+            <p class="drop-sub small">1-D spectra &nbsp;· tables &nbsp;· long-slit frames &nbsp;· .fits .fit .fts .fits.fz .fits.gz — files never leave your computer</p>
+          </div>
+        </div>
+        <div class="drop-overlay" id="dropOverlay">Release to open</div>
+        <div class="cursor-card" id="cursorCard" hidden>
+          <div class="region-head"><span class="region-title">Cursor</span></div>
+          <dl class="kv mono">
+            <dt id="curXLabel">λ</dt><dd id="curX">—</dd>
+            <dt>Flux</dt><dd id="curY">—</dd>
+            <dt>Pixel</dt><dd id="curPix">—</dd>
+            <dt id="curFitLabel" hidden title="The wavelength the calibration fit so far gives at the cursor (not applied to the spectrum yet)">Fit λ</dt><dd id="curFit" hidden>—</dd>
+          </dl>
+        </div>
+        <div class="cursor-card centroid-card" id="centroidCard" role="status" hidden>
+          <div class="region-head"><span class="region-title" id="centroidTitle">Centroid</span><button class="btn small" id="centroidCopy" type="button" title="Copy the centroid as a row you can paste into a spreadsheet (tab-separated)">Copy</button></div>
+          <dl class="kv mono" id="centroidValues">
+            <dt id="cenXLabel">λ</dt><dd id="cenX">—</dd>
+            <dt>Pixel</dt><dd id="cenPix">—</dd>
+            <dt id="cenFitLabel" hidden title="The wavelength the calibration fit so far gives at the centroid (not applied to the spectrum yet)">Fit λ</dt><dd id="cenFit" hidden>—</dd>
+            <dt>Line</dt><dd id="cenKind">—</dd>
+            <dt>FWHM</dt><dd id="cenFwhm">—</dd>
+            <dt id="cenPeakLabel">Peak</dt><dd id="cenPeak">—</dd>
+            <dt>S/N</dt><dd id="cenSnr">—</dd>
+          </dl>
+          <p class="centroid-note" id="centroidNote" hidden></p>
+        </div>
+        <div class="phot-card line-card" id="lineCard" hidden>
+          <div class="region-head">
+            <button class="btn icon card-fold" id="lineFold" type="button" aria-expanded="true" title="Fold the card to its latest line, or unfold it to show every line">▾</button><span class="region-title" id="lineCardTitle">Line measurements</span>
+            <span class="phot-card-buttons">
+              <button class="btn small" id="lineCopy" type="button" title="Copy every measurement as CSV, ready to paste into a spreadsheet">Copy CSV</button>
+              <button class="btn small" id="lineSave" type="button" title="Save every measurement as a CSV file">Save CSV</button>
+              <button class="btn small" id="lineClear" type="button" title="Close the card, removing every measurement (copy or save them first to keep them)">Close</button>
+            </span>
+          </div>
+          <div class="table-wrap">
+            <table class="phot-table line-table" id="lineTable">
+              <thead><tr><th scope="col">#</th><th scope="col" class="spec-col">Spectrum</th><th scope="col">Line</th><th scope="col" id="lineHCenter">Center</th><th scope="col" id="lineHFwhm">FWHM</th><th scope="col" id="lineHCont" title="The continuum flux at the line's center">Continuum</th><th scope="col" id="lineHFlux">Flux</th><th scope="col" id="lineHEw">EW</th><th scope="col" title="Velocity from the rest wavelength">v (km/s)</th><th scope="col" class="fit-col" title="The fitting model and its shape parameters, with their errors">Fit</th><th scope="col"><span class="sr-only">Remove</span></th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <p class="line-card-note" id="lineInfo"></p>
+        </div>
+      </section>
+    </div>
+
+    <aside class="sidebar">
+      <div class="sidebar-top">
+        <nav class="sidebar-tabs" role="tablist" aria-label="Sidebar sections">
+          <button type="button" role="tab" data-tab="data" title="The spectrum, its details, display, and overlays">Data</button>
+          <button type="button" role="tab" data-tab="tools" title="Settings of the tools that are on: extraction, wavelength calibration, and smoothing">Tools</button>
+          <button type="button" role="tab" data-tab="analyze" title="The continuum and line measurement">Analyze</button>
+          <button type="button" role="tab" data-tab="settings" title="Cursor color and readout; save, copy, restore, or reset your settings">Settings</button>
+        </nav>
+        <div class="card-dock" id="cardDock" aria-label="Cursor and centroid readouts"></div>
+      </div>
+      <p class="panel-hint tab-empty" data-tab="analyze" hidden>Open a spectrum to fit its continuum and measure its lines.</p>
+      <section class="panel" id="dataPanel" data-tab="data">
+        <h2>Data</h2>
+        <label class="field">
+          <span>Spectrum</span>
+          <select id="specSelect" disabled></select>
+        </label>
+        <div class="field-row actions data-actions">
+          <button class="btn small" id="showAllBtn" type="button" hidden title="Add every other spectrum in this file to the Overlays list, so all of them are shown: on one plot, stacked, or side by side (Display as)">Show all spectra in the file</button>
+          <button class="btn small" id="closeFileBtn" type="button" disabled title="Close the open file: its spectra leave the plot and the Spectrum list. Spectra from other files stay.">Close file</button>
+          <button class="btn small" id="mergeBtn" type="button" title="Put HDUs from the open files, and spectra as shown, together into one new FITS file, in the order you choose">Merge FITS…</button>
+          <button class="btn small" id="plannerOpenBtn" type="button" title="Plan a night: the airmass of your targets against time at your site, with the twilights and the Moon, when each is best placed, and a table to copy or save">Airmass planner…</button>
+          <button class="btn small" id="newListBtn" type="button" hidden title="Make a Mira File List (.axf): browse your folders, pick files, and save the list. Open… opens every file in it (also in Mira MX)">New file list…</button>
+        </div>
+      </section>
+
+      <section class="panel" id="cubePanel" data-tab="data" hidden>
+        <h2>IFU cube</h2>
+        <div class="cube-view">
+          <canvas id="cubeCanvas" title="Click a spaxel to show the spectrum of the aperture around it (arrow keys move it one spaxel)" tabindex="0"></canvas>
+        </div>
+        <p class="cube-info mono" id="cubeInfo"></p>
+        <label class="inline-field" title="The image shown: the mean of every plane (white light), or of the planes in the plot's view (zoom the plot to a line for a map of that line)">
+          <span>Image</span>
+          <select id="cubeImage"><option value="all">All planes (white light)</option><option value="view">Wavelengths in view</option></select>
+        </label>
+        <label class="inline-field" title="The spectrum is of every spaxel within this many spaxels of the one chosen (0: that spaxel alone)">
+          <span>Aperture radius</span>
+          <select id="cubeRadius"><option value="0">0 (one spaxel)</option><option value="1">1</option><option value="1.5">1.5</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="8">8</option><option value="12">12</option></select>
+        </label>
+        <label class="inline-field" title="Sum: the total light in the aperture (for a star). Mean: the average spaxel (for extended emission)">
+          <span>Combine by</span>
+          <select id="cubeCombine"><option value="sum">Sum</option><option value="mean">Mean</option></select>
+        </label>
+        <div class="field-row actions">
+          <button class="btn small" id="cubeBrightest" type="button" title="Move the aperture to the brightest spaxel of the image">Brightest spaxel</button>
+        </div>
+        <p class="panel-hint">Click the image to choose the spaxel. Pin (P) keeps a spectrum to compare with the next.</p>
+      </section>
+
+      <section class="panel" id="infoPanel" data-tab="data" hidden>
+        <h2>Spectrum</h2>
+        <dl class="kv mono" id="infoList"></dl>
+      </section>
+
+      <div class="tools-head" data-tab="tools">
+        <label class="check" title="Show the settings of every tool, so you can set one up before turning it on"><input type="checkbox" id="showAllTools"><span>Show settings of tools that are off</span></label>
+        <p class="panel-hint tools-empty" id="toolsEmpty" data-tab="tools">No tools are on. Turn on <strong>Smooth</strong> (S) or <strong>Calibrate</strong> (W) in the toolbar, and its settings appear here. <strong>EXTRACTION</strong> appears whenever a long-slit frame is open.</p>
+      </div>
+
+      <section class="panel" id="extractPanel" data-tab="tools" hidden>
+        <h2>Extraction</h2>
+        <label class="check" title="Show the aperture on the frame and place it by clicking the frame (same as the Extract button)"><input type="checkbox" id="exEnable"><span>Enable Extraction</span></label>
+        <p class="panel-hint">Click the frame to put the aperture on a spectrum. Rows count from 1.</p>
+        <div class="field-row">
+          <label class="field"><span>Center row</span><input type="number" id="exCenter" step="0.1"></label>
+          <label class="field">
+            <span>Trace</span>
+            <select id="exTrace">
+              <option value="0">Straight</option>
+              <option value="1">Follow, order 1</option>
+              <option value="2" selected>Follow, order 2</option>
+              <option value="3">Follow, order 3</option>
+            </select>
+          </label>
+        </div>
+        <div class="field-row">
+          <label class="field"><span>Rows below</span><input type="number" id="exLower" min="0.5" step="0.5" value="5"></label>
+          <label class="field"><span>Rows above</span><input type="number" id="exUpper" min="0.5" step="0.5" value="5"></label>
+        </div>
+        <div class="field-row">
+          <label class="field">
+            <span>Sky</span>
+            <select id="exSky">
+              <option value="none">None</option>
+              <option value="median" selected>Median</option>
+              <option value="linear">Linear across slit</option>
+            </select>
+          </label>
+          <label class="field"><span>Sky from</span><input type="number" id="exSkyInner" min="0" step="1" value="10"></label>
+          <label class="field"><span>to (rows)</span><input type="number" id="exSkyOuter" min="1" step="1" value="30"></label>
+        </div>
+        <div class="seg-field wide-label">
+          <span id="exMethodLabel">Method</span>
+          <div class="segmented" id="exMethod" role="radiogroup" aria-labelledby="exMethodLabel">
+            <button type="button" role="radio" aria-checked="true" data-value="sum">Sum</button>
+            <button type="button" role="radio" aria-checked="false" data-value="optimal">Optimal</button>
+          </div>
+        </div>
+        <div class="field-row">
+          <label class="field" title="Electrons per ADU (GAIN keyword)"><span>Gain e⁻/ADU</span><input type="number" id="exGain" min="0.01" step="any" value="1"></label>
+          <label class="field" title="Read noise in electrons (RDNOISE keyword)"><span>Read noise e⁻</span><input type="number" id="exRN" min="0" step="any" value="0"></label>
+          <label class="field" title="Bias level in ADU, used only for the noise estimate (BIASLEV keyword)"><span>Bias ADU</span><input type="number" id="exBias" step="any" value="0"></label>
+        </div>
+        <div class="field-row actions">
+          <button class="btn small" id="exFind" type="button" title="Put the aperture on the brightest spectrum">Brightest</button>
+          <button class="btn small" id="exWhole" type="button" title="Sum the whole slit with no sky subtraction (for an arc lamp)">Whole slit (arc)</button>
+        </div>
+        <div class="rect-box" id="exRectBox" hidden>
+          <div class="field-row">
+            <label class="check" title="Resample the frame with the wavelength solution from along the slit, so each column is one wavelength on every row: the tilted arc and sky lines become straight, and the frame and its extracted spectra have a linear wavelength scale"><input type="checkbox" id="exRectify"><span>Rectify the frame</span></label>
+            <label class="field narrow-field" title="How the frame is resampled: Bilinear (between the 2 nearest pixels in each direction; smooths slightly) or Bicubic (cubic convolution of the 4 nearest; keeps lines sharper, can ring slightly next to sharp features)">
+              <span>Resampling</span>
+              <select id="exRectMethod"><option value="bilinear">Bilinear</option><option value="bicubic">Bicubic</option></select>
+            </label>
+          </div>
+          <div class="field-row actions">
+            <button class="btn small" id="exRectSave" type="button" disabled title="Save the rectified frame as a FITS image with a linear wavelength scale">Save rectified frame…</button>
+          </div>
+        </div>
+        <label class="check"><input type="checkbox" id="exShowSky"><span>Show the subtracted sky as an overlay</span></label>
+        <p class="panel-note mono" id="exInfo"></p>
+      </section>
+      <section class="panel" id="reducePanel" data-tab="tools" hidden>
+        <h2>Frame calibration</h2>
+        <p class="panel-hint">Bias, dark and flat frames for the 2-D frame, the same size as it. Choose several of a kind to combine them into a master; each master is corrected by the ones before it.</p>
+        <div class="calib-sets">
+          <div class="calib-set"><span class="calib-kind">Bias</span><span class="calib-what" id="calibBiasWhat">none</span><button class="btn small" type="button" id="calibBias" title="Choose the bias (zero) frames: one master bias, or several to combine">Choose…</button><button class="btn small icon" type="button" id="calibBiasClear" aria-label="Clear the bias" title="Clear the bias" hidden>✕</button></div>
+          <div class="calib-set"><span class="calib-kind">Dark</span><span class="calib-what" id="calibDarkWhat">none</span><button class="btn small" type="button" id="calibDark" title="Choose the dark frames: the bias is taken off them, and the master dark is scaled to each frame's exposure (EXPTIME)">Choose…</button><button class="btn small icon" type="button" id="calibDarkClear" aria-label="Clear the dark" title="Clear the dark" hidden>✕</button></div>
+          <div class="calib-set"><span class="calib-kind">Flat</span><span class="calib-what" id="calibFlatWhat">none</span><button class="btn small" type="button" id="calibFlat" title="Choose the flat frames (lamp or twilight flats through the slit): corrected by the bias and dark, combined with their medians matched, and normalized">Choose…</button><button class="btn small icon" type="button" id="calibFlatClear" aria-label="Clear the flat" title="Clear the flat" hidden>✕</button></div>
+        </div>
+        <div class="field-row">
+          <label class="field" title="How the frames of each kind (and Combine frames…) are combined pixel by pixel. The rejecting methods leave out cosmic rays and other outliers; with fewer than about five frames, the median is safer."><span>Combine by</span><select id="calibCombine"></select></label>
+          <label class="field narrow-field" title="Values further than this many σ from the median are left out (the sigma-clipped and winsorized methods)"><span>Clip (σ)</span><input type="number" id="calibSigma" min="1" max="10" step="0.5" inputmode="decimal"></label>
+        </div>
+        <div class="field-row">
+          <label class="field" title="Along the dispersion: each wavelength is divided by a smooth fit to the flat's own spectrum, so the lamp's colour is not put into the spectrum and only the pixel response and the slit's illumination are corrected (as IRAF's response). By its median: the flat divided by one number, which keeps the lamp's spectrum in it."><span>Normalize the flat</span><select id="calibFlatNorm"><option value="dispersion">Along the dispersion</option><option value="median">By its median</option></select></label>
+        </div>
+        <label class="check" title="Take the bias and dark off the frame and divide it by the flat before cosmic rays are removed and the spectrum is extracted. Left alone when the header says the frame is already calibrated (CALSTAT, ZEROCOR, FLATCOR…)."><input type="checkbox" id="calibOn"><span>Calibrate the frame</span></label>
+        <p class="panel-hint" id="calibNote" aria-live="polite"></p>
+        <div class="field-row actions">
+          <button class="btn small" id="calibSave" type="button" title="Save the calibrated frame as FITS, with its whole header and CALSTAT and HISTORY saying what was done" disabled>Save calibrated frame…</button>
+          <button class="btn small" id="calibSaveMasters" type="button" title="Save each master frame (bias, dark, flat) as a FITS file of its own" disabled>Save masters…</button>
+        </div>
+        <h3 class="panel-sub">Combine frames</h3>
+        <div class="field-row">
+          <label class="field" title="Make the frames match before combining them: by their exposure times (EXPTIME), or by their medians (changing sky or lamp)"><span>Scale by</span><select id="calibScale"><option value="none">None</option><option value="exposure">Exposure time</option><option value="median">Median</option></select></label>
+        </div>
+        <div class="field-row actions">
+          <button class="btn small" id="combineBtn" type="button" title="Choose frames of the same target to combine (calibrated first when Calibrate the frame is ticked and there are masters), with Combine by; the result opens as a new frame">Combine frames…</button>
+        </div>
+      </section>
+
+      <section class="panel" id="crPanel" data-tab="tools" hidden>
+        <h2>Cosmic rays</h2>
+        <label class="check" title="Find the cosmic rays in the 2-D frame and replace them by the median of the pixels around them, before the spectrum is extracted (L.A.Cosmic; van Dokkum 2001)"><input type="checkbox" id="crOn"><span>Remove cosmic rays from the frame</span></label>
+        <p class="panel-hint">Finds cosmic rays by the sharpness of their edges, which nothing the seeing has blurred can have: the spectrum's trace and the sky and arc lines are left alone. Use a raw frame in ADU that still has its sky.</p>
+        <div class="field-row">
+          <label class="field" title="How sharp an edge must be, in units of the noise, to count as a cosmic ray: lower finds fainter ones, but also mistakes noise more often. 4.5 is usual."><span>Detection (σ)</span><input type="number" id="crSigClip" min="2" max="20" step="0.5" inputmode="decimal"></label>
+          <label class="field" title="How much sharper than the frame's own fine structure a cosmic ray must be. 2 for a well-sampled spectrum; about 5 when the trace or the lines are narrower than about 2 pixels, so they are not taken for cosmic rays."><span>Object contrast</span><input type="number" id="crObjLim" min="1" max="20" step="0.5" inputmode="decimal"></label>
+        </div>
+        <div class="field-row">
+          <label class="field" title="Pixels next to a cosmic ray are added at this fraction of the detection limit, catching its fainter edges"><span>Neighbors (× σ)</span><input type="number" id="crSigFrac" min="0.05" max="1" step="0.05" inputmode="decimal"></label>
+          <label class="field" title="The most times the frame is searched again after cleaning, for large cosmic rays; it stops early when nothing new is found"><span>Passes</span><input type="number" id="crIterations" min="1" max="10" step="1" inputmode="numeric"></label>
+        </div>
+        <div class="field-row">
+          <label class="field" title="Electrons per ADU, for the noise of each pixel. Blank: from the header (GAIN, EGAIN, CCDGAIN…), else 1"><span>Gain (e⁻/ADU)</span><input type="number" id="crGain" min="0" step="0.1" inputmode="decimal" placeholder="header"></label>
+          <label class="field" title="Read noise in electrons. Blank: from the header (RDNOISE, READNOIS, RON…), else 5"><span>Read noise (e⁻)</span><input type="number" id="crReadNoise" min="0" step="0.5" inputmode="decimal" placeholder="header"></label>
+        </div>
+        <label class="check" title="Circle each cosmic ray removed on the frame (each group of pixels replaced), so a line or the trace taken for a cosmic ray stands out"><input type="checkbox" id="crMarks"><span>Circle what is removed</span></label>
+        <p class="panel-hint" id="crNote" aria-live="polite"></p>
+        <div class="field-row actions">
+          <button class="btn small" id="crSave" type="button" title="Save the frame cleaned of cosmic rays as a FITS file, with its whole header and COSM keywords saying what was done" disabled>Save cleaned frame…</button>
+          <button class="btn small" id="crSaveMask" type="button" title="Save the pixels replaced as an 8-bit FITS mask (1 = replaced)" disabled>Save mask…</button>
+        </div>
+      </section>
+
+      <section class="panel" id="arithPanel" data-tab="tools" hidden>
+        <h2>Frame arithmetic</h2>
+        <p class="panel-hint">A new frame from an expression in frames of the same size: A is the frame open now (calibrated and cleaned when those are on), B, C… the frames added. For example A - B, (A - B) / C, A / A.EXPTIME, median(A, B, C), where(A > 60000, NaN, A).</p>
+        <ul class="arith-list" id="arithList"></ul>
+        <div class="field-row actions">
+          <button class="btn small" id="arithAdd" type="button" title="Add frames to use as B, C…">Add frames…</button>
+          <button class="btn small" id="arithClear" type="button" title="Take the frames added off the list" disabled>Clear</button>
+        </div>
+        <div class="field-row">
+          <label class="field wide-field" title="+ − * / % ^, comparisons and && || !, functions abs sqrt exp log log10 min max mean median clip where…, numbers, A.KEYWORD for a number from a frame's header, and A.median, A.mean, A.sigma, A.min, A.max"><span>Expression</span><input type="text" id="arithExpr" spellcheck="false" autocomplete="off" placeholder="A - B"></label>
+        </div>
+        <p class="panel-hint" id="arithNote" aria-live="polite"></p>
+        <div class="field-row actions">
+          <button class="btn small" id="arithRun" type="button" title="Work out the expression and open the result as a new frame (Save it with Save, File as FITS…)">Make frame</button>
+        </div>
+      </section>
+
+      <section class="panel" id="calPanel" data-tab="tools" hidden>
+        <h2>Wavelength calibration</h2>
+        <label class="check" title="Calibrate a spectrum in pixels, such as an arc lamp: mark its lines and identify them (same as the Calibrate button, key W)"><input type="checkbox" id="calEnable"><span>Enable Calibration</span></label>
+        <p class="panel-hint" id="calHint">Extract an arc lamp, then Find lines and Auto identify, or click a line in the plot to identify it yourself.</p>
+        <div class="field-row">
+          <label class="field">
+            <span>Line list</span>
+            <select id="calList"></select>
+          </label>
+        </div>
+        <div class="field-row">
+          <label class="field narrow-field">
+            <span>Fit order</span>
+            <select id="calOrder"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select>
+          </label>
+          <label class="field narrow-field" title="Leave a line out of the fit when it is more than this many times the rms of the fit (σ) away from it, and also more than Reject (pix) pixels. The fit is repeated after each line left out. 3 is the default; 0 keeps every line.">
+            <span>Reject (σ)</span>
+            <input type="number" id="calReject" min="0" max="10" step="0.5" value="3">
+          </label>
+          <label class="field narrow-field" title="Never leave out a line closer to the fit than this many pixels, however small the rms: a line is left out only when it is beyond both Reject (σ) and this distance. 0.5 is the default.">
+            <span>Reject (pix)</span>
+            <input type="number" id="calRejectPix" min="0" max="10" step="0.1" value="0.5">
+          </label>
+        </div>
+        <div class="field-row cal-slit-row" id="calSlitRow" hidden>
+          <label class="check" title="A long-slit arc: follow each identified line along the slit and fit the wavelength as a function of column and row, so a spectrum anywhere on the slit gets the wavelengths of its own rows. Untick for one solution for the whole slit."><input type="checkbox" id="calAlongSlit" checked><span>Fit along the slit (2-D)</span></label>
+          <label class="field narrow-field" title="The order of the fit along the slit: 1 for straight, tilted lines; 2 (the default) for curved lines">
+            <span>Slit order</span>
+            <select id="calSlitOrder"><option>1</option><option selected>2</option><option>3</option></select>
+          </label>
+        </div>
+        <div class="field-row actions">
+          <button class="btn small" id="calFind" type="button" title="Mark the emission lines in the current spectrum">Find lines</button>
+          <button class="btn small" id="calAuto" type="button" title="Identify the lines against the list with no starting guess">Auto identify</button>
+          <button class="btn small" id="calClear" type="button" title="Forget the identifications">Clear</button>
+        </div>
+        <label class="check" title="Label each found line that is not identified yet with the wavelength the fit so far predicts for it (in amber when no line of the list is near the prediction, so the line may be missing from the list)"><input type="checkbox" id="calPredict" checked><span>Show predicted wavelengths</span></label>
+        <div class="cal-pick" id="calPick" hidden>
+          <span class="mono" id="calPickText"></span>
+          <input type="number" id="calPickWave" step="any" list="calWaves" aria-label="Wavelength of the selected line">
+          <datalist id="calWaves"></datalist>
+          <button class="btn small" id="calPickAdd" type="button">Identify</button>
+        </div>
+        <div class="table-wrap cal-table-wrap" id="calTableWrap" hidden>
+          <table class="cal-table" id="calTable">
+            <thead><tr><th scope="col">Pixel</th><th scope="col">λ</th><th scope="col">Line</th><th scope="col">Resid.</th><th scope="col"><span class="sr-only">Use</span></th><th scope="col"><span class="sr-only">Remove</span></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="panel-note mono" id="calInfo"></p>
+        <div class="field-row actions">
+          <button class="btn small toggle" id="calApply" type="button" aria-pressed="false" disabled title="Show this arc with the calibration so far, in wavelength, to check it against the line list; it follows each line you add. Click again to go back to pixels.">Apply to the arc</button>
+          <button class="btn small toggle" id="calRectify" type="button" aria-pressed="false" disabled title="Show the arc frame resampled with the calibration along the slit so far, so each line runs straight up one column (needs Fit along the slit). Click again for the frame as read.">Rectify the arc</button>
+          <button class="btn small" id="calRectSave" type="button" disabled title="Save the rectified arc frame as a FITS image with a linear wavelength scale">Save…</button>
+        </div>
+        <div class="field-row actions">
+          <button class="btn small" id="calHdrSave" type="button" disabled title="Save this arc as a FITS image with the calibration so far written into its header (WAVESOL and WS keywords). Opened again, it is in wavelength, and a long-slit arc fitted along the slit can be rectified with Rectify the frame.">Save with calibration in header…</button>
+        </div>
+        <div class="field-row actions">
+          <button class="btn small primary" id="calUse" type="button" disabled title="Apply this solution to spectra and frames of the same length that have no wavelength scale">Use this solution</button>
+          <button class="btn small" id="calDrop" type="button" disabled title="Stop applying the solution">Stop using</button>
+        </div>
+        <label class="check" title="Interpolate onto even wavelength steps, so the spectrum saves as a 1-D image with a linear scale"><input type="checkbox" id="calResample"><span>Resample to even steps</span></label>
+        <label class="check" title="Calibrate with two or more arcs, taken before and after the science exposures: each spectrum gets the solutions of the arcs on either side of it, weighted by its time or airmass, to follow the drift of the spectrograph"><input type="checkbox" id="calTrend"><span>Interpolate between arcs</span></label>
+        <div class="cal-trend" id="calTrendBox" hidden>
+          <div class="field-row">
+            <label class="field" title="What the solutions are interpolated by: the time at the middle of each exposure (DATE-OBS plus half of EXPTIME), or the airmass (AIRMASS)">
+              <span>Interpolate by</span>
+              <select id="calTrendKey"><option value="time">Time</option><option value="airmass">Airmass</option></select>
+            </label>
+            <label class="field narrow-field" title="The order of the polynomial fitted to the drift of the arcs' wavelengths against time or airmass, by least squares (at most the number of arcs − 1). Order 1 with two arcs is straight interpolation between them.">
+              <span>Order</span>
+              <select id="calTrendOrder"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select>
+            </label>
+          </div>
+          <div class="field-row">
+            <label class="field" title="For a spectrum taken before the first arc or after the last: hold the trend at the nearest arc, or carry the polynomial on">
+              <span>Beyond the arcs</span>
+              <select id="calTrendBeyond"><option value="nearest">Nearest arc</option><option value="extrapolate">Extrapolate</option></select>
+            </label>
+          </div>
+          <ul class="cal-arcs" id="calArcList"></ul>
+        </div>
+      </section>
+
+      <section class="panel" id="smoothPanel" data-tab="tools" hidden>
+        <h2>Smoothing</h2>
+        <label class="check" title="Smooth the current spectrum (same as the Smooth button, key S)"><input type="checkbox" id="smoothEnable"><span>Enable Smoothing</span></label>
+        <div class="field-row">
+          <label class="field">
+            <span>Method</span>
+            <select id="smoothMethod"></select>
+          </label>
+          <label class="field narrow-field">
+            <span id="smoothWidthLabel">Width (px)</span>
+            <input type="number" id="smoothWidth" min="2" max="501" step="1" value="5">
+          </label>
+        </div>
+        <label class="inline-field" id="smoothOrderField" hidden>
+          <span>Polynomial order</span>
+          <select id="smoothOrder"><option value="2">2</option><option value="3">3</option><option value="4">4</option></select>
+        </label>
+        <div class="field-row" id="smoothLoessFields" hidden>
+          <label class="inline-field" title="The degree of the polynomial fitted around each point: 1 (a line) or 2 (a parabola, which follows peaks better)">
+            <span>Degree</span>
+            <select id="smoothDegree"><option value="1">1</option><option value="2">2</option></select>
+          </label>
+          <label class="check" title="Fit again with points that lie far from the curve given less weight, so that cosmic rays and narrow lines are ignored"><input type="checkbox" id="smoothRobust"><span>Robust</span></label>
+        </div>
+        <label class="check"><input type="checkbox" id="smoothShowOriginal" checked><span>Show the original (dimmed)</span></label>
+        <label class="check" id="smoothAllField" title="Smooth every spectrum in the OVERLAYS list the same way, not just the current one"><input type="checkbox" id="smoothAll"><span>Apply to all spectra</span></label>
+      </section>
+
+      <section class="panel" id="centroidPanel" data-tab="tools" hidden>
+        <h2>Centroid</h2>
+        <label class="check" title="Show the center of the line near the cursor (same as the Centroid button, key E)"><input type="checkbox" id="centroidShow"><span>Enable Centroid</span></label>
+        <label class="check" title="Show the Centroid card at the top of the sidebar, under its tabs, where it stays in view on every tab, instead of over the plot"><input type="checkbox" id="centroidInSidebar"><span>Show output in the sidebar</span></label>
+        <label class="field">
+          <span>Search radius</span>
+          <select id="centroidBox" title="How far from the cursor to look for the line: a fixed radius in pixels, or a multiple of the line's FWHM (2 × FWHM, the default, holds the whole line with some continuum on each side)."></select>
+        </label>
+        <label class="field">
+          <span>Method</span>
+          <select id="centroidMethod" title="Weighted moments: the mean wavelength weighted by the line's height, within one FWHM of its middle. Gaussian fit: a Gaussian fitted to the line, with an uncertainty for its center."></select>
+        </label>
+        <label class="field">
+          <span>Detection</span>
+          <select id="centroidDetect" title="How far above the noise a line's peak (or below it, its depth) must stand. Lower finds fainter lines, but noise is found more often too."></select>
+        </label>
+        <p class="panel-hint">Key: E shows/hides (L holds it).</p>
+      </section>
+
+      <div class="tools-head" data-tab="analyze">
+        <label class="check" title="Show the settings of Line measurement and Continuum even while Lines or Continuum is off"><input type="checkbox" id="showAllAnalyze"><span>Show settings of tools that are off</span></label>
+        <p class="panel-hint tools-empty" id="analyzeEmpty" data-tab="analyze">No tools are on. Turn on <strong>Lines</strong> (M) or <strong>Continuum</strong> (R) in the toolbar, and its settings appear here.</p>
+      </div>
+
+      <section class="panel" id="linePanel" data-tab="analyze" hidden>
+        <h2>Line measurement</h2>
+        <label class="check" title="Turn on Measure mode, as Mode › Measure lines in the toolbar does (M)"><input type="checkbox" id="lineEnable"><span>Enable Line Measurements</span></label>
+        <details class="instructions" id="lineInstructions">
+          <summary>Procedure</summary>
+          <p class="panel-hint">Drag across a line, with some continuum on both sides. When continuum regions are marked, the line is measured between the regions on either side of it: a drag is cut back to their edges, and a click between two regions measures the whole gap. The fitted continuum is used if there is one, otherwise a straight line through the regions, or between the ends.</p>
+        </details>
+        <label class="check" title="Measure lines without regard to the marked continuum regions, which stay in use for the continuum fit; you can still mark new ones (R)"><input type="checkbox" id="lineIgnoreRegions"><span>Ignore continuum regions</span></label>
+        <label class="check" title="Show the Line measurements card here in the sidebar, where its table scrolls sideways, instead of over the plot"><input type="checkbox" id="lineInSidebar"><span>Show output in the sidebar</span></label>
+        <label class="check" id="lineMeasureAllField" title="Measure the same wavelength range in every spectrum shown (the current one and each visible overlay), one row each in the Line measurements card"><input type="checkbox" id="lineMeasureAll"><span>Apply to all spectra</span></label>
+        <div class="field-row">
+          <label class="field grow" title="The profile fitted to the lines you measure next; its values (with errors) are shown in the card and its curve drawn. Lines already measured keep the model they were measured with. None: the values measured directly from the data.">
+            <span>Fitting Model</span>
+            <select id="lineModel"></select>
+          </label>
+          <label class="field rest-field" title="Rest wavelength for the velocity of the next lines measured (optional)">
+            <span>Rest λ</span>
+            <input type="number" id="lineRest" step="any" list="restLines" placeholder="none">
+          </label>
+          <datalist id="restLines"></datalist>
+        </div>
+        <div class="field-row">
+          <label class="field rest-field" title="Redshift of the object: velocities are then measured relative to it, and marked lines are shifted by it. Online… › Redshift looks it up.">
+            <span>Redshift z</span>
+            <input type="number" id="lineZ" step="any" placeholder="0">
+          </label>
+          <label class="field grow" title="Mark where lines fall at this redshift">
+            <span>Mark lines</span>
+            <select id="lineMarkSet">
+              <option value="">None</option>
+              <option value="common">Common lines</option>
+            </select>
+          </label>
+        </div>
+        <label class="check" title="Refer the velocities of the next lines measured to the solar-system barycenter: the observer's velocity toward the target at mid-exposure (the Earth's orbit and rotation) is added. Needs the time (DATE-OBS…), the target (RA/DEC…) and, for the rotation, the site (SITELAT/SITELONG…) in the header."><input type="checkbox" id="lineBary"><span>Barycentric velocities</span></label>
+        <p class="panel-hint" id="lineBaryNote" aria-live="polite"></p>
+        <p class="panel-hint">Results are listed in the <strong>Line measurements</strong> card.</p>
+        <div class="line-dock" id="lineDock"></div>
+      </section>
+
+      <section class="panel" id="contPanel" data-tab="analyze" hidden>
+        <h2>Continuum</h2>
+        <label class="check" title="Turn on continuum regions, as the Continuum button in the toolbar does (R): a drag marks a continuum region, a click removes one"><input type="checkbox" id="regionEnable"><span>Enable continuum regions</span></label>
+        <details class="instructions" id="contInstructions">
+          <summary>Procedure</summary>
+          <p class="panel-hint">Untick the <strong>Enable continuum regions</strong> box to fit the entire spectrum using sigma-clipping to ignore lines. Tick the box to mark continuum regions. Add a region by marking its anchor and dragging to the endpoint. Marked regions exist until removed or cleared. Click <strong>Fit</strong> to update the continuum fit.</p>
+        </details>        <div class="field-row">
+          <label class="field">
+            <span>Function</span>
+            <select id="contMethod">
+              <option value="poly">Polynomial</option>
+              <option value="spline">Cubic spline</option>
+              <option value="loess">LOESS</option>
+            </select>
+          </label>
+          <label class="field narrow-field">
+            <span id="contOrderLabel">Order</span>
+            <input type="number" id="contOrder" min="0" max="15" step="1" value="3">
+          </label>
+        </div>
+        <label class="inline-field" id="contDegreeField" hidden title="The degree of each local LOESS fit: 1 (a line) or 2 (a parabola)">
+          <span>Degree</span>
+          <select id="contDegree"><option value="1">1</option><option value="2">2</option></select>
+        </label>
+        <label class="check" id="contRobustField" hidden title="In each fit, give points far from the curve less weight, so that broad or crowded lines pull the continuum less before clipping removes them"><input type="checkbox" id="contRobust"><span>Robust</span></label>
+        <div class="field-row">
+          <label class="field" title="Leave out points this many σ below the fit (absorption lines)"><span>Clip below σ</span><input type="number" id="contLow" min="0.5" step="0.5" value="2"></label>
+          <label class="field" title="Leave out points this many σ above the fit (emission lines)"><span>Clip above σ</span><input type="number" id="contHigh" min="0.5" step="0.5" value="3"></label>
+        </div>
+        <div class="field-row actions">
+          <button class="btn small primary" id="contFit" type="button" title="Fit the continuum of the current spectrum (it is then refitted whenever the spectrum changes)">Fit</button>
+          <button class="btn small" id="contClear" type="button" title="Remove the continuum" disabled>Delete fit</button>
+          <button class="btn small" id="contClearRegions" type="button" title="Forget the continuum regions and fit the whole spectrum" disabled>Clear regions</button>
+        </div>
+        <label class="check" title="Divide the spectrum (and its errors) by the continuum"><input type="checkbox" id="contNormalize" disabled><span>Normalize (divide by the continuum)</span></label>
+        <label class="check" id="contAllField" title="Fit the continuum of every spectrum in the OVERLAYS list with the same settings and regions, and normalize them too when Normalize is ticked"><input type="checkbox" id="contAll"><span>Apply to all spectra</span></label>
+        <p class="panel-note mono" id="contInfo"></p>
+      </section>
+
+      <section class="panel" id="displayPanel" data-tab="data" hidden>
+        <h2>Display</h2>
+        <label class="inline-field">
+          <span>Draw as</span>
+          <select id="lineStyle"></select>
+        </label>
+        <label class="check"><input type="checkbox" id="showErrors" checked><span>Error band (±1σ)</span></label>
+      </section>
+
+      <section class="panel" id="framePanel" data-tab="data" hidden>
+        <h2>Frame display</h2>
+        <div class="field-row">
+          <label class="field" title="The values shown from black to white: Zscale (as IRAF and DS9 pick them), the lowest to the highest value, or the middle part of the values"><span>Scale limits</span>
+            <select id="frameScale"><option value="zscale">Zscale</option><option value="minmax">Min to max</option><option value="99.5">99.5 %</option><option value="99">99 %</option><option value="98">98 %</option><option value="95">95 %</option><option value="90">90 %</option></select>
+          </label>
+          <label class="field" title="How the values between the limits become brightness: Log and Asinh bring out faint traces and sky lines"><span>Stretch</span><select id="frameStretch"></select></label>
+        </div>
+        <div class="field-row">
+          <label class="field" title="The colors of the frame"><span>Color map</span><select id="frameColormap"></select></label>
+          <label class="check frame-invert" title="Swap dark and light"><input type="checkbox" id="frameInvert"><span>Invert</span></label>
+        </div>
+        <label class="check" title="A plot of the values across the slit at the column under the mouse (the mean of 5 columns), with the extraction aperture and sky bands: for placing them"><input type="checkbox" id="frameProfileOn" checked><span>Slit profile</span></label>
+        <canvas class="frame-profile" id="frameProfile" aria-label="Values across the slit"></canvas>
+        <div class="frame-turns" role="group" aria-label="Rotate and mirror the frame">
+          <span class="frame-turns-label" title="Turn or mirror the frame in its file: the pixels move as stored, the wavelength keywords and DISPAXIS follow, and Save writes the file">Rotate and mirror</span>
+          <button class="btn small" type="button" data-turn="rot90" title="Rotate 90° left (counterclockwise)">⟲ 90°</button>
+          <button class="btn small" type="button" data-turn="rot270" title="Rotate 90° right (clockwise)">⟳ 90°</button>
+          <button class="btn small" type="button" data-turn="rot180" title="Rotate 180°">180°</button>
+          <button class="btn small" type="button" data-turn="flipH" title="Mirror left to right (red to the right when the frame has it on the left)">⇆</button>
+          <button class="btn small" type="button" data-turn="flipV" title="Mirror top to bottom">⇅</button>
+        </div>
+      </section>
+
+      <section class="panel" id="overlayPanel" data-tab="data" hidden>
+        <h2>Overlays</h2>
+        <label class="inline-field" title="Current only: just the current spectrum; click a name, or press Page Up or Page Down, to show another. Overlay: every spectrum on one plot. Stacked: a panel for each, one above the other, sharing the wavelength axis. Side by side: a grid of panels, also sharing the wavelength axis.">
+          <span>Display as</span>
+          <select id="plotLayout">
+            <option value="single">Current only</option>
+            <option value="overlay">Overlay</option>
+            <option value="stacked">Stacked</option>
+            <option value="tiled">Side by side</option>
+          </select>
+        </label>
+        <ul class="layer-list" id="layerList" aria-label="Spectra on the plot"></ul>
+        <p class="panel-hint" id="layerHint">Click a name, or a panel when stacked or side by side, to make that spectrum the current one. Drag a name up or down to change the order.</p>
+        <div class="field-row actions">
+          <label class="btn small" title="Add spectra from other files, to show with the current one">
+            Add spectra…
+            <input type="file" id="overlayInput2" accept=".fits,.fit,.fts,.fz,.gz,application/fits" multiple hidden>
+          </label>
+          <button class="btn small" id="pinBtn" type="button" title="Keep the current spectrum on the plot when you choose another (P)">Pin current</button>
+          <button class="btn small" id="clearOverlaysBtn" type="button" title="Remove every overlay">Clear</button>
+        </div>
+        <div class="field-row actions">
+          <button class="btn small" id="kwPlotBtn" type="button" title="Plot a header keyword (such as AIRMASS or CCD-TEMP), or the barycentric correction, across the spectra in the list">Keyword plot…</button>
+        </div>
+        <label class="check" title="Divide each spectrum by its median flux so their shapes can be compared"><input type="checkbox" id="normalize"><span>Normalize (divide by median)</span></label>
+        <label class="inline-field">
+          <span>Offset each by</span>
+          <input type="number" id="offsetStep" step="any" value="0" title="Shift each overlay up by this much more than the one before (in plotted flux units)">
+        </label>
+      </section>
+
+      <section class="panel" id="printPanel" data-tab="data" hidden>
+        <h2>Print and export</h2>
+        <div class="field-row actions">
+          <button class="btn small" id="printBtn" type="button" title="Print the plot, with the 2-D frame when it is shown, the spectrum's details, and the line measurements (Ctrl+P)">Print…</button>
+          <button class="btn small" id="savePng" type="button" title="Save a picture of the plot as it is shown, as a PNG file">Plot as PNG…</button>
+          <button class="btn small" id="copyPng" type="button" title="Copy a picture of the plot as it is shown, to paste into a document or an email">Copy plot</button>
+        </div>
+        <div class="field-row actions">
+          <button class="btn small" id="sampOpen" type="button" title="Send the spectrum and the object's position to other astronomy programs on this computer (SPLAT, TOPCAT, Aladin, DS9, …), and open the spectra they send, through SAMP, the Virtual Observatory's way for programs to talk">Other programs (SAMP)…</button>
+        </div>
+        <p class="panel-hint">Print draws the plot on a white background. Plot as PNG and Copy plot keep the colors on the screen.</p>
+      </section>
+
+      <section class="panel" id="batchPanel" data-tab="data">
+        <h2>Batch and scripts</h2>
+        <p class="panel-hint">Run the same steps on every file of a folder (calibrate, remove cosmic rays, extract, add wavelengths, correct to the barycenter, normalize, measure, save), or write a script in JavaScript that reads, reduces, measures and saves spectra through Mira MX Spec’s tools.</p>
+        <div class="field-row actions">
+          <button class="btn small" id="batchOpen" type="button" title="Open the Batch window: build a list of steps (calibrate, clean, extract, wavelengths, barycentric correction, normalize, measure, save) and run it on a folder of files or the spectra shown">Batch…</button>
+          <button class="btn small" id="scriptOpen" type="button" title="Open the Script window: write or open a JavaScript script that reads, reduces, measures and saves spectra through Mira MX Spec">Script…</button>
+        </div>
+      </section>
+
+      <section class="panel" id="cursorReadoutPanel" data-tab="settings">
+        <h2>Cursor</h2>
+        <label class="check"><input type="checkbox" id="cursorReadoutShow" checked><span>Show cursor readout</span></label>
+        <label class="check" title="Show the cursor readout at the top of the sidebar, under its tabs, where it stays in view on every tab, instead of over the plot"><input type="checkbox" id="cursorInSidebar"><span>Show output in the sidebar</span></label>
+        <div class="cursor-setting">
+          <span id="cursorLabel">Cursor color</span>
+          <div class="swatches" id="cursorSwatches" role="radiogroup" aria-labelledby="cursorLabel"></div>
+          <label class="swatch custom" title="Choose any color">
+            <input type="color" id="cursorColor" value="#7fb4ff" aria-label="Custom cursor color">
+          </label>
+        </div>
+        <p class="panel-hint">The readout shows the wavelength, flux, and pixel under the cursor. Keys: X shows or hides it; C changes the color.</p>
+      </section>
+
+      <section class="panel" id="csvPanel" data-tab="settings">
+        <h2>CSV</h2>
+        <label class="check" title="Start each CSV file, saved or copied, with lines that describe it: the spectrum's name, the units, and the column names. Untick for the numbers only."><input type="checkbox" id="csvHeading" checked><span>Include heading information in CSV</span></label>
+        <p class="panel-hint">Applies to the spectrum (Save › Spectrum as CSV, and Copy as CSV) and to the line measurements (Copy CSV and Save CSV).</p>
+      </section>
+
+      <section class="panel" id="unsavedPanel" data-tab="settings">
+        <h2>Unsaved changes</h2>
+        <label class="check" title="Before a spectrum that was extracted, calibrated, smoothed or normalized, and not saved as shown since, is closed or replaced, or the page is left, ask first"><input type="checkbox" id="askUnsaved" checked><span>Ask before closing a changed spectrum</span></label>
+        <p class="panel-hint">A changed spectrum is marked ● in the OVERLAYS list until it is saved as shown.</p>
+      </section>
+
+      <section class="panel" id="settingsPanel" data-tab="settings">
+        <h2>Settings</h2>
+        <details class="settings-included">
+          <summary>What is saved</summary>
+          <p>Smoothing (on or off, method, width, order, and Show original) · Draw as and Error band · continuum method, order or pieces, and clipping · Gaussian fit in LINE MEASUREMENT · cursor color and readout, and where the cursor, centroid, and line measurements are shown · Theme · Offline answers (Keep, Use first) · Include heading information in CSV · Ask before closing a changed spectrum · Extract on or off · Resampling for Rectify the frame · Show predicted wavelengths · Interpolate between arcs, by what, its order, and Beyond the arcs · the cosmic-ray settings · Calibrate the frame, Combine by, Clip, Normalize the flat and Scale by · Barycentric velocities · the IFU cube's Image, Aperture radius and Combine by · FRAME DISPLAY's Scale limits, Stretch, Color map, Invert and Slit profile · the sidebar tab, folded sections, and Show settings of tools that are off (on Tools and on Analyze).</p>
+          <p>Not saved: the spectrum itself, the view, continuum regions, line measurements, overlays, and wavelength solutions.</p>
+        </details>
+        <div class="settings-buttons">
+          <button class="btn" id="settingsSave" type="button" title="Save all settings to a file on this computer">Save</button>
+          <button class="btn" id="settingsCopy" type="button" title="Copy all settings as text">Copy</button>
+          <label class="btn" title="Restore settings from a saved file">
+            Restore
+            <input type="file" id="settingsFile" accept=".json,application/json" hidden>
+          </label>
+          <button class="btn" id="settingsReset" type="button" title="Return every setting to its default (click twice)">Defaults</button>
+        </div>
+        <p class="settings-status" id="settingsStatus" role="status" aria-live="polite"></p>
+        <label class="field settings-field" title="The colors of the window: Dark (the default, easy on the eyes at night), Light (for daylight and classroom projectors), or as your computer is set. In Light, the spectra are drawn in darker colors so they read on white."><span>Theme</span>
+          <select id="themeSelect"><option value="dark" selected>Dark</option><option value="light">Light</option><option value="system">As the computer is set</option></select>
+        </label>
+        <div class="cache-box" title="Online answers kept in this browser, so they can be used again without the internet (after Mira MX's offline catalogs)">
+          <span class="cache-title">Offline answers</span>
+          <label class="check" title="Keep what the online tools fetch: line lists, standard stars, archive spectra, name and redshift lookups, archive searches and Horizons positions. A lookup or search is still asked online first, and the kept answer is used only when the service can't be reached."><input type="checkbox" id="cacheKeep" checked><span>Keep what is fetched online</span></label>
+          <label class="check" title="Line lists, standard-star tables and archive spectra don't change: take them from the kept answers when they are there, at once and without the internet"><input type="checkbox" id="cacheFirst" checked><span>Use kept line lists, standards and spectra first</span></label>
+          <p class="settings-status" id="cacheInfo" aria-live="polite"></p>
+          <div class="settings-buttons">
+            <button class="btn small" id="cacheSave" type="button" title="Save every kept answer to a file, to read on another computer (one with no internet, at a dark site)">Save…</button>
+            <label class="btn small" title="Add the answers in a file saved with Save…">Restore…<input type="file" id="cacheFile" accept=".json,application/json" hidden></label>
+            <button class="btn small" id="cacheClear" type="button" title="Forget every kept answer (click twice)">Clear</button>
+          </div>
+        </div>
+        <div class="settings-buttons">
+          <button class="btn small" id="netTestBtn" type="button" title="Try each online service the program uses (names, SDSS, MAST, ESO, NIST, standards), timing the name lookup, the connection and a small request, to tell a problem on this computer or its network from a service that is down">Test connections…</button>
+        </div>
+        <div class="license-row" id="licenseRow" hidden>
+          <p class="license-line" id="licenseLine"></p>
+          <label class="btn small" title="Install a new or renewed license file (.mira-license) from Mirametrics">
+            Install license…
+            <input type="file" id="licenseFile" accept=".mira-license,.json,text/plain" hidden>
+          </label>
+        </div>
+        <div class="legal-row">
+          <button class="btn small" id="licenseBtn" type="button" title="Read the End User License Agreement">License</button>
+          <button class="btn small" id="privacyBtn" type="button" title="Read the privacy notice">Privacy notice</button>
+        </div>
+        <p class="copyright">Mira MX Spec is a trademark of Mirametrics, Inc.<br>Copyright © 2026 Mirametrics, Inc.</p>
+      </section>
+    </aside>
+  </main>
+
+  <footer class="statusbar">
+    <span class="status-left"><span class="busy-ind" id="busy" hidden><span class="spinner" aria-hidden="true"></span><span id="busyText"></span><progress id="busyBar" max="1" value="0"></progress></span><span id="status" role="status" aria-live="polite">Ready</span></span>
+    <span class="hint" id="hintText">Open a FITS file to begin</span>
+  </footer>
+
+  <dialog id="onlineDialog" class="online-dialog" aria-labelledby="onlineTitle">
+    <div class="dialog-head">
+      <h2 id="onlineTitle">Online data</h2>
+      <button class="btn icon" id="onlineClose" type="button" aria-label="Close" title="Close (Esc)">✕</button>
+    </div>
+    <div class="online-body">
+      <div class="field-row online-target">
+        <label class="field grow">
+          <span>Object</span>
+          <input type="text" id="onTarget" placeholder="Name (M82, NGC 1068) or RA Dec (148.97 69.68)" autocomplete="off" spellcheck="false">
+        </label>
+        <button class="btn small" id="onUseSpec" type="button" title="Use the object name or position in the current spectrum's header">From spectrum</button>
+      </div>
+      <div class="tabs" role="tablist" aria-label="Online tools">
+        <button type="button" role="tab" id="tabSpectra" aria-controls="paneSpectra" aria-selected="true">Spectra</button>
+        <button type="button" role="tab" id="tabRedshift" aria-controls="paneRedshift" aria-selected="false" tabindex="-1">Redshift</button>
+        <button type="button" role="tab" id="tabLines" aria-controls="paneLines" aria-selected="false" tabindex="-1">Lines</button>
+        <button type="button" role="tab" id="tabStandards" aria-controls="paneStandards" aria-selected="false" tabindex="-1">Standards</button>
+        <button type="button" role="tab" id="tabSolar" aria-controls="paneSolar" aria-selected="false" tabindex="-1">Solar system</button>
+      </div>
+
+      <section class="tab-pane" id="paneSpectra" role="tabpanel" aria-labelledby="tabSpectra">
+        <p class="panel-hint">Find spectra of the object in the SDSS, MAST, and ESO archives, then open one or add it to the plot.</p>
+        <div class="field-row">
+          <label class="check"><input type="checkbox" id="arcSdss" checked><span>SDSS</span></label>
+          <label class="check"><input type="checkbox" id="arcMast" checked><span>MAST (Hubble, JWST, IUE)</span></label>
+          <label class="check"><input type="checkbox" id="arcEso" checked><span>ESO</span></label>
+        </div>
+        <div class="field-row">
+          <label class="field"><span>Radius (″)</span><input type="number" id="onRadius" value="10" min="0.1" max="3600" step="any"></label>
+          <label class="field"><span>Most per archive</span><input type="number" id="onMax" value="50" min="1" max="500" step="1"></label>
+          <button class="btn primary small" id="onSearch" type="button">Search</button>
+        </div>
+        <div class="table-wrap online-results" id="specResultsWrap" hidden>
+          <table class="cal-table online-table" id="specResults">
+            <thead><tr><th scope="col">Archive</th><th scope="col">Target</th><th scope="col">Instrument</th><th scope="col">λ (Å)</th><th scope="col" title="Distance from the position searched">Sep ″</th><th scope="col">Notes</th><th scope="col"><span class="sr-only">Open</span></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="tab-pane" id="paneRedshift" role="tabpanel" aria-labelledby="tabRedshift" hidden>
+        <p class="panel-hint">Look up the object's redshift in SIMBAD and NED. Use one, and the <strong>LINE MEASUREMENT</strong> section measures velocities relative to the object and can mark where its lines fall.</p>
+        <div class="field-row"><button class="btn primary small" id="onZLookup" type="button">Look up</button></div>
+        <div class="table-wrap online-results" id="zResultsWrap" hidden>
+          <table class="cal-table online-table" id="zResults">
+            <thead><tr><th scope="col">Source</th><th scope="col">Name</th><th scope="col">Type</th><th scope="col">z</th><th scope="col">cz (km/s)</th><th scope="col"><span class="sr-only">Use</span></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="tab-pane" id="paneLines" role="tabpanel" aria-labelledby="tabLines" hidden>
+        <p class="panel-hint">Fetch laboratory wavelengths from the NIST Atomic Spectra Database (air wavelengths above 2000 Å). Name the spectra as NIST does, separated by semicolons: H I; He I; O III; Fe II.</p>
+        <div class="field-row">
+          <label class="field grow"><span>Spectra</span><input type="text" id="nistSpectra" value="H I; He I; O III; N II; S II" spellcheck="false"></label>
+        </div>
+        <div class="field-row">
+          <label class="field"><span>From (Å)</span><input type="number" id="nistLow" step="any" value="3500"></label>
+          <label class="field"><span>To (Å)</span><input type="number" id="nistHigh" step="any" value="7500"></label>
+          <button class="btn small" id="nistFromPlot" type="button" title="The rest wavelengths of the range on the plot, at the redshift in the LINE MEASUREMENT section">From plot</button>
+        </div>
+        <div class="field-row">
+          <label class="field"><span>Keep lines at least</span>
+            <select id="nistMinRel">
+              <option value="0.1" selected>10% of the strongest</option>
+              <option value="0.01">1% of the strongest</option>
+              <option value="0">every line</option>
+            </select>
+          </label>
+          <button class="btn primary small" id="nistFetch" type="button">Fetch</button>
+        </div>
+        <p class="panel-note mono" id="nistInfo"></p>
+        <div class="field-row actions">
+          <button class="btn small" id="nistMark" type="button" disabled title="Mark the lines on the plot, shifted by the redshift">Mark on plot</button>
+          <button class="btn small" id="nistCal" type="button" disabled title="Add the lines to the line lists of the WAVELENGTH CALIBRATION section">Use for calibration</button>
+          <button class="btn small" id="nistRest" type="button" disabled title="Offer the lines as rest wavelengths in the LINE MEASUREMENT section">Use as rest λ</button>
+        </div>
+      </section>
+
+      <section class="tab-pane" id="paneStandards" role="tabpanel" aria-labelledby="tabStandards" hidden>
+        <p class="panel-hint">Flux tables of spectrophotometric standard stars, from ESO and the STScI CALSPEC library, in erg cm⁻² s⁻¹ Å⁻¹.</p>
+        <label class="field"><span>Collection</span><select id="stdSet"></select></label>
+        <label class="field"><span>Star</span><select id="stdStar" disabled><option>Choose a collection</option></select></label>
+        <div class="field-row actions">
+          <button class="btn small primary" id="stdOpen" type="button" disabled>Open</button>
+          <button class="btn small" id="stdOverlay" type="button" disabled title="Add the star to the plot as an overlay">Overlay</button>
+        </div>
+      </section>
+      <section class="tab-pane" id="paneSolar" role="tabpanel" aria-labelledby="tabSolar" hidden>
+        <p class="panel-hint">Where an asteroid, comet or planet was at the middle of the exposure, from JPL Horizons, with its speed away from the Sun (ṙ) and from you (Δ̇). Sunlight it reflects is shifted by both: <strong>Use as redshift</strong> puts that shift in LINE MEASUREMENT, so the solar lines are marked where they fall.</p>
+        <div class="field-row">
+          <label class="field grow"><span>Object</span><input type="text" id="hzTarget" placeholder="4 Vesta, Ceres, C/2023 A3, or Jupiter" autocomplete="off" spellcheck="false" title="An asteroid by number, name or designation, a comet by designation, or a planet or moon by name"></label>
+          <label class="field"><span>Observatory code</span><input type="text" id="hzCode" placeholder="from header" autocomplete="off" spellcheck="false" size="8" title="The observatory's code in the Minor Planet Center's list (such as 695 for Kitt Peak). Blank: the site in the spectrum's header (SITELAT, SITELONG), or the center of the Earth when it has none"></label>
+        </div>
+        <div class="field-row">
+          <label class="field grow"><span>Exposure start (UT)</span><input type="text" id="hzStart" placeholder="2026-11-07T22:03:30" autocomplete="off" spellcheck="false" title="When the exposure started, from the spectrum's header, or typed"></label>
+          <label class="field"><span>Exposure (s)</span><input type="number" id="hzExp" min="0" step="any" inputmode="decimal" title="The exposure time (EXPTIME); half of it is added to the start, for the middle of the exposure"></label>
+          <button class="btn small" id="hzFromSpec" type="button" title="Take the object, time and exposure from the spectrum's header">From spectrum</button>
+        </div>
+        <div class="field-row actions">
+          <button class="btn small primary" id="hzGet" type="button" title="Ask JPL Horizons where the object was at the middle of the exposure">Get position</button>
+          <button class="btn small" id="hzUseZ" type="button" disabled title="Put the shift of the reflected sunlight, (1 + ṙ/c)(1 + Δ̇/c) − 1, in LINE MEASUREMENT's redshift">Use as redshift</button>
+          <button class="btn small" id="hzCsv" type="button" disabled title="Save the result as a CSV file">Save CSV</button>
+        </div>
+        <div class="table-wrap online-results" id="hzResultsWrap" hidden>
+          <table class="cal-table online-table" id="hzResults">
+            <thead><tr><th scope="col">Mid-exposure (UT)</th><th scope="col">RA °</th><th scope="col">Dec °</th><th scope="col">Mag</th><th scope="col" title="Distance from the Sun">r (au)</th><th scope="col" title="Speed away from the Sun">ṙ (km/s)</th><th scope="col" title="Distance from the observer">Δ (au)</th><th scope="col" title="Speed away from the observer">Δ̇ (km/s)</th><th scope="col" title="Sun–target–observer angle">Phase °</th><th scope="col" title="Sun–observer–target angle">Elong. °</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="panel-note mono" id="hzNote"></p>
+      </section>
+      <p class="online-status" id="onStatus" role="status" aria-live="polite"></p>
+    </div>
+  </dialog>
+
+  <dialog id="lineCloseDialog" class="header-dialog confirm-dialog" aria-labelledby="lineCloseTitle">
+    <form method="dialog">
+      <h2 id="lineCloseTitle">Close the line measurements?</h2>
+      <p id="lineCloseText">Every measurement in the card will be removed. Copy or save them first to keep them.</p>
+      <div class="confirm-buttons">
+        <button class="btn" value="cancel" autofocus>Cancel</button>
+        <button class="btn primary" value="ok">Close and remove</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirmDialog" class="header-dialog confirm-dialog" aria-labelledby="confirmTitle">
+    <form method="dialog">
+      <h2 id="confirmTitle"></h2>
+      <p id="confirmText"></p>
+      <div class="confirm-buttons">
+        <button class="btn" value="cancel" autofocus>Cancel</button>
+        <button class="btn primary" value="ok" id="confirmOk">OK</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="kwDialog" class="header-dialog kw-dialog" aria-labelledby="kwTitle">
+    <form method="dialog" class="dialog-head">
+      <h2 id="kwTitle">Keyword plot</h2>
+      <span class="dialog-sub" id="kwSummary"></span>
+      <button class="btn icon" value="close" aria-label="Close">✕</button>
+    </form>
+    <div class="kw-body">
+      <div class="field-row">
+        <label class="field" title="The keyword plotted up the side"><span>Plot</span><select id="kwY"></select></label>
+        <label class="field" title="Against the spectrum's place in the Spectra list, the time, or another keyword"><span>Against</span><select id="kwX"></select></label>
+        <button class="btn small" id="kwCopy" type="button" title="Copy the values as CSV (spectrum number, name, x, y)">Copy CSV</button>
+      </div>
+      <canvas id="kwCanvas" class="kw-canvas" width="640" height="320"></canvas>
+      <p class="panel-hint" id="kwHover" aria-live="polite">Values marked (computed) are worked out by Mira MX Spec from the header: the times, the barycentric correction, and the airmass.</p>
+    </div>
+  </dialog>
+
+  <dialog id="netDialog" class="header-dialog net-dialog" aria-labelledby="netTitle">
+    <form method="dialog" class="dialog-head">
+      <h2 id="netTitle">Test connections</h2>
+      <span class="dialog-sub" id="netSummary"></span>
+      <button class="btn small" id="netAgain" type="button">Test again</button>
+      <button class="btn small" id="netCopy" type="button" title="Copy the results as text, to send to support" disabled>Copy results</button>
+      <button class="btn icon" value="close" aria-label="Close">✕</button>
+    </form>
+    <div class="net-body">
+      <div class="table-wrap">
+        <table class="net-table" id="netTable">
+          <thead><tr><th scope="col">Service</th><th scope="col">Name lookup</th><th scope="col">Connect (IPv4 · IPv6)</th><th scope="col">Request</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="panel-hint" id="netNote">The test is run by the program on this computer, the way it makes its own requests.</p>
+    </div>
+  </dialog>
+
+  <dialog id="legalDialog" class="header-dialog legal-dialog" aria-labelledby="legalTitle">
+    <form method="dialog" class="dialog-head">
+      <h2 id="legalTitle">License</h2>
+      <button class="btn icon" value="close" aria-label="Close">✕</button>
+    </form>
+    <pre id="legalText" class="header-text legal-text"></pre>
+  </dialog>
+
+  <dialog id="mergeDialog" class="header-dialog mosaic-dialog merge-dialog" aria-labelledby="mergeTitle">
+    <form method="dialog" class="dialog-head">
+      <h2 id="mergeTitle">Merge FITS</h2>
+      <span class="dialog-sub" id="mergeSummary"></span>
+      <button class="btn icon" value="close" aria-label="Close">✕</button>
+    </form>
+    <div class="mosaic-body">
+      <div class="mosaic-sources">
+        <div class="mosaic-toolbar">
+          <span class="mosaic-label">HDUs, in the order they are written: drag ⠿ or use ▲ ▼ to move one</span>
+          <button class="btn small" id="mergeAll" type="button">Select all</button>
+          <button class="btn small" id="mergeNone" type="button">Select none</button>
+          <label class="btn small" title="Add more FITS files to choose HDUs from">
+            Add files…
+            <input type="file" id="mergeFiles" accept=".fits,.fit,.fts,.fz,.gz,application/fits" multiple hidden>
+          </label>
+        </div>
+        <div class="table-wrap mosaic-table-wrap">
+          <table class="mosaic-table merge-table" id="mergeTable">
+            <thead><tr><th scope="col"><span class="sr-only">Use</span></th><th scope="col"><span class="sr-only">Move</span></th><th scope="col">HDU</th><th scope="col">Contents</th><th scope="col">Becomes</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="mosaic-options">
+        <label class="check" title="Write a header-only primary HDU first, so every HDU chosen is an extension. Always done when the first HDU is a table or a compressed image, which can't be a primary HDU.">
+          <input type="checkbox" id="mergeEmptyPrimary">
+          <span>Start with an empty primary HDU</span>
+        </label>
+        <label class="check" title="An extension without EXTNAME gets the name of the file (or spectrum) it came from, so you can tell the HDUs apart">
+          <input type="checkbox" id="mergeNames" checked>
+          <span>Name unnamed extensions after their files</span>
+        </label>
+        <label class="field">
+          <span>File name</span>
+          <input type="text" id="mergeName" value="merged.fits" spellcheck="false" autocomplete="off">
+        </label>
+        <p class="mosaic-plan" id="mergePlan"></p>
+        <div class="mosaic-actions">
+          <button class="btn primary" id="mergeSave" type="button" title="Save the merged file">Save FITS…</button>
+        </div>
+        <p class="mosaic-status" id="mergeStatus" role="status" aria-live="polite"></p>
+        <details class="settings-included merge-how">
+          <summary>Details</summary>
+          <p>Each HDU is copied exactly, with its header as it is in the file; only the keywords that place it in the file are rewritten. A spectrum as shown is written as Spectrum as FITS on the Save menu writes it: calibrated, smoothed and normalized if those are in use. The files you opened are not changed.</p>
+        </details>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="tableDialog" class="header-dialog table-dialog" data-floating aria-label="Table">
+    <form method="dialog" class="dialog-head">
+      <h2>Table</h2>
+      <select id="tableHdu" title="The table HDU shown"></select>
+      <span class="dialog-spacer"></span>
+      <button class="btn icon" value="close" aria-label="Close" title="Close (Esc)">✕</button>
+    </form>
+    <div class="table-dialog-body">
+      <aside class="table-side">
+        <div class="table-panel-head"><h3>Columns</h3><span id="tableColsShown"></span></div>
+        <div class="table-col-actions">
+          <button class="btn small" id="tableColsAll" type="button">All</button>
+          <button class="btn small" id="tableColsNone" type="button">None</button>
+        </div>
+        <div class="table-columns" id="tableColumns" aria-label="Columns shown"></div>
+        <div id="tablePlotFields" hidden>
+          <label class="inline-field">
+            <span>Plot as</span>
+            <select id="tablePlotStyle"><option value="line">Line</option><option value="points">Points</option><option value="histogram">Histogram</option></select>
+          </label>
+          <label class="inline-field">
+            <span>Y scale</span>
+            <select id="tablePlotYlog"><option value="linear">Linear</option><option value="log">Log</option></select>
+          </label>
+          <label class="check" id="tableSkipFlaggedField" hidden title="Leave out the elements of the plotted array whose data quality flag is not 0 (such as IUE's QUALITY or HST's DQ). The plot shows a gap there.">
+            <input type="checkbox" id="tableSkipFlagged" checked><span id="tableSkipFlaggedText">Leave out flagged points</span>
+          </label>
+        </div>
+        <div class="table-spec">
+          <h3>As a spectrum</h3>
+          <p class="panel-hint" id="tableSpecWhat"></p>
+          <label class="inline-field" title="The column of flux errors (1σ) the spectrum gets, if any">
+            <span>Errors</span>
+            <select id="tableSpecError"></select>
+          </label>
+          <button class="btn small primary" id="tableSpecBtn" type="button" title="Open Plot's Y against its X as a spectrum: it is added to the Spectrum list and shown">Open as spectrum</button>
+        </div>
+        <p class="panel-hint">Click a heading to sort. Click an array cell for its values. Plot chooses the columns a spectrum is made from.</p>
+      </aside>
+      <div class="table-host" id="tableHost"></div>
+    </div>
+  </dialog>
+
+  <dialog id="saveAllDialog" class="header-dialog samp-dialog save-all-dialog" aria-labelledby="saveAllTitle">
+    <form method="dialog" class="dialog-head">
+      <h2 id="saveAllTitle">Save all to…</h2>
+      <span class="dialog-sub" id="saveAllSub"></span>
+      <button class="btn icon" value="close" aria-label="Close">✕</button>
+    </form>
+    <div class="samp-body">
+      <p class="panel-hint">Each spectrum in the Spectra list is saved as shown, as a new file. The original files are not changed. Chrome and Edge ask for a folder; other browsers put the files in the downloads folder.</p>
+      <div class="samp-row">
+        <label class="check" title="Save every spectrum in the Spectra list"><input type="radio" name="saveAllWhich" value="all" checked><span>Every spectrum</span></label>
+        <label class="check" title="Save only the spectra with changes that have not been saved"><input type="radio" name="saveAllWhich" value="changed"><span>Only those with unsaved changes</span></label>
+      </div>
+      <div class="samp-row">
+        <label class="inline-field" title="The kind of file each spectrum is saved as"><span>Save as</span><select id="saveAllFormat"><option value="fits">FITS spectrum</option><option value="csv">CSV table</option></select></label>
+        <label class="inline-field" title="Text added to the end of each file name, before the extension, so the new files don't replace the originals"><span>Add to names</span><input type="text" id="saveAllSuffix" value="_spec" size="10" spellcheck="false"></label>
+      </div>
+      <div class="samp-row">
+        <label class="inline-field" title="Put the files in a new folder of this name inside the folder you choose (leave empty to save straight into it)"><span>Subfolder</span><input type="text" id="saveAllFolder" value="" size="14" spellcheck="false" placeholder="none"></label>
+      </div>
+      <p class="mosaic-status" id="saveAllStatus" role="status"></p>
+      <div class="confirm-buttons">
+        <button class="btn small" id="saveAllCancel" type="button">Cancel</button>
+        <button class="btn small primary" id="saveAllGo" type="button">Save</button>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="listMakerDialog" class="header-dialog listmaker-dialog" aria-labelledby="lmTitle">
+    <form method="dialog" class="dialog-head">
+      <h2 id="lmTitle">New file list</h2>
+      <span class="dialog-sub" id="lmSummary"></span>
+      <button class="btn icon" value="close" aria-label="Close">✕</button>
+    </form>
+    <div class="lm-body">
+      <section class="lm-browse" aria-label="Folders">
+        <div class="lm-pathbar">
+          <button class="btn small primary" id="lmBrowse" type="button" title="Choose a folder in your computer’s own folder dialog (it may open behind the browser: look for it on the taskbar)">Open folder…</button>
+          <select id="lmPlaces" title="Places to start from: your home folder, the samples folder, and your drives"></select>
+          <button class="btn small" id="lmUp" type="button" title="The folder that holds this one">Up</button>
+          <input type="text" id="lmPath" spellcheck="false" autocomplete="off" placeholder="Folder path" title="Type a folder’s full path and press Enter">
+        </div>
+        <div class="lm-folder" id="lmFolder" aria-label="Folders and files"></div>
+        <div class="lm-actions">
+          <button class="btn small" id="lmSelectAll" type="button" title="Tick every file in this folder (or untick them all)">Select all</button>
+          <button class="btn small primary" id="lmAdd" type="button" title="Add the ticked files to the list">Add to list</button>
+          <span class="lm-note" id="lmFolderNote"></span>
+        </div>
+      </section>
+      <section class="lm-listpane" aria-label="The list">
+        <div class="lm-listhead"><span>Files in the list</span><button class="btn small" id="lmClear" type="button" title="Remove every file from the list">Clear</button></div>
+        <ol class="lm-entries" id="lmEntries"></ol>
+        <label class="field lm-namefield"><span>List name</span><input type="text" id="lmName" spellcheck="false" autocomplete="off" placeholder="spectra" title="The name of the .axf file (Chrome and Edge also let you change it, and choose the folder, in their Save As dialog)"></label>
+        <div class="lm-actions">
+          <button class="btn small" id="lmOpen" type="button" title="Open the files in the list now, without saving it: the first opens, the others go in the Spectra list">Open these files</button>
+          <button class="btn small primary" id="lmSave" type="button" title="Save the list as a .axf file">Save list…</button>
+        </div>
+        <p class="lm-message" id="lmMessage" role="status"></p>
+      </section>
+    </div>
+  </dialog>
+
+  <dialog id="batchDialog" class="header-dialog aavso-dialog batch-dialog" data-floating aria-labelledby="batchTitle">
+    <form method="dialog" class="dialog-head">
+      <h2 id="batchTitle">Batch processing</h2>
+      <span class="dialog-sub" id="btSub"></span>
+      <button class="btn icon" value="close" aria-label="Close">✕</button>
+    </form>
+    <div class="aavso-body batch-body">
+      <div class="batch-cols">
+        <div class="batch-left">
+          <label class="field batch-name" title="A name for this batch: shown in the log, and the name its file is saved under"><span>Batch name</span><input id="btName" type="text" maxlength="80" spellcheck="false" placeholder="optional: shown in the log and used as the file name"></label>
+          <h3 class="solar-h">Files</h3>
+          <div class="solar-row" role="radiogroup" aria-label="Files to process">
+            <label class="check" title="Every file in a folder that Mira MX Spec opens (FITS, compressed FITS, TIFF, XISF; not its subfolders), read one at a time: as many as you like"><input type="radio" name="btInput" value="folder" checked><span>A folder</span></label>
+            <label class="check" title="The spectra in the Spectra list, as shown (calibrated, smoothed or normalized when those are on)"><input type="radio" name="btInput" value="open"><span>The spectra shown <span id="btOpenCount"></span></span></label>
+          </div>
+          <div class="solar-row" id="btFolderRow">
+            <button class="btn small" id="btFolder" type="button" title="Choose the folder of files (with Mira MX Spec's program, the computer's folder dialog; in a browser, Chrome or Edge)">Choose folder…</button>
+            <span class="panel-hint" id="btFolderName">No folder chosen</span>
+          </div>
+          <div class="solar-row">
+            <label class="field" title="Which files: names with * (any characters) and ? (one), several separated by spaces, such as star*.fits or *_2d.fit">Files <input id="btPattern" type="text" value="*" spellcheck="false" size="12"></label>
+            <label class="field" title="Only files with this keyword (and, if you type one, this value; several separated by |)">Only if <input id="btKey" type="text" placeholder="keyword" spellcheck="false" size="9"></label>
+            <label class="field" title="The value the keyword must have (any, when empty); not case-sensitive">is <input id="btValue" type="text" placeholder="any value" spellcheck="false" size="10"></label>
+          </div>
+          <h3 class="solar-h">Steps <span class="panel-hint">(in order, for each file)</span></h3>
+          <ol class="batch-steps" id="btSteps" aria-label="Steps"></ol>
+          <div class="solar-row">
+            <select id="btAddOp" aria-label="Step to add" title="The steps: Mira MX Spec's reductions and measurements"></select>
+            <button class="btn small" id="btAdd" type="button" title="Add the step after the one selected (before a last Save)">Add step</button>
+          </div>
+          <h3 class="solar-h">Results</h3>
+          <div class="solar-row">
+            <label class="field" title="The folder the results go into: inside the folder of files (its name begins with Batch, so Mira MX Spec never writes anywhere else; files already there are never replaced)">Folder <input id="btOut" type="text" value="Batch" spellcheck="false" size="10"></label>
+            <label class="field" title="Text added to the name of every file saved, such as _1d">Add to each name <input id="btAddName" type="text" placeholder="nothing" spellcheck="false" size="8"></label>
+            <button class="btn small" id="btOutFolder" type="button" hidden title="Choose the folder the Batch folder of results goes into">Choose where…</button>
+            <span class="panel-hint" id="btOutName"></span>
+          </div>
+        </div>
+        <div class="batch-right-col">
+          <div class="batch-right" id="btSettings" aria-live="polite"></div>
+          <h3 class="solar-h">Log</h3>
+          <ul class="batch-log" id="btLog" aria-label="Log"></ul>
+        </div>
+      </div>
+    </div>
+    <div class="lc-foot">
+      <button class="btn small" id="btClear" type="button" title="Clear the batch: its name, steps, file choices and log, back to a new batch with one Save step (the folder chosen stays; Undo clear puts it back)">Clear</button>
+      <button class="btn small" id="btOpenFile" type="button" title="Open a batch saved earlier (.mirabatch)">Open…</button>
+      <input type="file" id="btOpenInput" accept=".mirabatch,.json" hidden>
+      <button class="btn small" id="btSave" type="button" title="Save this batch as a file (.mirabatch) to run again later">Save…</button>
+      <button class="btn small" id="btView" type="button" title="Show the text of this batch, exactly as Save… writes it to its .mirabatch file (plain JSON)">View file</button>
+      <button class="btn small" id="btScript" type="button" title="Show this batch as a script in the Script window, to change it further">Make a script</button>
+      <span class="mosaic-status" id="btStatus" role="status"></span>
+      <progress id="btProgress" hidden></progress>
+      <button class="btn small primary" id="btRun" type="button" disabled title="Run the steps on every file (Stop stops after the step under way)">Run</button>
+    </div>
+  </dialog>
+
+  <dialog id="scriptDialog" class="header-dialog aavso-dialog script-dialog" data-floating aria-labelledby="scriptTitle">
+    <form method="dialog" class="dialog-head">
+      <h2 id="scriptTitle">Script</h2>
+      <span class="dialog-sub" id="scSub">script.js</span>
+      <button class="btn icon" value="close" aria-label="Close">✕</button>
+    </form>
+    <div class="aavso-body script-body">
+      <div class="solar-row">
+        <button class="btn small" id="scNew" type="button" title="Start a new, empty script (Ctrl+Z puts the old one back)">New</button>
+        <button class="btn small" id="scOpenFile" type="button" title="Open a script file (.js)">Open…</button>
+        <input type="file" id="scOpenInput" accept=".js,.mjs,.txt" hidden>
+        <button class="btn small" id="scSave" type="button" title="Save the script as a file (.js)">Save…</button>
+        <button class="btn small" id="scCopy" type="button" title="Copy the whole script to the clipboard, to paste it into another browser, an email or a message">Copy</button>
+        <button class="btn small" id="scPaste" type="button" title="Replace the script with the text on the clipboard (Ctrl+Z puts the old script back)">Paste</button>
+        <select id="scExamples" aria-label="Examples" title="Example scripts to start from"></select>
+        <span class="script-gap"></span>
+        <button class="btn small" id="scFolder" type="button" title="Choose the folder the script reads (mira.files, mira.read) and writes in (mira.save, mira.writeTable)">Choose folder…</button>
+        <span class="panel-hint" id="scFolderName">No folder</span>
+        <label class="field" title="The folder inside it the script writes into (its name begins with Script; files already there are never replaced)">writes to <input id="scOut" type="text" value="Script" spellcheck="false" size="8"></label>
+      </div>
+      <div class="script-editor">
+        <pre class="script-lines" id="scLines" aria-hidden="true">1</pre>
+        <div class="script-stack">
+          <div class="script-errline" id="scErrLine" hidden></div>
+          <pre class="script-hl" aria-hidden="true"><code id="scHl"></code></pre>
+          <textarea id="scCode" class="script-code" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Script" wrap="off"></textarea>
+        </div>
+      </div>
+      <div class="script-console" id="scConsole" role="log" aria-label="Output"></div>
+    </div>
+    <div class="lc-foot">
+      <button class="btn small" id="scClear" type="button" title="Clear the output">Clear</button>
+      <button class="btn small" id="scCopyOut" type="button" title="Copy the output to the clipboard as text (tables as tab-separated columns, ready to paste into a spreadsheet)">Copy output</button>
+      <button class="btn small" id="scSaveOut" type="button" title="Save the output as a text file (.txt; tables as tab-separated columns)">Save output…</button>
+      <span class="mosaic-status" id="scStatus" role="status">Ctrl+Enter runs the script.</span>
+      <progress id="scProgress" hidden></progress>
+      <button class="btn small primary" id="scRun" type="button" title="Run the script (Ctrl+Enter); Stop ends it at once">Run</button>
+    </div>
+  </dialog>
+
+  <dialog id="sampDialog" class="header-dialog samp-dialog" data-floating aria-labelledby="sampTitle">
+    <form method="dialog" class="dialog-head">
+      <h2 id="sampTitle">Other programs (SAMP)</h2>
+      <span class="dialog-sub" id="spSub">not connected</span>
+      <button class="btn icon" value="close" aria-label="Close">✕</button>
+    </form>
+    <div class="samp-body">
+      <p class="panel-hint">SAMP lets astronomy programs on one computer pass spectra, tables and sky positions to each other. Start a program that runs a SAMP hub (TOPCAT, Aladin Desktop, SPLAT, or DS9 with its hub), then Connect, and allow Mira MX Spec when the hub asks.</p>
+      <div class="samp-row">
+        <button class="btn small primary" id="spConnect" type="button" title="Register with the SAMP hub at localhost:21012 (the hub asks you whether to let Mira MX Spec in)">Connect</button>
+        <span class="panel-hint" id="spClients"></span>
+      </div>
+      <h3>Send</h3>
+      <div class="samp-row">
+        <label class="inline-field" title="Which program gets what Mira MX Spec sends: every one that takes it, or one"><span>To</span><select id="spTo"><option value="">Every program that takes it</option></select></label>
+      </div>
+      <div class="samp-row">
+        <button class="btn small" id="spSpectrum" type="button" title="Send the spectrum as shown, as a FITS file, to programs that take spectra, such as SPLAT and Aladin (spectrum.load.ssa-generic)" disabled>The spectrum</button>
+        <button class="btn small" id="spTable" type="button" title="Send the spectrum as shown as a table of wavelength, flux and error, to programs that take tables, such as TOPCAT (table.load.fits)" disabled>The spectrum as a table</button>
+        <button class="btn small" id="spPos" type="button" title="Send the object's sky position from the header, so programs such as Aladin point there (coord.pointAt.sky)" disabled>The object's position</button>
+      </div>
+      <h3>Take</h3>
+      <div class="samp-row">
+        <label class="check" title="Open the spectra, FITS files and VOTable spectra other programs send (spectrum.load.ssa-generic, table.load.fits, image.load.fits, table.load.votable), as Open… would"><input type="checkbox" id="spRx" checked><span>Open the spectra and files other programs send</span></label>
+      </div>
+      <p class="mosaic-status" id="spStatus" role="status"></p>
+    </div>
+  </dialog>
+
+  <dialog id="plannerDialog" class="header-dialog planner-dialog" data-floating aria-labelledby="plTitle">
+    <form method="dialog" class="dialog-head">
+      <h2 id="plTitle">Airmass planner</h2>
+      <span class="dialog-sub" id="plSub"></span>
+      <button class="btn icon" value="close" aria-label="Close">✕</button>
+    </form>
+    <div class="pl-body">
+      <div class="pl-inputs">
+        <fieldset class="pl-group">
+          <legend>Site</legend>
+          <label class="pl-field pl-wide"><span>Observatory</span>
+            <select id="plSite" title="An observatory fills in its latitude and longitude; or type your own below">
+              <option value="typed">Typed below</option>
+              <option value="header">From the shown spectrum’s header</option>
+            </select>
+          </label>
+          <label class="pl-field"><span>Latitude</span><input id="plLat" type="text" spellcheck="false" inputmode="text" placeholder="31 57 30 or 31.958" title="Degrees north (south negative, or an S after it): decimal or degrees minutes seconds"></label>
+          <label class="pl-field"><span>Longitude</span><input id="plLon" type="text" spellcheck="false" inputmode="text" placeholder="-111 35 48 or 111.6W" title="Degrees east (west negative, or a W after it): decimal or degrees minutes seconds"></label>
+        </fieldset>
+        <fieldset class="pl-group">
+          <legend>Targets</legend>
+          <div class="pl-add">
+            <input id="plTarget" type="text" spellcheck="false" placeholder="M51, SA 104, or 13 29 52.7 +47 11 43" title="A name (looked up in SIMBAD, NED and VizieR) or coordinates (J2000), optionally after a name; press Enter to add">
+            <button class="btn small primary" id="plAdd" type="button" title="Add the target typed (or press Enter in the box): it is looked up by name, and its airmass is plotted for the night">Add target</button>
+            <button class="btn small" id="plFromSpectrum" type="button" title="Add the shown spectrum’s object, at the position in its header (RA and DEC, OBJCTRA and OBJCTDEC, or the target’s RA_TARG and DEC_TARG)">Shown spectrum</button>
+          </div>
+          <p class="panel-hint pl-add-note" id="plAddNote" aria-live="polite"></p>
+          <ol class="pl-targets" id="plTargets" aria-label="Targets"></ol>
+          <button class="btn small pl-clear" id="plClearTargets" type="button" disabled title="Remove every target from the list">Clear all</button>
+        </fieldset>
+        <fieldset class="pl-group">
+          <legend>Night</legend>
+          <label class="pl-field"><span>Evening of</span><input id="plDate" type="date" title="The local date on which the night begins"></label>
+          <button class="btn small" id="plTonight" type="button" title="Tonight, in your computer’s time zone">Tonight</button>
+          <label class="pl-field pl-wide"><span>From–to</span>
+            <select id="plSpan" title="The span planned">
+              <option value="sun">Sunset to sunrise</option>
+              <option value="civil">Civil twilight (Sun −6°)</option>
+              <option value="nautical" selected>Nautical twilight (Sun −12°)</option>
+              <option value="astronomical">Astronomical twilight (Sun −18°)</option>
+              <option value="custom">UTC times given below</option>
+            </select>
+          </label>
+          <div class="pl-custom" id="plCustom" hidden>
+            <label class="pl-field"><span>Start (UTC)</span><input id="plStart" type="datetime-local" step="60"></label>
+            <label class="pl-field"><span>End (UTC)</span><input id="plEnd" type="datetime-local" step="60"></label>
+          </div>
+          <label class="pl-field"><span>Every</span>
+            <select id="plStep" title="The table’s time step (the plot is drawn from the same points)">
+              <option value="5">5 min</option><option value="10">10 min</option><option value="15" selected>15 min</option><option value="30">30 min</option><option value="60">1 hour</option>
+            </select>
+          </label>
+          <label class="pl-field"><span>Local = UTC +</span><input id="plUtcOff" type="number" step="0.25" min="-14" max="14" title="Hours to add to UTC for local time at the site (−7 for Arizona). Tonight sets your computer’s own offset"></label>
+          <label class="pl-field"><span>Airmass limit</span><input id="plMaxX" type="number" step="0.1" min="1.1" max="5" value="2" title="Summaries give when each target is below this airmass in a dark sky; the plot marks it with a dotted line"></label>
+        </fieldset>
+      </div>
+      <p class="panel-hint pl-night" id="plNight"></p>
+      <canvas class="pl-plot" id="plPlot" aria-label="Airmass of the targets against local time, with daylight and twilight shaded and the Moon dashed"></canvas>
+      <ul class="pl-summary" id="plSummary" aria-label="Summary for each target"></ul>
+      <div class="pl-table-head">
+        <label class="pl-field pl-table-for"><span>Table for target</span><select id="plTableFor" title="The target whose table is shown below, and copied or saved: at each time step of the night, its hour angle, altitude, azimuth and airmass, with the Sun and the Moon"></select></label>
+        <button class="btn small" id="plCopy" type="button" title="Copy the table, tab-separated, for a spreadsheet">Copy table</button>
+        <button class="btn small" id="plSave" type="button" title="Save the table as a CSV file">Save table…</button>
+      </div>
+      <div class="pl-table-wrap"><table class="pl-table" id="plTable"></table></div>
+    </div>
+    <div class="lc-foot">
+      <span class="mosaic-status" id="plStatus" aria-live="polite"></span>
+    </div>
+  </dialog>
+
+  <dialog id="headerDialog" class="header-dialog">
+    <form method="dialog" class="dialog-head">
+      <span class="hdr-step" id="hdrStep">
+        <button class="btn icon" id="hdrPrev" type="button" aria-label="Previous header" title="The previous HDU's header in this file">‹</button>
+        <span class="hdr-pos" id="hdrPos" aria-live="polite"></span>
+        <button class="btn icon" id="hdrNext" type="button" aria-label="Next header" title="The next HDU's header in this file">›</button>
+      </span>
+      <h2 id="headerTitle">Header</h2>
+      <input type="search" id="headerSearch" placeholder="Filter keywords…" aria-label="Filter header" title="Show only the cards that contain this text">
+      <button class="btn toggle" id="checkHeaderBtn" type="button" aria-pressed="false" title="Label each keyword with where it comes from (the FITS standard, a common convention, or a program) and point out cards that break the FITS rules">Check keywords</button>
+      <button class="btn icon" value="close" aria-label="Close">✕</button>
+    </form>
+    <div class="header-tools" role="toolbar" aria-label="Header commands">
+      <button class="btn small" id="hdrUndo" type="button" disabled title="Undo the last change to this header (Ctrl+Z)">↶ Undo</button>
+      <button class="btn small" id="hdrRedo" type="button" disabled title="Redo the change just undone (Ctrl+Y)">↷ Redo</button>
+      <span class="tools-sep" aria-hidden="true"></span>
+      <button class="btn small" id="hdrAdd" type="button" title="Add a card after the selected one (or at the end)">Add…</button>
+      <button class="btn small" id="hdrEdit" type="button" disabled title="Edit the selected card (or double-click it)">Edit…</button>
+      <button class="btn small" id="hdrDelete" type="button" disabled title="Delete the selected card">Delete</button>
+      <button class="btn small" id="hdrToAll" type="button" disabled title="Available after a change to this header: makes that one change in the other open files, after showing what it will do in each">Copy to others…</button>
+      <button class="btn small" id="hdrCopyLine" type="button" disabled title="Copy the selected card">Copy line</button>
+      <span class="tools-sep" aria-hidden="true"></span>
+      <button class="btn small" id="hdrDegrees" type="button" title="Add degree versions of sexagesimal angle keywords (site latitude and longitude, pointing RA and Dec) under standard names">Degree keywords…</button>
+      <button class="btn small toggle" id="hdrCompare" type="button" aria-pressed="false" title="Compare this header with another HDU's header, in this file or another open file">Compare</button>
+      <select id="hdrCompareWith" aria-label="Header to compare with" hidden></select>
+      <label class="check" id="hdrCompareOnlyLabel" hidden><input type="checkbox" id="hdrCompareOnly" checked><span>Only differences</span></label>
+      <button class="btn small" id="copyHeaderBtn" type="button" title="Copy the whole header (with the labels and notes of Check keywords while it is on)">Copy</button>
+      <button class="btn small" id="hdrSaveText" type="button" title="Save the header as a text file (with the keyword check, while it is on)">Save as text…</button>
+      <button class="btn small primary" id="hdrSaveFits" type="button" title="Available after the header is changed: saves the file with its changed headers (Save)" disabled>Save</button>
+    </div>
+    <div id="headerEditor" class="header-editor" hidden>
+      <h3 id="hdrEdTitle">Add a card</h3>
+      <div class="hdr-ed-row">
+        <label class="field hdr-ed-kw"><span>Keyword</span><input type="text" id="hdrEdKeyword" maxlength="8" spellcheck="false" autocomplete="off"></label>
+        <label class="field hdr-ed-type"><span>Type</span>
+          <select id="hdrEdType">
+            <option value="text">Text</option>
+            <option value="number">Number</option>
+            <option value="logical">Logical (T/F)</option>
+            <option value="comment">COMMENT card</option>
+            <option value="history">HISTORY card</option>
+          </select>
+        </label>
+        <label class="field hdr-ed-value"><span>Value</span><input type="text" id="hdrEdValue" spellcheck="false" autocomplete="off"></label>
+        <label class="field hdr-ed-comment"><span>Comment</span><input type="text" id="hdrEdComment" spellcheck="false" autocomplete="off"></label>
+      </div>
+      <div class="hdr-ed-foot">
+        <p class="hdr-ed-error" id="hdrEdError" role="alert"></p>
+        <button class="btn small" id="hdrEdCancel" type="button">Cancel</button>
+        <button class="btn small primary" id="hdrEdApply" type="button">Apply</button>
+      </div>
+    </div>
+    <div id="headerPreview" class="header-editor" hidden></div>
+    <div id="headerCheck" class="header-check" hidden></div>
+    <pre id="headerText" class="header-text"></pre>
+  </dialog>
+  <div class="print-sheet" id="printSheet" aria-hidden="true"></div>
+</body>
+</html>

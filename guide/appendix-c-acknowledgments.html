@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Acknowledgments · Mira MX Spec User’s Guide</title>
+<meta name="description" content="Mira MX Spec User’s Guide">
+<link rel="icon" type="image/png" sizes="32x32" href="img/favicon.png">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<div class="frame">
+<nav class="side" aria-label="Chapters">
+  <a class="brand" href="index.html"><img class="brand-logo" src="img/logo.png" alt="" width="32" height="32"><span><span class="brand-name">Mira MX Spec</span><span class="brand-sub">User’s Guide</span></span></a>
+  <details class="toc" open><summary>Chapters</summary><ol><li><a href="01-introduction.html"><span class="nav-num">1</span><span>Introduction</span></a></li><li><a href="02-getting-started.html"><span class="nav-num">2</span><span>Getting started</span></a></li><li><a href="03-the-mira-mx-spec-window.html"><span class="nav-num">3</span><span>The Mira MX Spec window</span></a></li><li><a href="04-viewing-spectra.html"><span class="nav-num">4</span><span>Viewing spectra</span></a></li><li><a href="05-zooming-and-panning.html"><span class="nav-num">5</span><span>Zooming and panning</span></a></li><li><a href="06-smoothing-and-display.html"><span class="nav-num">6</span><span>Smoothing and display</span></a></li><li><a href="07-comparing-spectra.html"><span class="nav-num">7</span><span>Comparing spectra</span></a></li><li><a href="08-long-slit-extraction.html"><span class="nav-num">8</span><span>Long-slit extraction</span></a></li><li><a href="09-wavelength-calibration.html"><span class="nav-num">9</span><span>Wavelength calibration</span></a></li><li><a href="10-measuring-lines.html"><span class="nav-num">10</span><span>Measuring lines</span></a></li><li><a href="11-the-continuum.html"><span class="nav-num">11</span><span>The continuum</span></a></li><li><a href="12-online-data.html"><span class="nav-num">12</span><span>Online data</span></a></li><li><a href="13-saving-and-copying.html"><span class="nav-num">13</span><span>Saving and copying</span></a></li><li><a href="14-settings.html"><span class="nav-num">14</span><span>Settings</span></a></li><li><a href="15-keyboard-shortcuts.html"><span class="nav-num">15</span><span>Keyboard shortcuts</span></a></li><li><a href="16-troubleshooting.html"><span class="nav-num">16</span><span>Troubleshooting</span></a></li><li><a href="17-opening-and-saving-files.html"><span class="nav-num">17</span><span>Opening and saving files</span></a></li><li><a href="18-editing-the-fits-header.html"><span class="nav-num">18</span><span>Editing the FITS header</span></a></li><li><a href="19-working-with-2-d-frames.html"><span class="nav-num">19</span><span>Working with 2-D frames</span></a></li><li><a href="20-tables-and-ifu-cubes.html"><span class="nav-num">20</span><span>Tables and IFU cubes</span></a></li><li><a href="21-times-and-the-barycentric-correction.html"><span class="nav-num">21</span><span>Times and the barycentric correction</span></a></li><li><a href="22-planning-observations.html"><span class="nav-num">22</span><span>Planning observations</span></a></li><li><a href="23-working-with-other-programs.html"><span class="nav-num">23</span><span>Working with other programs</span></a></li><li><a href="24-batch-processing-and-scripts.html"><span class="nav-num">24</span><span>Batch processing and scripts</span></a></li><li><a href="appendix-a-how-measurements-are-made.html"><span class="nav-num">A</span><span>How measurements are made</span></a></li><li><a href="appendix-b-glossary.html"><span class="nav-num">B</span><span>Glossary</span></a></li><li aria-current="page"><a href="appendix-c-acknowledgments.html"><span class="nav-num">C</span><span>Acknowledgments</span></a></li><li><a href="appendix-d-references.html"><span class="nav-num">D</span><span>References</span></a></li><li><a href="terms.html"><span class="nav-num">→</span><span>Index of terms</span></a></li></ol></details>
+</nav>
+<main id="main">
+<article class="chapter">
+<header class="chapter-head"><span class="eyebrow">Appendix C</span><h1>Acknowledgments</h1></header>
+<nav class="on-page" aria-label="In this chapter"><span class="eyebrow">In this chapter</span><ol><li><a href="#methods-and-standards">Methods and standards</a></li><li><a href="#online-data-services">Online data services</a></li><li><a href="#fonts">Fonts</a></li><li><a href="#trademarks">Trademarks</a></li><li class="home-item"><a class="home-link" href="index.html" title="Back to the home page and the contents">⌂ Home</a></li></ol></nav>
+<div class="prose">
+<p>Mira MX Spec was written by Mirametrics, Inc. It builds on methods, standards, and online services from the astronomical and software communities, which are acknowledged here with thanks. The publications cited are listed in <a href="appendix-d-references.html">Appendix D</a>. <span class="term-at" id="t335"></span></p>
+<h2 id="methods-and-standards"><a class="anchor" href="#methods-and-standards" aria-label="Link to this section">#</a>Methods and standards</h2>
+<p>FITS files are read and written according to the FITS Standard, version 4.0, maintained by the IAU FITS Working Group (IAU FITS Working Group 2018), and wavelength scales follow the FITS conventions for spectral coordinates (Greisen et al. 2006). Optimal extraction follows Horne (1986). Savitzky–Golay smoothing is the method of Savitzky and Golay (1964), LOESS smoothing and continua follow Cleveland (1979), and line profiles are fitted by the Levenberg–Marquardt method (Levenberg 1944; Marquardt 1963), with the Voigt profile from Humlíček's (1982) approximation, its width from Olivero and Longbothum (1977), and the Gauss-Hermite series of van der Marel and Franx (1993). The zscale display limits of 2-D frames follow the method of the IRAF display task (Tody 1986). Tile-compressed (fpack) files are read following the FITS Standard and the Rice compression described by Pence, Seaman, and White (2009), and gzip files following the DEFLATE and gzip specifications (Deutsch 1996a, 1996b). The FITS reading code is shared with Mira MX.</p>
+<h2 id="online-data-services"><a class="anchor" href="#online-data-services" aria-label="Link to this section">#</a>Online data services</h2>
+<p>The <strong>Online data</strong> window fetches data from services operated by others (<a href="12-online-data.html">Chapter 12</a>). The services are free to use; when their data appear in published work, please acknowledge them as each provider asks. <span class="term-at" id="t336"></span></p>
+<ul><li><strong>SDSS:</strong> spectra from the Sloan Digital Sky Survey, data release 17 (Abdurro’uf et al. 2022). Funding for the Sloan Digital Sky Survey IV has been provided by the Alfred P. Sloan Foundation, the U.S. Department of Energy Office of Science, and the Participating Institutions.</li><li><strong>MAST:</strong> spectra from the Mikulski Archive for Space Telescopes at the Space Telescope Science Institute, which is operated by the Association of Universities for Research in Astronomy, Inc., under NASA contract NAS5-26555.</li><li><strong>ESO:</strong> spectra from the ESO Science Archive Facility, found through its Simple Spectral Access service (Tody et al. 2012), and the ESO tables of spectrophotometric standard stars (Oke 1990; Hamuy et al. 1992, 1994; Moehler et al. 2014).</li><li><strong>CDS, Strasbourg Astronomical Observatory, France:</strong> the SIMBAD database and the Sesame name resolver (Wenger et al. 2000), with Sesame's mirror at the Center for Astrophysics, Harvard &amp; Smithsonian.</li><li><strong>NED:</strong> the NASA/IPAC Extragalactic Database (Helou et al. 1991), which is funded by NASA and operated by the California Institute of Technology.</li><li><strong>NIST:</strong> laboratory wavelengths from the NIST Atomic Spectra Database (Kramida et al.).</li><li><strong>CALSPEC:</strong> the HST flux standards of the CALSPEC library at the Space Telescope Science Institute (Bohlin, Gordon, and Tremblay 2014).</li></ul>
+<h2 id="fonts"><a class="anchor" href="#fonts" aria-label="Link to this section">#</a>Fonts</h2>
+<p>This guide sets file names and keywords in Courier Prime, designed by Alan Dague-Greene for Quote-Unquote Apps, and its HTML version uses Carlito, by Łukasz Dziedzic, where Calibri is not installed. Both are released under the SIL Open Font License.</p>
+<h2 id="trademarks"><a class="anchor" href="#trademarks" aria-label="Link to this section">#</a>Trademarks</h2>
+<p>Mira MX Spec, Mira MX, and Mira (the Windows application) are trademarks of Mirametrics, Inc. IRAF, SAOImage DS9, and other product names are named only to describe compatibility, and belong to their respective owners.</p>
+</div>
+<nav class="pager" aria-label="Previous and next chapters">
+<a class="prev" href="appendix-b-glossary.html"><span class="eyebrow">← Appendix B</span><span>Glossary</span></a>
+<a class="next" href="appendix-d-references.html"><span class="eyebrow">Appendix D →</span><span>References</span></a>
+</nav>
+</article>
+<footer class="foot"><span>Mira MX Spec User’s Guide · Version 1.0 · November 2026</span><a href="index.html">Contents</a><span class="copyright">Mira MX Spec is a trademark of Mirametrics, Inc. Copyright © 2026 Mirametrics, Inc.</span></footer>
+</main>
+</div>
+<script>
+// Keep the chapter list open on wide screens and folded on phones
+(function () {
+  var d = document.querySelector('details.toc');
+  var mq = window.matchMedia('(max-width: 880px)');
+  function set() { if (d) d.open = !mq.matches; }
+  set(); mq.addEventListener ? mq.addEventListener('change', set) : mq.addListener(set);
+})();
+// Served by Mira MX Spec's own server: keep it running while the guide is open
+if (window.EventSource && /^(127\.0\.0\.1|localhost)$/.test(location.hostname)) new EventSource('/alive?guide');
+</script>
+</body>
+</html>

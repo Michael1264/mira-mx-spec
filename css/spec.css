@@ -1,0 +1,727 @@
+/* Mira MX Spec — additions to the shared Mira MX style sheet (style.css). */
+
+:root {
+  --plot-bg: #0b0e14;
+  --plot-grid: #1d2433;
+  --plot-axis: #3a4660;
+  --plot-text: #8a94a8;
+  --plot-line: #ffbe50;
+  --plot-error: rgba(255, 190, 80, 0.18);
+  --plot-cursor: #7fb4ff;
+  --aperture: #5fe08a;
+}
+
+/* The stage holds an optional 2-D frame above the spectrum plot. */
+.spec-stage { grid-template-rows: minmax(0, 1fr); }
+.spec-stage.with-frame { grid-template-rows: minmax(120px, 38%) minmax(0, 1fr); }
+
+.frame-pane {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+  background: conic-gradient(var(--checker-a) 25%, var(--checker-b) 0 50%, var(--checker-a) 0 75%, var(--checker-b) 0) 0 0 / 16px 16px;
+}
+.plot-pane { background: var(--plot-bg); }
+
+#frameCanvas, #plotCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+#plotCanvas { cursor: crosshair; }
+#plotCanvas.panning { cursor: grabbing; }
+
+/* Overlay list */
+.layer-list { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.layer-list li {
+  display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: 6px;
+  padding: 3px 4px; border-radius: 5px; background: var(--surface-2);
+}
+.layer-list li.current { box-shadow: inset 0 0 0 1px var(--accent), inset 3px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface-2)); }
+.layer-list li.current .layer-name { color: var(--text); font-weight: 600; }
+.layer-list li[draggable="true"] { cursor: grab; }
+.layer-list li.dragging { opacity: 0.5; }
+.layer-list .layer-name:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+.layer-list li.drop-above { box-shadow: inset 0 2px 0 var(--accent); }
+.layer-list li.drop-below { box-shadow: inset 0 -2px 0 var(--accent); }
+.layer-list .layer-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.layer-list .layer-name small { color: var(--text-dim); }
+.layer-list input[type="color"] { width: 22px; height: 18px; padding: 0; border: 1px solid var(--border); border-radius: 3px; background: none; cursor: pointer; }
+.layer-list input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
+.layer-list .btn.icon { width: 22px; height: 20px; min-height: 0; font-size: 12px; }
+.narrow-field { flex: 0 0 92px; }
+#offsetStep { flex: 1; min-width: 0; }
+
+.panel .actions { gap: 6px; }
+
+:root { --plot-zoom-fill: rgba(127, 180, 255, 0.10); --plot-legend-bg: color-mix(in srgb, var(--deep) 85%, transparent); }
+:root { --sky-band: rgba(127, 180, 255, 0.18); --mark: #5fe0c8; }
+
+/* Extraction and calibration panels */
+.panel-note { margin: 4px 0 8px; color: var(--text-dim); font-size: 11px; white-space: pre-line; }
+.panel-note.warn { color: var(--warn); }
+#extractPanel .field-row, #calPanel .field-row { gap: 8px; }
+#extractPanel .field input { width: 100%; min-width: 0; }
+.cal-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 8px; padding: 6px; border-radius: 5px; background: var(--surface-2); }
+.cal-pick span { flex: 1 1 100%; font-size: 12px; }
+.cal-pick input { flex: 1; min-width: 0; }
+.cal-table-wrap { max-height: 220px; overflow: auto; margin-bottom: 6px; border: 1px solid var(--border); border-radius: 5px; }
+.cal-table { width: 100%; border-collapse: collapse; font: 11px var(--mono); font-variant-numeric: tabular-nums; }
+.cal-table th { position: sticky; top: 0; background: var(--surface); color: var(--text-dim); font-weight: 500; text-align: right; padding: 3px 4px; }
+.cal-table td { text-align: right; padding: 2px 4px; border-top: 1px solid var(--border); }
+.cal-table td.name { text-align: left; color: var(--text-dim); white-space: nowrap; }
+.cal-table tr.rejected td { color: var(--error); }
+.cal-table tr.off td { opacity: 0.5; }
+.cal-table input { accent-color: var(--accent); margin: 0; }
+.cal-table .btn.icon { width: 18px; height: 18px; min-height: 0; font-size: 11px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Step 4: mouse modes, continuum and line measurement */
+:root { --continuum: #ff6fb5; --region: #5fe08a; --line-fit: #5fe0c8; --line-span: #ffbe50; }
+.mode-switch { flex: 0 0 auto; }
+.mode-switch button { padding: 0 9px; }
+.mode-switch button:disabled { opacity: 0.45; cursor: default; }
+#plotCanvas.selecting { cursor: col-resize; }
+#plotCanvas.mode-measure, #plotCanvas.mode-regions { cursor: text; }
+#contPanel .field input, #linePanel .field input { width: 100%; min-width: 0; }
+#contPanel .field-row, #linePanel .field-row { gap: 8px; }
+#linePanel .field-row { align-items: flex-end; }
+#linePanel .field.grow { flex: 1; min-width: 0; }
+.line-table td { white-space: nowrap; }
+.line-table td small { display: block; color: var(--text-dim); font-size: 10px; }
+.line-table tr.other td { opacity: 0.8; }
+.line-table tr.latest td { background: rgba(255, 190, 80, 0.07); }
+.line-table tbody tr { cursor: pointer; }
+#linePanel .rest-field { flex: 0 0 112px; }
+.line-table .btn.icon { width: 16px; height: 17px; font-size: 11px; }
+
+/* Online data window: non-modal, at the right over the sidebar so the plot stays in view */
+:root { --line-mark: #c792ff; }
+.online-dialog {
+  position: fixed; inset: 64px 12px auto auto; margin: 0; z-index: 30;
+  width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 100px);
+  padding: 0; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface); color: var(--text); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+.online-dialog[open] { display: flex; flex-direction: column; }
+.online-dialog .dialog-head { justify-content: space-between; }
+.online-body { padding: 10px 12px 8px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.online-body .field-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.online-body .field { display: flex; flex-direction: column; gap: 3px; margin-bottom: 0; flex: 0 0 auto; font-size: 12px; color: var(--text-dim); }
+.online-body .field.grow { flex: 1 1 200px; }
+.online-body .field input[type="number"] { width: 96px; }
+.online-body .panel-hint { margin: 0; }
+.online-body .tabs { align-self: flex-start; }
+.tab-pane { display: flex; flex-direction: column; gap: 8px; }
+.tab-pane[hidden] { display: none; }
+.online-results { max-height: 300px; }
+.online-table td { white-space: nowrap; }
+.online-table td.name { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.online-table td .btn { height: 20px; min-height: 0; padding: 0 6px; font: 11px var(--font, inherit); margin-left: 2px; }
+.online-table tr.busy td { opacity: 0.6; }
+.online-status { margin: 0; min-height: 16px; font-size: 12px; color: var(--text-dim); white-space: pre-line; }
+.online-status[data-kind="error"] { color: var(--error); }
+.online-status[data-kind="warn"] { color: var(--warn); }
+#onlineBtn[aria-pressed="true"] { border-color: var(--accent); background: var(--surface-2); }
+#linePanel select { width: 100%; }
+.online-table th { text-align: left; } .online-table td:nth-child(4), .online-table td:nth-child(5), .online-table th:nth-child(4), .online-table th:nth-child(5) { text-align: right; }
+.online-table th { white-space: nowrap; }
+#specResults td.name { max-width: 100px; }
+#specResults td.note { max-width: 84px; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+
+/* ------------------------------------------------------------ cursor */
+#plotCanvas, #frameCanvas { cursor: var(--plot-cursor-image, crosshair); }
+.plot-pane .cursor-card { top: 22px; right: 26px; width: max-content; min-width: 170px; }
+
+/* ------------------------------------------------------------ sidebar tabs and folding (as in Mira MX) */
+/* The tabs, and under them the cursor and centroid cards when they are shown in the sidebar, stay in view */
+.sidebar-top { position: sticky; top: 0; z-index: 2; background: var(--surface); }
+.card-dock { display: flex; flex-direction: column; gap: 6px; padding: 6px; border-bottom: 1px solid var(--separator, var(--border)); }
+.card-dock:not(:has(> :not([hidden]))) { display: none; }
+.plot-pane .cursor-card.docked, .cursor-card.docked { position: static; width: auto; min-width: 0; box-shadow: none; z-index: auto; }
+.cursor-card.docked .kv { grid-template-columns: auto 1fr auto 1fr; }
+.centroid-card.docked .centroid-note { height: 1.5em; margin: 0; padding: 0 8px 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sidebar-tabs {
+  display: flex; gap: 3px; padding: 8px 6px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--separator, var(--border));
+}
+.sidebar-tabs button {
+  flex: 1 1 auto; min-width: 0; height: 26px; padding: 0 2px;
+  font: inherit; font-size: 11.5px; color: var(--text-dim);
+  background: transparent; border: 1px solid var(--border); border-radius: 6px; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.sidebar-tabs button:hover { color: var(--text); }
+.sidebar-tabs button[aria-selected="true"] { color: var(--accent); border-color: var(--accent); }
+.sidebar .tab-hidden { display: none !important; }
+.sidebar > .tab-empty { padding: 10px 12px; margin: 0; }
+.sidebar .panel h2.fold-title { cursor: pointer; user-select: none; }
+.sidebar .panel h2.fold-title::before { content: "▾ "; font-size: 10px; }
+.sidebar .panel.folded h2.fold-title::before { content: "▸ "; }
+.sidebar .panel h2.fold-title:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+.sidebar .panel.folded > *:not(h2):not(.help-link) { display: none !important; }
+.sidebar .panel.folded { padding-bottom: 4px; }
+.sidebar .panel.folded h2 { margin-bottom: 0; }
+
+/* Tools tab: "Show settings of tools that are off" and the note when no tool is on */
+.tools-head { padding: 8px 12px 6px; border-bottom: 1px solid var(--border); }
+.tools-head .check { margin-bottom: 2px; }
+.tools-head .panel-hint { margin-top: 2px; }
+
+/* Tighter spacing in the sidebar, as in Mira MX */
+.sidebar .panel { padding: 7px 12px 8px; }
+.sidebar .panel h2 { margin-bottom: 5px; }
+.sidebar .field, .sidebar .inline-field, .sidebar .seg-field { margin-bottom: 4px; }
+.sidebar .check { height: 22px; margin-bottom: 4px; }
+.sidebar .panel-hint { margin-bottom: 4px; font-size: 11px; }
+.sidebar .panel-note { margin: 2px 0 4px; }
+.sidebar .field-row.actions { margin-top: 4px; margin-bottom: 4px; }
+
+/* Help: the ? links to the User's Guide (js/help.js) */
+.help-link {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 18px; height: 18px; box-sizing: border-box;
+  border: 1px solid var(--border); border-radius: 50%;
+  color: var(--text-dim); font: 600 11px/1 var(--sans, system-ui, sans-serif); text-decoration: none;
+}
+.help-link:hover { color: var(--accent); border-color: var(--accent); }
+.help-link:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+.sidebar .panel.has-help { position: relative; }
+.sidebar .panel.has-help > .help-link { position: absolute; top: 5px; right: 10px; }
+.sidebar .panel.has-help > h2 { padding-right: 24px; }
+.dialog-head .help-link { margin-left: auto; }
+.dialog-head .help-link + button[value="close"], .dialog-head .help-link + #onlineClose { margin-left: 0; }
+a.btn { text-decoration: none; display: inline-flex; align-items: center; }
+@media print { .help-link { display: none !important; } }
+
+/* SETTINGS section */
+.settings-status.bad { color: var(--warn, #ffbe50); }
+.legal-row { display: flex; gap: 6px; margin-top: 10px; }
+.license-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.license-line { margin: 0; flex: 1; color: var(--text-dim); font-size: 12px; }
+.license-line.warn { color: var(--warn, #ffbe50); }
+.sidebar .copyright { margin: 14px 0 4px; color: var(--text-dim); font-size: 11px; line-height: 1.5; text-align: center; }
+.legal-dialog { width: min(720px, 94vw); }
+.legal-text { white-space: pre-wrap; font: 13px/1.5 var(--sans, system-ui, sans-serif); max-height: 70vh; }
+#cursorReadoutPanel .cursor-setting > span { flex-basis: 100%; }
+
+/* Scroll bars that are always shown (not the overlay kind that appears only
+   while scrolling), so it is plain when the sidebar, the calibration and line
+   tables, and the Online data lists hold more than fits. scrollbar-color is
+   inherited, so this covers every scrolling area. */
+:root { scrollbar-color: #56627e var(--surface, #161b26); }
+.table-wrap, .cal-table-wrap { scrollbar-width: thin; overflow-x: auto; overflow-y: auto; }
+#samplePanel .drop-item { white-space: nowrap; }
+
+/* Header window: Check keywords (as in Mira MX) */
+.header-check { padding: 8px 14px 10px; border-bottom: 1px solid var(--border); font-size: 12px; line-height: 1.5; max-height: 30%; overflow: auto; }
+.header-check .kw-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.kw-chip { display: inline-flex; gap: 6px; align-items: center; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); color: var(--text); font: inherit; cursor: pointer; }
+.kw-chip[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.kw-chip b { font-weight: 600; }
+.header-check .kw-file { margin: 6px 0 0; }
+.kw-tag { display: inline-block; width: 9ch; margin-right: 1ch; padding: 0 3px; border-radius: 3px; text-align: center; font-size: 11px; }
+.kw-issue { color: var(--warn); }
+.header-text .kw-issue { margin-left: 12ch; white-space: pre-wrap; }
+.kw-issue.kw-error { color: var(--error); }
+.kw-issue.kw-note { color: var(--text-dim); }
+.kw-src-fits, .kw-src-wcs, .kw-src-time, .kw-src-tile { background: rgba(127, 212, 154, 0.18); color: #9be3b4; }
+.kw-src-reg, .kw-src-common, .kw-src-sip, .kw-src-iraf { background: rgba(130, 180, 255, 0.16); color: #a9c8ff; }
+.kw-src-sbig, .kw-src-maxim, .kw-src-bolt, .kw-src-pinpoint { background: rgba(255, 190, 80, 0.16); color: #ffc978; }
+.kw-src-mira, .kw-src-miraFV { background: rgba(214, 150, 255, 0.16); color: #dcb4ff; }
+.kw-src-unknown { background: rgba(255, 122, 122, 0.16); color: #ff9a9a; }
+.kw-src-none { visibility: hidden; }
+.header-text .hdr-card { border-radius: 3px; }
+.header-text .hdr-card:hover { background: rgba(255, 255, 255, 0.04); }
+.header-text .hdr-line { white-space: pre; }
+
+/* Centroid card: below the cursor card (its top is set in app.js) */
+:root { --centroid-mark: #5fe08a; }
+.plot-pane .centroid-card { width: 250px; min-width: 0; pointer-events: auto; }
+.centroid-card .region-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 6px 0 8px; }
+.centroid-card .region-title { font-size: 11px; color: var(--text-dim); min-width: 0; }
+.centroid-card.held .region-title { color: var(--centroid-mark); }
+.centroid-card .btn.small { height: 20px; padding: 0 6px; font-size: 11px; flex: none; }
+.centroid-card .kv[hidden], .centroid-note[hidden] { display: none; }
+.centroid-note { margin: 0; padding: 4px 8px 7px; font-size: 11px; color: var(--text-dim); white-space: normal; }
+
+/* Line measurements card: lower left of the plot, above the wavelength axis */
+.plot-pane .line-card { left: 88px; top: auto; bottom: 54px; max-width: calc(100% - 110px); }
+.line-card .table-wrap { max-height: 150px; }
+.line-card .line-table td small { display: block; font-size: 10px; }
+.line-card .line-table td:nth-child(3) { color: var(--text-dim); text-align: left; }
+.line-card .line-table th:nth-child(-n+3) { text-align: left; }
+.line-card .line-table td:last-child { padding-left: 2px; padding-right: 2px; }
+.line-card-note { margin: 0; padding: 0 10px 7px; font-size: 11px; color: var(--text-dim); max-width: 560px; }
+.line-card-note:empty { display: none; }
+.line-table tr.nofit td:nth-child(n+4):nth-child(-n+8) { font-style: italic; }
+.line-card .line-table .fit-col { text-align: left; white-space: normal; max-width: 260px; font-family: var(--sans, inherit); font-size: 11px; }
+.line-card .line-table td.fit-col small { font-family: var(--mono); }
+.plot-pane .line-card { max-width: min(860px, calc(100% - 110px)); }
+
+/* Expand / Lines / Regions mode buttons in the toolbar: at most one is on */
+.mode-buttons { display: flex; gap: 4px; }
+.mode-buttons .btn:disabled { opacity: 0.45; }
+.plot-tile canvas.mode-pan { cursor: grab; }
+.plot-tile canvas.mode-pan.panning { cursor: grabbing; }
+/* Expand: the crosshair with a magnifying glass */
+#plotCanvas.mode-zoom, .plot-tile canvas.mode-zoom { cursor: var(--zoom-cursor-image, zoom-in); }
+
+/* Folding instructions in a sidebar section */
+.instructions { margin: 2px 0 8px; font-size: 12px; color: var(--text-dim); }
+.instructions summary { cursor: pointer; color: var(--text); width: fit-content; }
+.instructions .panel-hint { margin: 6px 0 0; }
+
+/* Several spectra: one plot, or stacked / side-by-side panels sharing the wavelength axis */
+.plot-tiles { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.plot-tile { position: relative; min-width: 0; min-height: 0; }
+.plot-tile canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: var(--plot-cursor-image, crosshair); }
+.tile-name { display: none; position: absolute; top: 1px; left: 84px; right: 24px; font: 11px var(--mono, monospace); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.plot-tiles.multi .tile-name { display: block; }
+.plot-tiles.multi .plot-tile { border: 1px solid var(--border); }
+.plot-tiles.multi .plot-tile.current { border-color: var(--accent); }
+.plot-tiles.multi .plot-tile.follower:hover { border-color: var(--text-dim); }
+.layer-list .layer-name.pick { cursor: pointer; }
+.layer-list .layer-name.pick:hover { text-decoration: underline; }
+.undo-btn svg { display: block; margin: auto; }
+.undo-btn:disabled { opacity: 0.45; }
+
+/* Compact rows: the SPECTRUM facts on the Data tab, and the spectra in the OVERLAYS list */
+#infoList { gap: 0 12px; line-height: 1.35; }
+.layer-list { gap: 2px; }
+.layer-list li { padding: 1px 4px; min-height: 0; line-height: 1.25; flex-shrink: 0; }
+.layer-list input[type="color"] { height: 15px; }
+.layer-list .btn.icon { height: 17px; }
+/* At most six spectra in view; longer lists scroll */
+.layer-list { max-height: calc(6 * 17px + 5 * 2px + 2px); overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; scrollbar-width: thin; }
+
+/* Line measurements card: the spectrum each line was measured in, and folding to the latest line */
+.line-card .line-table.no-spec .spec-col { display: none; }
+.line-card .line-table .spec-col { text-align: left; max-width: 170px; overflow: hidden; text-overflow: ellipsis; font-family: var(--sans, inherit); font-size: 11px; }
+.line-card .card-fold { width: 20px; height: 18px; min-height: 0; font-size: 11px; margin-right: 4px; padding: 0; }
+.line-card.folded .line-table tbody tr:not(:last-child) { display: none; }
+.line-card.folded .line-card-note { display: none; }
+.line-card .line-table thead th { position: sticky; top: 0; z-index: 1; background: var(--deep); }
+/* The Spectrum list on the Data tab, when a file holds several spectra */
+#specSelect.spec-list { height: auto; padding: 2px; background-image: none; overflow-y: auto; scrollbar-width: thin; }
+#specSelect.spec-list option { padding: 1px 6px; line-height: 1.3; font-size: 12px; border-radius: 3px; }
+#specSelect.spec-list option:checked { background: color-mix(in srgb, var(--accent) 30%, var(--surface-2)); color: var(--text); }
+
+/* Line measurements card docked in the sidebar: full width, the table scrolls both ways */
+.line-dock:empty { display: none; }
+.line-dock { margin-top: 8px; }
+.phot-card.line-card.docked { position: static; width: 100%; min-width: 0; max-width: 100%; box-shadow: none; z-index: auto; }
+.line-card.docked .region-head { flex-wrap: wrap; row-gap: 4px; }
+.line-card.docked .region-title { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.line-card.docked .table-wrap { height: 200px; max-height: none; overflow: auto; }
+.line-card.docked.folded .table-wrap { height: auto; }
+.line-card.docked .line-card-note, .line-card.docked .line-card-note:empty { display: block; max-width: none; height: 4.5em; overflow: hidden; }
+
+/* Brighter secondary text in the Line measurements card */
+.line-card { --text-dim: #b9c2d3; }
+
+/* Remove (×) buttons: a bold teal cross */
+.btn.icon.remove-x { color: #2dd4bf; font-weight: 800; font-size: 14px; line-height: 1; }
+.btn.icon.remove-x:hover { color: #5eead4; }
+
+/* ---------- Merge FITS window (as in Mira MX) ---------- */
+.header-dialog.merge-dialog { width: min(1180px, calc(100vw - 32px)); height: min(86vh, 760px); }
+.merge-dialog .mosaic-options .check span { white-space: normal; }
+.merge-dialog .mosaic-body { grid-template-columns: minmax(0, 2.3fr) minmax(260px, 1fr); }
+.settings-included { margin: 0 0 10px; font-size: 12px; color: var(--text-dim); }
+.settings-included summary { cursor: pointer; color: var(--text); }
+.settings-included p { margin: 6px 0 0; line-height: 1.45; }
+.settings-included.merge-how { margin-top: 22px; }
+.merge-table td:nth-child(3) { white-space: normal; min-width: 180px; }
+.merge-table td:nth-child(4) { white-space: normal; }
+.merge-table tbody tr { cursor: default; }
+.merge-table tbody tr.off td:not(:first-child) { color: var(--text-dim); }
+.merge-table tbody tr.dragging { background: var(--surface-2); outline: 1px solid var(--accent); }
+.merge-table tbody tr.unusable td:nth-child(4) { font-style: italic; }
+.merge-move { display: flex; align-items: center; gap: 2px; }
+.merge-grip { cursor: grab; touch-action: none; user-select: none; padding: 0 4px; color: var(--text-dim); font-size: 14px; line-height: 1; }
+.merge-grip:active { cursor: grabbing; }
+.merge-move .btn.small { height: 20px; min-width: 20px; padding: 0 3px; font-size: 10px; }
+.merge-file { color: var(--text-dim); }
+.merge-becomes { color: var(--accent); }
+.unsaved-dot { margin-left: 5px; color: var(--accent); font-size: 9px; vertical-align: 1px; }
+
+/* Interpolating the wavelength calibration between arcs */
+.cal-trend { margin: 4px 0 2px; }
+.cal-arcs { list-style: none; margin: 4px 0 0; padding: 0; font-size: 12px; }
+.cal-arcs li { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 5px; margin-bottom: 4px; }
+.cal-arcs .arc-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.cal-arcs .arc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-arcs .arc-value { color: var(--text-dim); font-family: var(--mono); font-size: 11px; white-space: nowrap; }
+.cal-arcs .arc-missing { color: var(--danger, #e06c75); }
+.cal-arcs .arc-empty { border-style: dashed; color: var(--text-dim); }
+
+.kv [hidden] { display: none; }
+
+/* Printing (js/print.js): the plot is drawn for paper with these colors while its picture is made */
+:root.print-colors {
+  --plot-bg: #ffffff; --plot-grid: #e3e3e3; --plot-axis: #8a8a8a; --plot-text: #333333;
+  --plot-legend-bg: rgba(255, 255, 255, 0.92); --text: #1a1a1a; --plot-cursor: #2f5fb3;
+  --plot-zoom-fill: rgba(47, 95, 179, 0.10); --mark: #1d8a78; --line-mark: #7a3fc0; --continuum: #c2306f; --centroid-mark: #2b8a3e;
+}
+@media print {
+  .print-figure { margin: 0 0 8pt; break-inside: avoid; }
+  .print-figure figcaption { font-size: 9pt; color: #444; margin: 0 0 2pt; }
+  .print-image { width: 100%; }
+  .print-note { font-size: 8pt; color: #555; margin: 3pt 0 0; }
+}
+
+/* Header window: commands (from Mira MX) */
+.header-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.header-tools .tools-sep { width: 1px; align-self: stretch; margin: 2px 4px; background: var(--border); }
+.header-tools select { width: auto; max-width: 260px; height: 24px; font-size: 12px; }
+.header-tools .check { margin: 0; font-size: 12px; }
+.hdr-edited { flex: none; margin-left: 10px; align-self: center; font-weight: 500; line-height: 1.5; padding: 0 8px; border: 1px solid var(--warn); border-radius: 999px; color: var(--warn); font-size: 11px; }
+.header-editor { padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--bg); font-size: 12px; }
+.header-editor h3 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); }
+.hdr-ed-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.hdr-ed-row .field { margin: 0; }
+.hdr-ed-kw { flex: 0 0 110px; } .hdr-ed-type { flex: 0 0 140px; } .hdr-ed-value { flex: 2 1 200px; } .hdr-ed-comment { flex: 2 1 180px; }
+.header-editor input[type="text"] { width: 100%; height: 28px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font: 12px var(--mono); }
+.header-editor input:disabled { opacity: 0.5; }
+.hdr-ed-foot, .deg-buttons { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.hdr-ed-error { flex: 1; margin: 0; color: var(--error); }
+.deg-list, .deg-skipped { margin: 6px 0; padding-left: 18px; }
+.hdr-copy-wrap { overflow-x: auto; max-height: 40vh; overflow-y: auto; margin: 6px 0; }
+.hdr-copy { border-collapse: collapse; width: 100%; font-size: 12px; }
+.hdr-copy th, .hdr-copy td { text-align: left; padding: 3px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.hdr-copy th { color: var(--text-dim); font-weight: 600; position: sticky; top: 0; background: var(--surface); }
+.hdr-copy td:nth-child(3), .hdr-copy td:nth-child(4) { font-family: var(--mono); white-space: nowrap; }
+.hdr-copy tr.dim td { color: var(--text-dim); }
+.hdr-copy-warn { color: var(--warn, #d08a1e); margin: 6px 0; }
+.hdr-copy-sum { margin: 6px 0; font-weight: 600; }
+/* Delete becomes Delete? for the second click: the same width, so the row never rewraps */
+#hdrDelete { min-width: 5.4em; }
+.deg-list { list-style: none; padding-left: 0; }
+.deg-list li { margin: 3px 0; font-family: var(--mono); }
+.deg-list .deg-from, .deg-skipped { color: var(--text-dim); }
+.header-text .hdr-card { cursor: default; border-radius: 3px; }
+.header-text .hdr-card:hover { background: rgba(255, 255, 255, 0.04); }
+.header-text .hdr-card.selected { background: rgba(255, 190, 80, 0.16); box-shadow: inset 2px 0 0 var(--accent); }
+.cmp-summary { margin: 0 0 8px; color: var(--text-dim); font-family: var(--body, inherit); }
+.cmp-table { border-collapse: collapse; width: 100%; }
+.cmp-table th, .cmp-table td { padding: 2px 10px 2px 0; text-align: left; vertical-align: top; white-space: pre-wrap; }
+.cmp-table th { color: var(--text-dim); font-weight: 500; border-bottom: 1px solid var(--border); }
+.cmp-differ td { color: var(--warn); }
+.cmp-onlyA td, .cmp-onlyB td { color: #a9c8ff; }
+.cmp-status { color: var(--text-dim) !important; font-style: italic; }
+.cmp-missing { color: var(--text-dim); }
+
+/* The header window's ‹ › (step through the file's HDUs) */
+.hdr-step { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.hdr-step[hidden] { display: none; }
+.hdr-pos { min-width: 3.2em; text-align: center; font: 12px/1 var(--mono); color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.dialog-head h2#headerTitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+/* the filter box keeps room for its placeholder; a long title (several images open: the file's name is in it) is shortened with … instead */
+#headerSearch { flex: 1 1 12em; min-width: 10.5em; }
+/* the title: only the file's name is shortened (with …), so the HDU stays in view */
+.dialog-head h2#headerTitle { display: flex; }
+#headerTitle > span { flex: none; }
+#headerTitle > .hdr-file { flex: 0 1 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; }
+#headerDialog .dialog-head > .btn, #headerDialog .dialog-head > a, #headerDialog .hdr-step { flex: none; } /* the buttons keep their size; the title gives way */
+#headerDialog { width: min(1000px, calc(100vw - 32px)); } /* a little wider than the other windows: the title, filter box and buttons share its top row */
+
+/* Open… with its ▾ of recent files (the computer's own Open dialog, through the program's server; from Mira MX) */
+.open-split { gap: 0; }
+.open-split #openBtn:has(+ .recent-btn:not([hidden])) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.open-split .recent-btn { padding: 0 6px; border-left: 1px solid rgba(0, 0, 0, 0.25); border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.open-split .recent-btn .drop-caret { margin: 0; color: inherit; }
+.recent-panel { min-width: 300px; max-width: min(520px, calc(100vw - 32px)); }
+.recent-panel .recent-head { padding: 2px 8px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); }
+.recent-row { display: flex; align-items: stretch; gap: 2px; }
+.recent-row .drop-item { flex: 1; min-width: 0; flex-direction: column; align-items: flex-start; gap: 0; }
+.recent-row .recent-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-row .recent-folder { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--text-dim); }
+.recent-row.missing .recent-name { text-decoration: line-through; color: var(--text-dim); }
+.recent-row .recent-x { flex: none; width: 26px; border: 0; border-radius: 5px; background: none; color: var(--text-dim); cursor: pointer; font: inherit; }
+.recent-row .recent-x:hover, .recent-row .recent-x:focus-visible { background: var(--surface-2); color: var(--text); outline: none; }
+.recent-panel .recent-none { padding: 6px 8px; color: var(--text-dim); font-size: 12px; }
+.recent-panel .recent-clear { border-top: 1px solid var(--border); margin-top: 2px; padding-top: 6px; }
+
+/* Frame calibration and frame arithmetic (2-D frames) */
+#reducePanel .field-row, #crPanel .field-row, #arithPanel .field-row { gap: 8px; }
+#reducePanel .field input, #reducePanel .field select, #arithPanel .field input { width: 100%; min-width: 0; }
+#arithPanel .wide-field { flex: 1 1 auto; }
+.calib-sets { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.calib-set { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.calib-kind { flex: 0 0 34px; font-weight: 600; }
+.calib-what { flex: 1 1 auto; min-width: 0; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar .panel h3.panel-sub { margin: 12px 0 6px; font-size: 12px; font-weight: 600; }
+.arith-list { list-style: none; margin: 0 0 6px; padding: 0; font-size: 12px; }
+.arith-list li { display: flex; gap: 6px; align-items: baseline; padding: 1px 0; }
+.arith-list b { flex: 0 0 22px; }
+.arith-list span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); }
+
+/* Keyword plot */
+.header-dialog.kw-dialog { width: min(760px, calc(100vw - 32px)); height: fit-content; max-height: 94vh; }
+.kw-body { padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
+.kw-body .field-row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.kw-body .field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--text-dim); }
+.kw-body select { min-width: 220px; }
+.kw-canvas { width: 100%; height: 320px; background: var(--surface); border: 1px solid var(--border); border-radius: 4px; }
+
+/* Test connections */
+.header-dialog.net-dialog { width: min(980px, calc(100vw - 32px)); height: fit-content; max-height: 90vh; }
+.net-body { padding: 8px 12px 12px; overflow: auto; }
+.net-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.net-table th, .net-table td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.net-table td.verdict { color: var(--text-dim); padding-top: 0; }
+.net-table tr.ok td:first-child::before { content: "✓ "; color: var(--ok); }
+.net-table tr.bad td:first-child::before { content: "✕ "; color: var(--error); }
+
+/* Table window (js/table-view.js, shared with Mira MX, hosted in a dialog) */
+.header-dialog.table-dialog { width: min(1280px, calc(100vw - 24px)); height: min(88vh, 900px); }
+.table-dialog .dialog-head select { max-width: 360px; }
+.dialog-spacer { flex: 1; }
+.table-dialog-body { flex: 1; min-height: 0; display: flex; }
+.table-side { flex: none; width: 250px; padding: 10px 12px; border-right: 1px solid var(--border); overflow-y: auto; font-size: 12px; }
+.table-side h3 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); }
+.table-side .table-columns { grid-template-columns: minmax(0, 1fr); max-height: 260px; }
+.table-side .inline-field > span { min-width: 64px; }
+.table-spec { margin: 12px 0; padding-top: 10px; border-top: 1px solid var(--border); }
+.table-spec .panel-hint { margin-bottom: 8px; }
+.table-host { position: relative; flex: 1; min-width: 0; }
+.table-host .table-area { background: var(--surface); }
+/* Making images from events and marking positions on an image are Mira MX's */
+.table-host .table-make, .table-host .table-show { display: none; }
+.plot-axes .plot-row { width: 64px; height: 26px; }
+
+/* IFU cube section */
+.cube-view { position: relative; display: flex; justify-content: center; margin-bottom: 6px; background: var(--deep, #0b0e14); border: 1px solid var(--border); border-radius: 6px; }
+#cubeCanvas { display: block; width: 100%; aspect-ratio: 1; cursor: crosshair; image-rendering: pixelated; outline: none; }
+#cubeCanvas:focus-visible { box-shadow: 0 0 0 1px var(--accent); }
+.cube-info { min-height: 2.6em; margin: 0 0 8px; font-size: 11px; color: var(--text-dim); white-space: pre-line; }
+
+/* Other programs (SAMP) */
+.header-dialog.samp-dialog { width: min(640px, calc(100vw - 32px)); height: fit-content; }
+.samp-body { padding: 12px 16px 14px; }
+.samp-body h3 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); }
+.samp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+.samp-row .inline-field { flex: 1; margin: 0; }
+.samp-row .panel-hint { margin: 0; }
+
+/* ---------- Airmass planner (from Mira MX) ---------- */
+.header-dialog.planner-dialog { width: min(1080px, calc(100vw - 32px)); height: min(92vh, 900px); }
+.pl-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px; display: flex; flex-direction: column; gap: 10px; }
+.pl-inputs { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.2fr) minmax(0, 1fr); gap: 10px; }
+.pl-group { min-width: 0; margin: 0; padding: 8px 10px 10px; border: 1px solid var(--border); border-radius: var(--radius); display: flex; flex-wrap: wrap; align-items: end; gap: 8px 10px; }
+.pl-group legend { padding: 0 4px; font-size: 12px; font-weight: 600; color: var(--section-title); }
+.pl-field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--text-dim); min-width: 0; }
+.pl-field input, .pl-field select { min-width: 0; }
+.pl-field input[type="text"] { width: 12em; }
+.pl-field input[type="number"] { width: 6em; }
+.pl-field.pl-table-for select { min-width: 16em; max-width: 100%; }
+.pl-clear { align-self: flex-start; margin-top: 4px; }
+.pl-add-note { margin: 4px 0 0; font-size: 12px; overflow-wrap: anywhere; }
+.pl-add-note:empty { display: none; }
+.pl-add-note.error { color: var(--error); }
+.pl-wide { flex: 1 1 100%; }
+.pl-wide select { width: 100%; }
+.pl-custom { display: flex; flex-wrap: wrap; gap: 8px 10px; flex: 1 1 100%; }
+.pl-custom[hidden] { display: none; }
+.pl-add { display: flex; gap: 6px; flex: 1 1 100%; min-width: 0; }
+.pl-add input { flex: 1; min-width: 0; }
+.pl-targets { list-style: none; margin: 0; padding: 0; flex: 1 1 100%; display: grid; gap: 2px; max-height: 9.5em; overflow: auto; }
+.pl-targets li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto auto; align-items: center; gap: 8px; font-size: 12px; padding: 1px 0; }
+.pl-swatch { display: inline-block; width: 12px; height: 4px; border-radius: 2px; }
+.pl-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-coord { font-family: var(--mono); color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.pl-night { margin: 0; }
+.pl-plot { width: 100%; height: 300px; flex: none; border-radius: var(--radius); background: var(--deep); }
+.pl-summary { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 12.5px; color: var(--text-dim); }
+.pl-summary li .pl-swatch { margin-right: 6px; vertical-align: middle; }
+.pl-summary b { color: var(--text); font-weight: 600; }
+.pl-table-head { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; }
+.pl-table-wrap { flex: none; max-height: 34vh; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+.pl-table { border-collapse: collapse; width: 100%; font: 12px/1.35 var(--mono); font-variant-numeric: tabular-nums; }
+.pl-table th { position: sticky; top: 0; background: var(--surface-2); color: var(--text-dim); font-weight: 600; text-align: right; padding: 4px 8px; white-space: nowrap; }
+.pl-table td { text-align: right; padding: 2px 8px; white-space: nowrap; border-top: 1px solid var(--grid-line); }
+.pl-table tr.pl-day td { color: var(--text-dim); opacity: 0.55; }
+.pl-table tr.pl-twilight td { color: var(--text-dim); }
+.pl-table td.pl-good { color: var(--ok); font-weight: 600; }
+#plStatus.error { color: var(--error); }
+@media (max-width: 900px) { .pl-inputs { grid-template-columns: minmax(0, 1fr); } }
+.lc-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--separator); }
+.lc-foot .mosaic-status { margin: 0 auto 0 0; }
+
+/* Save, with its menu beside it (as in Mira MX) */
+.save-split #saveMain { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+
+/* Movable windows (js/dialog-move.js, from Mira MX): drag by the title bar, double-click it to center */
+.dialog-head.dialog-drag { cursor: move; touch-action: none; user-select: none; }
+.dialog-head.dialog-drag :is(button, input, select, textarea, a, label) { cursor: auto; }
+.dialog-head.dialog-drag button { cursor: pointer; }
+.dialog-head.dragging { cursor: grabbing; }
+.header-dialog.moved::backdrop { background: rgba(0, 0, 0, 0.15); }
+/* Windows are centered in the space below the toolbar (--toolbar-h, kept by dialog-move.js), never over its buttons */
+.header-dialog[open]:not(.moved) { inset: var(--toolbar-h, 0px) 0 0 0; }
+/* Floating (modeless) windows (Table, SAMP, Airmass planner): the plot and sidebar stay usable behind them */
+.header-dialog[data-floating][open]:not(:modal) { position: fixed; inset: var(--toolbar-h, 0px) 0 0 0; margin: auto; z-index: 200; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55); }
+
+/* The light theme (Settings › Theme, from Mira MX): the window and the plot in light colors */
+:root[data-theme="light"] {
+  --bg: #eef1f6; --surface: #ffffff; --surface-2: #f3f5f9; --border: #c3cad6; --separator: #d2d8e2;
+  --text: #182030; --text-dim: #566175; --section-title: #2a5c9e;
+  --accent-ink: #1a1405; --error: #c62828; --ok: #2e7d32; --warn: #a65200;
+  --hist-bar: #8a97b0; --hist-window: rgba(214, 140, 20, 0.18);
+  --deep: #ffffff; --checker-a: #e7ebf1; --checker-b: #f7f9fc;
+  --btn-hover-border: #9aa6ba; --btn-hover-bg: #e8edf5; --grid-line: #e1e6ee;
+  --plot-bg: #ffffff; --plot-grid: #e3e6ec; --plot-axis: #8a93a3; --plot-text: #3a4252;
+  --plot-legend-bg: rgba(255, 255, 255, 0.92); --plot-cursor: #2f5fb3; --plot-zoom-fill: rgba(47, 95, 179, 0.10);
+  --plot-error: rgba(176, 110, 0, 0.18); --sky-band: rgba(47, 95, 179, 0.14);
+  --mark: #1d8a78; --line-mark: #7a3fc0; --continuum: #c2306f; --centroid-mark: #2b8a3e;
+  --region: #2b8a3e; --line-fit: #1d8a78; --line-span: #b06e00;
+  color-scheme: light;
+}
+:root[data-theme="light"] .btn.toggle[aria-pressed="true"] { color: #8a5300; background: rgba(214, 140, 20, 0.14); border-color: #d08a1a; }
+:root[data-theme="light"] .table-area { --plot-bg: #ffffff; }
+:root[data-theme="light"] { scrollbar-color: #a8b2c4 var(--surface); }
+
+/* New file list (js/list-maker.js, from Mira MX) */
+.header-dialog.listmaker-dialog { width: min(980px, 94vw); height: fit-content; max-height: min(90vh, 760px); }
+.lm-body { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 12px 14px 14px; min-height: 0; }
+@media (max-width: 760px) { .lm-body { grid-template-columns: 1fr; } }
+.lm-browse, .lm-listpane { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.lm-pathbar { display: flex; gap: 6px; align-items: center; }
+.lm-pathbar select { flex: 0 0 auto; max-width: 104px; height: 28px; }
+.lm-pathbar #lmBrowse { flex: 0 0 auto; white-space: nowrap; }
+.lm-pathbar input { flex: 1; min-width: 0; height: 28px; font-family: var(--mono); font-size: 12px; }
+.lm-folder, .lm-entries { height: 340px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; background: color-mix(in srgb, var(--surface) 70%, transparent); }
+.lm-row-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 8px; border: 0; user-select: none; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); background: none; color: var(--text); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+.lm-row-item:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.lm-dir .lm-icon { color: var(--accent); width: 12px; }
+.lm-dir .lm-name { font-weight: 600; }
+.lm-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lm-size { color: var(--text-dim); font-variant-numeric: tabular-nums; font-size: 11.5px; white-space: nowrap; }
+.lm-empty { margin: 10px; color: var(--text-dim); font-size: 12px; list-style: none; }
+.lm-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.lm-note { margin-left: auto; color: var(--text-dim); font-size: 11.5px; }
+.lm-listhead { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--text-dim); font-weight: 600; }
+.lm-entries { margin: 0; padding: 0 0 0 0; list-style: decimal inside; }
+.lm-entries li:not(.lm-empty) { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); font-size: 12px; }
+.lm-path { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.lm-filepart { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lm-dirpart { color: var(--text-dim); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lm-body input[type="text"] { height: 28px; padding: 0 8px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; }
+.lm-btns { display: flex; gap: 2px; flex: 0 0 auto; }
+.btn.icon.tiny { width: 22px; height: 22px; font-size: 11px; padding: 0; }
+.lm-namefield { margin: 0; }
+.lm-message { margin: 0; min-height: 1.3em; font-size: 12px; color: var(--text-dim); }
+.lm-message.error { color: var(--error); }
+.lm-message.ok { color: var(--ok); }
+.field-row.data-actions { flex-wrap: wrap; row-gap: 6px; }
+
+/* FRAME DISPLAY (2-D frames): slit profile and Rotate and mirror */
+.frame-invert { align-self: flex-end; margin-bottom: 16px; flex: 0 0 auto; }
+.frame-profile { display: block; width: 100%; height: 110px; margin: 4px 0 8px; border: 1px solid var(--border); border-radius: 6px; }
+.frame-turns { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.frame-turns-label { flex: 1 0 100%; color: var(--text-dim); font-size: 12px; }
+
+/* Settings › Offline answers (js/answer-cache.js) */
+.cache-box { margin: 10px 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); }
+.cache-title { display: block; margin-bottom: 4px; color: var(--section-title); font-size: 12px; font-weight: 600; }
+.cache-box .settings-buttons { margin-bottom: 0; }
+
+/* ---------- Batch and Script windows (from Mira MX) ---------- */
+.batch-dialog .aavso-body, .script-dialog .aavso-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
+.batch-dialog .aavso-body input[type="text"], .script-dialog .aavso-body input[type="text"] { height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); color: var(--text); font: 12px var(--mono); width: 100%; box-sizing: border-box; }
+.batch-dialog .aavso-body input[type="text"]:focus, .script-dialog .aavso-body input[type="text"]:focus { outline: none; border-color: var(--accent); }
+.batch-dialog .solar-h, .script-dialog .solar-h { margin: 6px 0 0; font-size: 13px; font-weight: 600; color: var(--text); }
+.batch-dialog .solar-row, .script-dialog .solar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 12px; }
+.batch-dialog .solar-row input[type="number"] { width: 6em; height: 28px; padding: 0 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); color: var(--text); font: 12px var(--mono); }
+.header-dialog.batch-dialog { width: min(1040px, calc(100vw - 32px)); max-height: min(92vh, 860px); }
+.batch-body { gap: 10px; }
+.batch-cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 760px) { .batch-cols { grid-template-columns: minmax(0, 1fr); } }
+.batch-left { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.batch-right-col { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.batch-right { min-width: 0; padding: 4px 12px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.batch-body .solar-row .field, .script-body .solar-row .field { flex: 0 1 auto; flex-direction: row; align-items: center; text-align: left; margin-bottom: 0; }
+.batch-body .solar-row select { flex: 1; min-width: 0; height: 30px; }
+.batch-right .panel-hint { margin: 6px 0 10px; }
+.batch-filetext { display: block; margin: 0 0 8px; max-height: 300px; overflow: auto; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); font: 12px/1.45 var(--mono, ui-monospace, monospace); white-space: pre; color: var(--text); }
+.batch-body .solar-row input[type="text"] { width: auto; min-width: 5em; }
+.batch-name { display: flex; flex-direction: row; align-items: center; gap: 8px; font-size: 12px; color: var(--text-dim); }
+.batch-name input { flex: 1; }
+.batch-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 300px; overflow: auto; }
+.batch-step { display: flex; align-items: center; gap: 8px; padding: 5px 6px 5px 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); cursor: pointer; font-size: 12px; }
+.batch-step:hover { border-color: var(--btn-hover-border); }
+.batch-step.selected { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.batch-step:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.batch-step.off .batch-step-text { opacity: 0.5; text-decoration: line-through; }
+.batch-step-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.batch-step-text b { font-weight: 600; color: var(--text); }
+.batch-step-desc { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11px; }
+.batch-step-tools { display: flex; gap: 2px; }
+.batch-step-tools .btn.icon.small { width: 24px; height: 24px; padding: 0; font-size: 12px; }
+.batch-empty { font-size: 12px; color: var(--text-dim); padding: 6px 0; }
+.batch-fields { display: flex; flex-direction: column; gap: 8px; }
+.batch-fields .field { display: grid; grid-template-columns: minmax(8em, 40%) minmax(0, 1fr); align-items: center; gap: 8px; font-size: 12px; color: var(--text-dim); }
+.batch-fields .check { font-size: 12px; }
+.batch-fields select, .batch-fields input[type="number"] { width: 100%; min-width: 0; box-sizing: border-box; height: 28px; }
+.batch-fields input[type="number"] { padding: 0 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); color: var(--text); font: 12px var(--mono); }
+.batch-file { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.batch-file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px var(--mono); color: var(--text); }
+.batch-log { list-style: none; margin: 0; padding: 6px 8px; flex: 1; max-height: 340px; min-height: 8em; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--deep); font: 11.5px/1.45 var(--mono); color: var(--text-dim); }
+.batch-log:empty::before { content: 'The log of each run appears here.'; color: var(--text-dim); opacity: 0.7; font-family: var(--sans); }
+.batch-log li + li { margin-top: 4px; }
+.batch-log li[data-kind="ok"] { color: var(--text); }
+.batch-log li[data-kind="error"] { color: var(--error); }
+.batch-dialog progress, .script-dialog progress { width: 140px; }
+
+/* Script window */
+.header-dialog.script-dialog { width: min(1000px, calc(100vw - 32px)); height: min(90vh, 820px); max-height: none; }
+.script-body { gap: 8px; overflow: hidden; }
+.script-body .solar-row input[type="text"] { width: auto; }
+.script-gap { flex: 1; }
+.solar-row > .panel-hint { margin: 0; } /* centered in the row with the buttons beside it */
+.script-editor { flex: 3; min-height: 140px; display: flex; border: 1px solid var(--border); border-radius: var(--radius); background: var(--deep); overflow: hidden; }
+.script-editor:focus-within { border-color: var(--accent); }
+.script-lines { margin: 0; padding: 8px 6px 8px 8px; min-width: 2.5em; text-align: right; color: var(--row-num, var(--text-dim)); font: 12.5px/1.5 var(--mono); overflow: hidden; user-select: none; border-right: 1px solid var(--separator); white-space: pre; }
+.script-lines .bad { color: var(--error); font-weight: 700; }
+/* The editor: a transparent text box over a colored copy of its text (script-highlight.js) */
+.script-stack { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+.script-stack .script-hl, .script-stack .script-code { position: absolute; inset: 0; margin: 0; padding: 8px 10px; border: 0; font: 12.5px/1.5 var(--mono); tab-size: 2; white-space: pre; letter-spacing: 0; word-spacing: 0; }
+.script-hl { color: var(--text); pointer-events: none; overflow: hidden; }
+.script-hl code { display: block; width: max-content; min-width: 100%; font: inherit; }
+.script-code { width: 100%; height: 100%; resize: none; outline: none; background: transparent; color: transparent; caret-color: var(--text); overflow: auto; }
+.script-code::selection { background: rgba(127, 170, 255, 0.35); color: transparent; }
+.script-errline { position: absolute; left: 0; right: 0; height: 18.75px; background: rgba(255, 99, 99, 0.16); box-shadow: inset 3px 0 var(--error); pointer-events: none; }
+/* Colors of the common JavaScript palette (Visual Studio Code Dark+ and Light+) */
+.script-hl { --hl-comment: #6A9955; --hl-string: #CE9178; --hl-number: #B5CEA8; --hl-keyword: #569CD6; --hl-mira: #DCDCAA; }
+:root[data-theme="light"] .script-hl { --hl-comment: #008000; --hl-string: #A31515; --hl-number: #098658; --hl-keyword: #0000FF; --hl-mira: #795E26; }
+:root[data-theme="light"] .script-errline { background: rgba(198, 40, 40, 0.10); }
+.script-hl .t-comment { color: var(--hl-comment); }
+.script-hl .t-string { color: var(--hl-string); }
+.script-hl .t-number { color: var(--hl-number); }
+.script-hl .t-keyword, .script-hl .t-literal, .script-hl .t-punct { color: var(--hl-keyword); }
+.script-hl .t-mira { color: var(--hl-mira); }
+.script-console { flex: 2; min-height: 90px; overflow: auto; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--deep); font: 12px/1.45 var(--mono); color: var(--text); }
+.script-console:empty::before { content: 'What the script prints (console.log) appears here.'; color: var(--text-dim); opacity: 0.7; font-family: var(--sans); }
+.script-line { white-space: pre-wrap; overflow-wrap: anywhere; }
+.script-line[data-kind="warn"] { color: var(--warn); }
+.script-line[data-kind="error"] { color: var(--error); }
+.script-table-wrap { overflow-x: auto; margin: 4px 0; }
+.script-table { border-collapse: collapse; font-size: 11.5px; }
+.script-table th, .script-table td { padding: 2px 8px; border-bottom: 1px solid var(--separator); text-align: left; white-space: nowrap; }
+.script-table th { color: var(--text-dim); font-weight: 500; }
+.script-body .solar-row select { width: auto; flex: 0 1 auto; height: 30px; }
+
+/* The tool a click goes to (as in Mira MX): the crosshair with the tool's letter on a badge,
+   over the plot and over the frame, and the same letter on that tool's toolbar button */
+#plotCanvas[data-click-tool]:not(.panning):not(.selecting), #frameCanvas[data-click-tool] { cursor: var(--tool-cursor, crosshair); }
+.toolbar .btn[data-click-tag] { position: relative; }
+.toolbar .btn[data-click-tag]::after {
+  content: attr(data-click-tag); position: absolute; right: -3px; bottom: -4px; min-width: 9px; padding: 0 2px;
+  border-radius: 3px; background: #000; color: var(--cursor-color, #7fb4ff); border: 1px solid var(--cursor-color, #7fb4ff);
+  font: 700 9px/11px var(--sans, system-ui, sans-serif); text-align: center; pointer-events: none;
+}

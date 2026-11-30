@@ -1,0 +1,38 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Launch Mira MX Spec (Edge)",
+      "type": "msedge",
+      "request": "launch",
+      "url": "http://localhost:8652/",
+      "webRoot": "${workspaceFolder}",
+      "preLaunchTask": "serve"
+    },
+    {
+      "name": "Launch Mira MX Spec (Chrome)",
+      "type": "chrome",
+      "request": "launch",
+      "url": "http://localhost:8652/",
+      "webRoot": "${workspaceFolder}",
+      "preLaunchTask": "serve"
+    },
+    {
+      "name": "Launch with sample spectrum (Chrome)",
+      "type": "chrome",
+      "request": "launch",
+      "url": "http://localhost:8652/?file=samples/spectrum-linear.fits",
+      "webRoot": "${workspaceFolder}",
+      "preLaunchTask": "serve"
+    },
+    {
+      "name": "Run unit tests",
+      "type": "node",
+      "request": "launch",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["--test", "tests/spectrum.test.mjs", "tests/online.test.mjs", "tests/settings.test.mjs"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    }
+  ]
+}

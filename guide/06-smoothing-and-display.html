@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Smoothing and display · Mira MX Spec User’s Guide</title>
+<meta name="description" content="Mira MX Spec User’s Guide">
+<link rel="icon" type="image/png" sizes="32x32" href="img/favicon.png">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<div class="frame">
+<nav class="side" aria-label="Chapters">
+  <a class="brand" href="index.html"><img class="brand-logo" src="img/logo.png" alt="" width="32" height="32"><span><span class="brand-name">Mira MX Spec</span><span class="brand-sub">User’s Guide</span></span></a>
+  <details class="toc" open><summary>Chapters</summary><ol><li><a href="01-introduction.html"><span class="nav-num">1</span><span>Introduction</span></a></li><li><a href="02-getting-started.html"><span class="nav-num">2</span><span>Getting started</span></a></li><li><a href="03-the-mira-mx-spec-window.html"><span class="nav-num">3</span><span>The Mira MX Spec window</span></a></li><li><a href="04-viewing-spectra.html"><span class="nav-num">4</span><span>Viewing spectra</span></a></li><li><a href="05-zooming-and-panning.html"><span class="nav-num">5</span><span>Zooming and panning</span></a></li><li aria-current="page"><a href="06-smoothing-and-display.html"><span class="nav-num">6</span><span>Smoothing and display</span></a></li><li><a href="07-comparing-spectra.html"><span class="nav-num">7</span><span>Comparing spectra</span></a></li><li><a href="08-long-slit-extraction.html"><span class="nav-num">8</span><span>Long-slit extraction</span></a></li><li><a href="09-wavelength-calibration.html"><span class="nav-num">9</span><span>Wavelength calibration</span></a></li><li><a href="10-measuring-lines.html"><span class="nav-num">10</span><span>Measuring lines</span></a></li><li><a href="11-the-continuum.html"><span class="nav-num">11</span><span>The continuum</span></a></li><li><a href="12-online-data.html"><span class="nav-num">12</span><span>Online data</span></a></li><li><a href="13-saving-and-copying.html"><span class="nav-num">13</span><span>Saving and copying</span></a></li><li><a href="14-settings.html"><span class="nav-num">14</span><span>Settings</span></a></li><li><a href="15-keyboard-shortcuts.html"><span class="nav-num">15</span><span>Keyboard shortcuts</span></a></li><li><a href="16-troubleshooting.html"><span class="nav-num">16</span><span>Troubleshooting</span></a></li><li><a href="17-opening-and-saving-files.html"><span class="nav-num">17</span><span>Opening and saving files</span></a></li><li><a href="18-editing-the-fits-header.html"><span class="nav-num">18</span><span>Editing the FITS header</span></a></li><li><a href="19-working-with-2-d-frames.html"><span class="nav-num">19</span><span>Working with 2-D frames</span></a></li><li><a href="20-tables-and-ifu-cubes.html"><span class="nav-num">20</span><span>Tables and IFU cubes</span></a></li><li><a href="21-times-and-the-barycentric-correction.html"><span class="nav-num">21</span><span>Times and the barycentric correction</span></a></li><li><a href="22-planning-observations.html"><span class="nav-num">22</span><span>Planning observations</span></a></li><li><a href="23-working-with-other-programs.html"><span class="nav-num">23</span><span>Working with other programs</span></a></li><li><a href="24-batch-processing-and-scripts.html"><span class="nav-num">24</span><span>Batch processing and scripts</span></a></li><li><a href="appendix-a-how-measurements-are-made.html"><span class="nav-num">A</span><span>How measurements are made</span></a></li><li><a href="appendix-b-glossary.html"><span class="nav-num">B</span><span>Glossary</span></a></li><li><a href="appendix-c-acknowledgments.html"><span class="nav-num">C</span><span>Acknowledgments</span></a></li><li><a href="appendix-d-references.html"><span class="nav-num">D</span><span>References</span></a></li><li><a href="terms.html"><span class="nav-num">→</span><span>Index of terms</span></a></li></ol></details>
+</nav>
+<main id="main">
+<article class="chapter">
+<header class="chapter-head"><span class="eyebrow">Chapter 6</span><h1>Smoothing and display</h1></header>
+<nav class="on-page" aria-label="In this chapter"><span class="eyebrow">In this chapter</span><ol><li><a href="#smoothing">Smoothing</a></li><li><a href="#display">Display</a></li><li class="home-item"><a class="home-link" href="index.html" title="Back to the home page and the contents">⌂ Home</a></li></ol></nav>
+<div class="prose">
+<h2 id="smoothing"><a class="anchor" href="#smoothing" aria-label="Link to this section">#</a>Smoothing</h2>
+<figure id="figure-8"><a class="shot" href="img/smooth.webp"><img src="img/smooth.webp" width="2880" height="1800" alt="The galaxy&#x27;s Hα and [N II] lines smoothed by LOESS, degree 2, over 7 pixels. The original is drawn dimmed behind." loading="lazy"></a><figcaption><span class="fig-no">Figure 8</span> The galaxy's Hα and [N II] lines smoothed by LOESS, degree 2, over 7 pixels. The original is drawn dimmed behind.</figcaption></figure>
+<p>Click <strong>Smooth</strong> in the toolbar, or press <strong>S</strong>, to turn smoothing on or off; <strong>Enable Smoothing</strong> at the top of the section does the same. <span class="term-at" id="t93"></span> While it is on, the <strong>SMOOTHING</strong> section on the <strong>Tools</strong> tab sets how the current spectrum is smoothed: <span class="term-at" id="t94"></span></p>
+<div class="table-wrap"><table class="controls"><thead><tr><th scope="col">Method</th><th scope="col">What it does</th></tr></thead><tbody><tr><th scope="row"><strong>Boxcar</strong></th><td>The mean of the points in a window of the given width. <span class="term-at" id="t95"></span></td></tr><tr><th scope="row"><strong>Gaussian</strong></th><td>A Gaussian-weighted mean; the width is the Gaussian's full width at half maximum, in pixels. <span class="term-at" id="t96"></span></td></tr><tr><th scope="row"><strong>Savitzky–Golay</strong></th><td>A polynomial of order 2, 3, or 4 fitted to the window, which keeps the heights and widths of lines better than a boxcar. <span class="term-at" id="t97"></span></td></tr><tr><th scope="row"><strong>Running median</strong></th><td>The median of the window, which removes spikes such as cosmic rays. <span class="term-at" id="t98"></span></td></tr><tr><th scope="row"><strong>LOESS</strong></th><td>Locally weighted regression: around each point, a line (<strong>Degree</strong> 1) or a parabola (<strong>Degree</strong> 2) fitted to the window, with the nearer points given more weight. It follows curved stretches and the shapes of lines better than a boxcar. Tick <strong>Robust</strong> to fit again with points far from the curve given less weight, so that cosmic rays and other spikes are ignored. <span class="term-at" id="t99"></span><span class="term-at" id="t100"></span></td></tr></tbody></table></div>
+<p>Widths are in pixels (points); boxcar, Savitzky–Golay, median, and LOESS widths are odd, so an even width is raised by one. The errors are carried through the smoothing, and blank points stay blank. Turn on <strong>Show the original (dimmed)</strong> to draw the unsmoothed spectrum behind the smoothed one.</p>
+<p>When there are overlays, tick <strong>Apply to all spectra</strong> (dimmed while only one spectrum is open) to smooth every spectrum in the <strong>OVERLAYS</strong> list the same way, not just the current one. <span class="term-at" id="t101"></span> The overlays are then drawn and measured smoothed, and <strong>Show the original (dimmed)</strong> draws each one's unsmoothed spectrum behind it too.</p>
+<p>Everything downstream uses the smoothed spectrum: the cursor readout, the continuum fit, line measurements, and the saved files. A HISTORY line in a saved FITS file records the smoothing.</p>
+<h2 id="display"><a class="anchor" href="#display" aria-label="Link to this section">#</a>Display</h2>
+<p>The <strong>DISPLAY</strong> section sets how the spectrum is drawn: <span class="term-at" id="t102"></span></p>
+<div class="table-wrap"><table class="controls"><thead><tr><th scope="col">Setting</th><th scope="col">What it does</th></tr></thead><tbody><tr><th scope="row"><strong>Draw as</strong></th><td><strong>Line</strong> joins the points, <strong>Histogram (steps)</strong> draws each point as a flat step across its pixel, and <strong>Points</strong> draws a dot at each point. <span class="term-at" id="t103"></span></td></tr><tr><th scope="row"><strong>Error band (±1σ)</strong></th><td>Shades one error above and below the spectrum, when the file has errors. <span class="term-at" id="t104"></span></td></tr></tbody></table></div>
+<p>The smoothing and display choices, and the continuum settings of <a href="11-the-continuum.html">Chapter 11</a>, are remembered by the browser and come back the next time you start the program (<a href="14-settings.html">Chapter 14</a>).</p>
+</div>
+<nav class="pager" aria-label="Previous and next chapters">
+<a class="prev" href="05-zooming-and-panning.html"><span class="eyebrow">← Chapter 5</span><span>Zooming and panning</span></a>
+<a class="next" href="07-comparing-spectra.html"><span class="eyebrow">Chapter 7 →</span><span>Comparing spectra</span></a>
+</nav>
+</article>
+<footer class="foot"><span>Mira MX Spec User’s Guide · Version 1.0 · November 2026</span><a href="index.html">Contents</a><span class="copyright">Mira MX Spec is a trademark of Mirametrics, Inc. Copyright © 2026 Mirametrics, Inc.</span></footer>
+</main>
+</div>
+<script>
+// Keep the chapter list open on wide screens and folded on phones
+(function () {
+  var d = document.querySelector('details.toc');
+  var mq = window.matchMedia('(max-width: 880px)');
+  function set() { if (d) d.open = !mq.matches; }
+  set(); mq.addEventListener ? mq.addEventListener('change', set) : mq.addListener(set);
+})();
+// Served by Mira MX Spec's own server: keep it running while the guide is open
+if (window.EventSource && /^(127\.0\.0\.1|localhost)$/.test(location.hostname)) new EventSource('/alive?guide');
+</script>
+</body>
+</html>

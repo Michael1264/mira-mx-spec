@@ -1,0 +1,20 @@
+{
+  "name": "mira-mx-spec",
+  "version": "0.1.0",
+  "description": "Mira MX Spec: an HTML5 / JavaScript viewer for astronomical spectra in FITS files",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test tests/spectrum.test.mjs tests/online.test.mjs tests/settings.test.mjs tests/header.test.mjs tests/local-files.test.mjs tests/cosmic.test.mjs tests/frames.test.mjs tests/time.test.mjs tests/table.test.mjs tests/ifu.test.mjs tests/samp.test.mjs tests/planner.test.mjs tests/fileio.test.mjs tests/windows.test.mjs tests/frame2d.test.mjs tests/horizons.test.mjs tests/answer-cache.test.mjs tests/batch.test.mjs tests/program.test.mjs",
+    "samples": "node tools/make_samples.mjs",
+    "testset": "node tools/make_testset.mjs",
+    "build": "node tools/build-executables.mjs",
+    "installer": "node tools/build-installer.mjs",
+    "protect": "node tools/protect.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "UNLICENSED"
+}

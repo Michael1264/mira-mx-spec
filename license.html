@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mira MX Spec license</title>
+  <link rel="icon" type="image/png" href="img/logo.png">
+  <style>
+    :root { --bg: #0e131c; --panel: #161d2a; --border: #2a3446; --text: #e6e9ef; --dim: #9aa5b8; --accent: #ffbe50; --good: #5ed39a; --bad: #ff7a7a; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 16px; }
+    main { width: min(560px, 100%); background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 28px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 17px; margin-bottom: 18px; }
+    .brand img { width: 28px; height: 28px; }
+    h1 { font-size: 21px; margin: 0 0 8px; }
+    p { margin: 0 0 14px; color: var(--dim); }
+    .code { display: flex; align-items: center; gap: 10px; margin: 6px 0 20px; }
+    .code output { font: 600 17px/1 ui-monospace, Consolas, "Courier New", monospace; letter-spacing: 0.04em; color: var(--text); background: #0b1018; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+    button, label.btn, a.btn { display: inline-block; font: inherit; font-weight: 600; border-radius: 8px; padding: 9px 14px; border: 1px solid var(--border); background: #212a3a; color: var(--text); cursor: pointer; text-decoration: none; }
+    label.btn.primary, a.btn.primary { background: var(--accent); color: #1b1404; border-color: var(--accent); }
+    button:hover, label.btn:hover, a.btn:hover, select:hover { filter: brightness(1.1); }
+    .request { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 20px; }
+    .request label { color: var(--dim); }
+    select { font: inherit; font-weight: 600; color: var(--text); background: #0b1018; border: 1px solid var(--border); border-radius: 8px; padding: 9px 10px; cursor: pointer; }
+    .status { min-height: 1.5em; margin-top: 16px; }
+    .status.good { color: var(--good); }
+    .status.bad { color: var(--bad); }
+    .small { font-size: 13px; }
+    .small a { color: var(--accent); }
+    .small a:hover { color: #ffd68f; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="brand"><img src="img/logo.png" alt=""><span>Mira MX Spec</span></div>
+    <h1 id="title">A license is needed</h1>
+    <p id="message">Checking the license…</p>
+    <div id="licenseUI">
+      <p>This computer’s code:</p>
+      <div class="code">
+        <output id="machine">—</output>
+        <button type="button" id="copy">Copy</button>
+      </div>
+      <p>To get or renew a license, email this code to Mirametrics with your purchase. You will receive a license file (ending in <code>.mira-license</code>); install it here.</p>
+      <div class="request">
+        <label for="length">License length</label>
+        <select id="length">
+          <option value="18 weeks">18 weeks</option>
+          <option value="36 weeks">36 weeks</option>
+          <option value="1 year" selected>1 year</option>
+        </select>
+        <button type="button" id="emailBtn">Email request…</button>
+        <button type="button" id="copyEmailBtn">Copy request</button>
+      </div>
+      <label class="btn primary">Install license file…<input type="file" id="file" accept=".mira-license,.json,text/plain" hidden></label>
+    </div>
+    <div id="demoUI" hidden>
+      <a class="btn primary" id="buyBtn" href="#" target="_blank" rel="noopener">Buy Mira MX Spec</a>
+    </div>
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+    <p class="small"><a href="guide/index.html" target="mira-spec-guide">User's Guide</a></p>
+    <p class="small">Mira MX Spec is a trademark of Mirametrics, Inc. Copyright © 2026 Mirametrics, Inc.</p>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    // Where the demo's "Buy Mira MX Spec" button goes. TODO (Mirametrics): set your store URL.
+    const STORE_URL = 'https://www.mirametrics.com/';
+    const TITLES = {
+      missing: 'A license is needed',
+      expired: 'Your license has ended',
+      'other-computer': 'This license is for another computer',
+      invalid: 'This license can’t be used',
+      'not-yet': 'This license hasn’t started yet',
+      'demo-expired': 'Your demo has ended',
+    };
+    function show(s) {
+      const demo = !!s.demo;
+      $('licenseUI').hidden = demo;
+      $('demoUI').hidden = !demo;
+      $('title').textContent = TITLES[s.state] ?? (demo ? 'Mira MX Spec demo' : 'Mira MX Spec license');
+      $('message').textContent = s.message;
+      if (demo) { $('buyBtn').href = STORE_URL; return; }
+      $('machine').textContent = s.machine ?? '—';
+    }
+    // Keep Mira's server running while this page is open (it stops itself when no Mira page is open)
+    try { new EventSource('/alive'); } catch { /* not served by Mira */ }
+    fetch('/license', { cache: 'no-store' }).then((r) => r.json()).then((s) => {
+      // Licensed already (for example, installed in another tab), or a demo still within its dates: go to Mira
+      if (s.state === 'valid' || s.state === 'expiring' || s.state === 'demo') { location.replace('/'); return; }
+      show(s);
+    }).catch(() => { $('message').textContent = 'The program is not running. Start Mira MX Spec again.'; });
+    $('copy').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText($('machine').textContent); $('status').textContent = 'Code copied.'; $('status').className = 'status good'; }
+      catch { $('status').textContent = 'Select the code and copy it.'; $('status').className = 'status'; }
+    });
+    // Where customers email their license request. TODO (Mirametrics): set your real address here.
+    const MIRAMETRICS_EMAIL = 'licenses@mirametrics.com';
+    function requestEmail() {
+      const code = $('machine').textContent, length = $('length').value;
+      const subject = 'Mira MX Spec license request';
+      const body = `Please create a Mira MX Spec license for this computer.\n\nComputer code: ${code}\nLicense length: ${length}\n\nName:\n(Add any purchase or order details here.)\n`;
+      return { subject, body };
+    }
+    // The code loads a moment after the page; don't build a request without it
+    function haveCode() {
+      if (/^MIRA-/.test($('machine').textContent)) return true;
+      $('status').textContent = 'The computer code is still loading; try again in a moment.';
+      $('status').className = 'status';
+      return false;
+    }
+    $('emailBtn').addEventListener('click', () => {
+      if (!haveCode()) return;
+      const { subject, body } = requestEmail();
+      location.href = `mailto:${MIRAMETRICS_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    });
+    $('copyEmailBtn').addEventListener('click', async () => {
+      if (!haveCode()) return;
+      const { subject, body } = requestEmail();
+      const text = `To: ${MIRAMETRICS_EMAIL}\nSubject: ${subject}\n\n${body}`;
+      try {
+        await navigator.clipboard.writeText(text);
+        $('status').textContent = `Request copied. Paste it into an email to ${MIRAMETRICS_EMAIL} and send it.`;
+        $('status').className = 'status good';
+      } catch {
+        $('status').textContent = `Email ${MIRAMETRICS_EMAIL} with your computer code (${$('machine').textContent}) and the length you want (${$('length').value}).`;
+        $('status').className = 'status';
+      }
+    });
+    $('file').addEventListener('change', async (e) => {
+      const f = e.target.files[0];
+      e.target.value = '';
+      if (!f) return;
+      const st = $('status');
+      try {
+        const text = await f.text();
+        const r = await fetch('/license', { method: 'POST', headers: { 'X-Mira-Viewer': '1', 'Content-Type': 'text/plain' }, body: text });
+        const s = await r.json();
+        if (s.error) { st.textContent = s.error; st.className = 'status bad'; return; }
+        if (s.state === 'valid' || s.state === 'expiring') {
+          st.textContent = `${s.message} Starting Mira MX Spec…`; st.className = 'status good';
+          setTimeout(() => location.replace('/'), 900);
+        } else { show(s); st.textContent = s.message; st.className = 'status bad'; }
+      } catch (err) { st.textContent = `The license could not be installed: ${err.message}`; st.className = 'status bad'; }
+    });
+  </script>
+</body>
+</html>

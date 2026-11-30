@@ -1,0 +1,292 @@
+@charset "utf-8";
+/* Mira MX Spec User's Guide — in the style of the Mira MX User's Guide:
+   cool paper, navy headings (#1F4E79, as in the Word guide), names on screen in
+   bold teal (#0F766E), and the app's amber as the one signal hue.
+   Layout: a fixed chapter rail on the left, a single reading column on the right.
+
+   Fonts: Calibri where it is installed (Windows, Office); elsewhere (Mac, Linux,
+   phones) Carlito, a free font with exactly Calibri's letter widths, from fonts/.
+   File names, folders, and keywords are in Courier Prime, tightened by 0.05 em. */
+@font-face { font-family: "Carlito"; font-style: normal; font-weight: 400; font-display: swap; src: local("Carlito"), url("fonts/Carlito-Regular.ttf") format("truetype"); }
+@font-face { font-family: "Carlito"; font-style: normal; font-weight: 700; font-display: swap; src: local("Carlito Bold"), local("Carlito-Bold"), url("fonts/Carlito-Bold.ttf") format("truetype"); }
+@font-face { font-family: "Carlito"; font-style: italic; font-weight: 400; font-display: swap; src: local("Carlito Italic"), local("Carlito-Italic"), url("fonts/Carlito-Italic.ttf") format("truetype"); }
+@font-face { font-family: "Carlito"; font-style: italic; font-weight: 700; font-display: swap; src: local("Carlito Bold Italic"), local("Carlito-BoldItalic"), url("fonts/Carlito-BoldItalic.ttf") format("truetype"); }
+@font-face { font-family: "Courier Prime"; font-style: normal; font-weight: 400; font-display: swap; src: local("Courier Prime"), local("CourierPrime-Regular"), url("fonts/CourierPrime-Regular.ttf") format("truetype"); }
+@font-face { font-family: "Courier Prime"; font-style: normal; font-weight: 700; font-display: swap; src: local("Courier Prime Bold"), local("CourierPrime-Bold"), url("fonts/CourierPrime-Bold.ttf") format("truetype"); }
+:root {
+  --paper: #f5f7fa;
+  --surface: #ffffff;
+  --ink: #18202c;
+  --muted: #586374;
+  --rule: #dbe1e9;
+  --link: #0563c1; /* hyperlink blue, as in Word */
+  --signal: #a8660f;
+  --signal-soft: #fbf1e1;
+  --code-bg: #eef2f7;
+  --shadow: 0 1px 2px rgba(24, 32, 44, 0.06), 0 8px 24px rgba(24, 32, 44, 0.06);
+  --teal: #0f766e;
+  --heading: #1F4E79;
+  --display: Calibri, Carlito, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --body: Calibri, Carlito, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, "Courier New", monospace;
+  --measure: 68ch;
+  /* Word-style sizes: body 11 pt, Heading 1 18 pt, Heading 2 15 pt, Heading 3 12 pt */
+  --step--1: 10pt;
+  --step-0: 11pt;
+  --step-1: 12pt;
+  --step-2: 15pt;
+  --step-3: 18pt;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0d1117; --surface: #141a23; --ink: #e2e6ed; --muted: #97a1b2; --rule: #253041;
+    --link: #6cb6ff; --teal: #4fd1c5; --heading: #9cc3ec; --signal: #ffbe50; --signal-soft: #2a2213; --code-bg: #1b2330;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #0d1117; --surface: #141a23; --ink: #e2e6ed; --muted: #97a1b2; --rule: #253041;
+  --link: #6cb6ff; --teal: #4fd1c5; --heading: #9cc3ec; --signal: #ffbe50; --signal-soft: #2a2213; --code-bg: #1b2330;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: 16px; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 var(--step-0)/1.5 var(--body);
+}
+a { color: var(--link); text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; border-radius: 2px; }
+img { max-width: 100%; height: auto; display: block; }
+
+/* ---------- frame ---------- */
+.frame {
+  display: grid;
+  grid-template-columns: 17.5rem minmax(0, 1fr);
+  min-height: 100vh;
+}
+.side {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  align-self: start;
+  height: 100vh;
+  overflow-y: auto;
+  padding-block: 1.5rem 2rem;
+  padding-left: max(1.25rem, env(safe-area-inset-left, 0px));
+  padding-right: 1rem;
+  border-right: 1px solid var(--rule);
+  background: var(--surface);
+}
+main {
+  min-width: 0;
+  padding-block: 2.5rem 2rem;
+  padding-left: max(16px, env(safe-area-inset-left, 0px), 3vw);
+  padding-right: max(16px, env(safe-area-inset-right, 0px), 3vw);
+}
+
+/* ---------- brand ---------- */
+.brand-logo { flex: none; width: 2rem; height: 2rem; }
+.brand { display: flex; gap: 0.7rem; align-items: center; text-decoration: none; color: var(--ink); margin-bottom: 1.5rem; }
+.brand-mark {
+  flex: none; width: 2rem; height: 2rem; border-radius: 50%;
+  border: 2px solid var(--signal);
+  background:
+    linear-gradient(var(--signal), var(--signal)) center / 2px 60% no-repeat,
+    linear-gradient(var(--signal), var(--signal)) center / 60% 2px no-repeat;
+}
+.brand-name { display: block; font: 600 1.05rem/1.15 var(--display); letter-spacing: 0.01em; }
+.brand-sub { display: block; font: 500 0.72rem/1.3 var(--display); text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); }
+
+/* ---------- chapter rail ---------- */
+.toc summary {
+  font: 600 0.72rem/1 var(--display); text-transform: uppercase; letter-spacing: 0.14em; color: var(--muted);
+  cursor: pointer; list-style: none; padding: 0.4rem 0;
+}
+.toc summary::-webkit-details-marker { display: none; }
+.toc ol { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; gap: 1px; }
+.toc a {
+  display: grid; grid-template-columns: 1.9rem 1fr; gap: 0.3rem; align-items: baseline;
+  padding: 0.32rem 0.5rem; border-radius: 6px; text-decoration: none; color: var(--ink);
+  font: 500 0.92rem/1.3 var(--display);
+}
+.toc a:hover { background: var(--code-bg); }
+.nav-num { font: 500 0.78rem/1 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.toc li[aria-current="page"] a { background: var(--signal-soft); box-shadow: inset 2px 0 0 var(--signal); }
+.toc li[aria-current="page"] .nav-num { color: var(--signal); }
+
+/* ---------- type ---------- */
+.eyebrow { display: block; font: 600 0.75rem/1.2 var(--display); text-transform: uppercase; letter-spacing: 0.14em; color: var(--signal); }
+h1, h2, h3, h4 { font-family: var(--display); font-weight: 600; line-height: 1.15; text-wrap: balance; color: var(--heading); }
+h1 { font-size: var(--step-3); font-weight: 700; margin: 0.35rem 0 0; }
+h2 { font-size: var(--step-2); font-weight: 700; margin: 2.2rem 0 0.6rem; padding-top: 0.9rem; border-top: 1px solid var(--rule); }
+h3 { font-size: var(--step-1); font-weight: 700; margin: 1.6rem 0 0.4rem; }
+h4 { font-size: var(--step-0, 1rem); font-weight: 700; font-style: italic; margin: 1.3rem 0 0.3rem; }
+h2, h3, h4 { position: relative; scroll-margin-top: 1rem; }
+.anchor { position: absolute; left: -1.1em; opacity: 0; color: var(--muted); text-decoration: none; font-weight: 500; }
+h2:hover .anchor, h3:hover .anchor, h4:hover .anchor, .anchor:focus-visible { opacity: 1; }
+h2 .anchor { top: 0.9rem; }
+h1, h2, h3, h4 { line-height: 1.25; }
+
+.chapter, .home { max-width: calc(var(--measure) + 4rem); }
+.chapter-head { margin-bottom: 1.5rem; }
+.prose { max-width: var(--measure); }
+p { margin: 0 0 1rem; }
+strong { font-weight: 700; color: var(--teal); }
+.lede { font-size: var(--step-0); color: var(--muted); max-width: var(--measure); }
+
+kbd, code {
+  font-family: var(--mono); font-size: 0.86em; font-variant-numeric: tabular-nums;
+  background: var(--code-bg); border-radius: 4px; padding: 0.08em 0.36em;
+}
+/* File names, folders and FITS keywords: the code font in the text color, without a box */
+/* Courier Prime, tightened (0.6 em wide letters, pulled in 0.05 em) */
+code.name { font-family: "Courier Prime", "Courier New", Courier, monospace; letter-spacing: -0.05em; background: none; padding: 0; border-radius: 0; font-size: 1em; color: inherit; overflow-wrap: anywhere; }
+code.name.nb { white-space: nowrap; overflow-wrap: normal; }
+th code.name { font-weight: 700; }
+kbd { border: 1px solid var(--rule); border-bottom-width: 2px; color: var(--ink); white-space: nowrap; }
+
+ul, ol { padding-left: 1.4rem; margin: 0 0 1.1rem; }
+li { margin: 0.3rem 0; }
+li::marker { color: var(--muted); }
+ol.steps { list-style: none; counter-reset: step; padding-left: 0; }
+ol.steps > li { counter-increment: step; display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: 0.4rem; }
+ol.steps > li::before {
+  content: counter(step); font: 600 0.82rem/1.9 var(--mono); color: var(--signal);
+  width: 1.7rem; height: 1.7rem; text-align: center; border: 1.5px solid var(--signal); border-radius: 50%;
+}
+ul.examples { list-style: none; padding-left: 0; display: grid; gap: 0.4rem; }
+
+/* ---------- in this chapter ---------- */
+.on-page { margin: 0 0 2rem; padding: 0.9rem 1rem; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); max-width: var(--measure); }
+.on-page ol { list-style: none; padding: 0; margin: 0.5rem 0 0; display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; }
+.on-page li { margin: 0; }
+.on-page a { font: 400 var(--step-0)/1.4 var(--display); }
+.on-page .home-item { margin-left: auto; }
+.on-page.only-home { display: flex; justify-content: flex-end; padding: 0; border: 0; background: none; margin-bottom: 1.2rem; }
+
+/* ---------- figures ---------- */
+figure { margin: 1.6rem 0 1.8rem; }
+.shot { display: block; border-radius: 8px; overflow: hidden; border: 1px solid var(--rule); box-shadow: var(--shadow); background: #0b0e14; }
+figure { max-width: var(--fig-w, 100%); }
+figcaption { margin-top: 0.6rem; font-size: var(--step--1); color: var(--muted); line-height: 1.5; text-align: left; }
+figure.narrow figcaption { width: min(18rem, calc(100vw - 2rem)); max-width: none; }
+.fig-no { font: 600 0.75rem/1 var(--display); text-transform: uppercase; letter-spacing: 0.1em; color: var(--ink); margin-right: 0.35rem; }
+
+/* ---------- notes, tables, definitions ---------- */
+.note { margin: 1.4rem 0; padding: 0.85rem 1rem; border-left: 3px solid var(--signal); background: var(--signal-soft); border-radius: 0 6px 6px 0; }
+.note p { margin: 0; }
+.note-label { display: block; font: 600 0.72rem/1 var(--display); text-transform: uppercase; letter-spacing: 0.14em; color: var(--signal); margin-bottom: 0.35rem; }
+
+.table-wrap { overflow-x: auto; margin: 1.2rem 0 1.6rem; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); }
+/* Tables one point smaller than the text, as in the Word guide */
+table { border-collapse: collapse; width: 100%; font-size: var(--step--1); line-height: 1.4; }
+th, td { text-align: left; vertical-align: top; padding: 0.55rem 0.8rem; border-bottom: 1px solid var(--rule); }
+thead th { font: 600 0.74rem/1.2 var(--display); text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); background: var(--code-bg); }
+tbody tr:last-child > * { border-bottom: 0; }
+tbody th { font-weight: 700; font-family: var(--display); }
+table.keys tbody th { white-space: nowrap; }
+table.keys tbody th { width: 1%; }
+.sep { color: var(--muted); }
+.key-word { font: 400 0.9rem/1 var(--body); color: var(--muted); }
+
+.defs { margin: 1rem 0; display: grid; gap: 0; }
+.defs > div { display: grid; grid-template-columns: minmax(10rem, 15rem) minmax(0, 1fr); gap: 0.4rem 1.4rem; padding: 0.85rem 0; border-top: 1px solid var(--rule); }
+.defs > div:last-child { border-bottom: 1px solid var(--rule); }
+.defs dt { font: 700 var(--step-0)/1.4 var(--display); }
+.defs dd { margin: 0; }
+
+/* ---------- pager and footer ---------- */
+.pager { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 3rem; max-width: var(--measure); }
+.pager a {
+  display: grid; gap: 0.3rem; padding: 0.9rem 1rem; border: 1px solid var(--rule); border-radius: 8px;
+  background: var(--surface); text-decoration: none; color: var(--ink); font: 700 var(--step-1)/1.25 var(--display);
+}
+.pager a:hover { border-color: var(--link); }
+.pager .next { text-align: right; }
+.foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem; margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--rule); color: var(--muted); font: 500 0.85rem/1.4 var(--display); max-width: calc(var(--measure) + 4rem); }
+.foot .copyright { flex-basis: 100%; font-size: 0.78rem; font-weight: 400; }
+
+/* ---------- home ---------- */
+.hero { padding-bottom: 2rem; border-bottom: 1px solid var(--rule); }
+.hero h1 { margin-bottom: 0.8rem; }
+.start { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.4rem; }
+.button {
+  display: inline-block; padding: 0.6rem 1rem; border-radius: 6px; text-decoration: none;
+  font: 600 0.95rem/1.2 var(--display); background: var(--link); color: var(--paper); border: 1px solid var(--link);
+}
+.button.quiet { background: transparent; color: var(--link); }
+.contents h2 { border-top: 0; padding-top: 0; margin-top: 2rem; }
+.chapter-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: 0.9rem; }
+.chapter-list > li { margin: 0; padding: 1rem 1.1rem; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); min-width: 0; }
+.ch { display: grid; grid-template-columns: 2.2rem minmax(0, 1fr); align-items: baseline; text-decoration: none; color: var(--ink); }
+.ch-num { font: 500 1rem/1 var(--mono); color: var(--signal); }
+.ch-name { font: 700 var(--step-1)/1.25 var(--display); }
+.ch:hover .ch-name { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.18em; }
+.chapter-list ul { list-style: none; padding: 0 0 0 2.2rem; margin: 0.5rem 0 0; }
+.chapter-list ul li { margin: 0.15rem 0; font-size: 0.93rem; line-height: 1.35; }
+
+/* ---------- index of terms ---------- */
+.letters { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 1rem 0 1.5rem; }
+.letters a { font: 600 0.9rem/1 var(--mono); padding: 0.4rem 0.55rem; border: 1px solid var(--rule); border-radius: 5px; text-decoration: none; background: var(--surface); }
+.terms { columns: 2 18rem; column-gap: 2.5rem; }
+.terms section { break-inside: avoid-column; }
+.terms h2 { font-size: var(--step-2); margin: 0 0 0.4rem; padding-top: 0.6rem; }
+.terms ul { list-style: none; padding: 0; margin: 0 0 1.2rem; }
+.terms li { margin: 0.2rem 0; line-height: 1.4; break-inside: avoid; }
+.terms li ul { margin: 0.1rem 0 0.3rem 1.1rem; font-size: 0.94rem; }
+.term { font-weight: 600; }
+.refs { font: 500 0.85rem/1 var(--mono); }
+
+/* ---------- narrow screens ---------- */
+@media (max-width: 880px) {
+  .frame { display: block; }
+  .side {
+    position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--rule);
+    padding-block: 1rem;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  .brand { margin-bottom: 0.6rem; }
+  .toc summary { padding: 0.5rem 0; }
+  .toc summary::after { content: " ▾"; }
+  .toc[open] summary::after { content: " ▴"; }
+  main { padding-block: 1.6rem 1.5rem; }
+  .anchor { display: none; }
+  .defs > div { grid-template-columns: minmax(0, 1fr); }
+  .pager { grid-template-columns: 1fr; }
+  .pager .next { text-align: left; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}
+
+/* ---------- control tables and the file-list example ---------- */
+table.controls tbody th { width: 30%; min-width: 9rem; }
+table.controls tbody th strong { color: var(--teal); }
+.example { margin: 1.2rem 0 1.6rem; }
+.example figcaption { margin: 0 0 0.5rem; }
+.example pre {
+  margin: 0; overflow-x: auto; padding: 0.9rem 1rem; border: 1px solid var(--rule); border-radius: 8px;
+  background: var(--code-bg); font: 400 10pt/1.6 var(--mono);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.example pre code { background: none; padding: 0; font-size: inherit; }
+.example-note { margin-top: 0.6rem; font-size: var(--step--1); color: var(--muted); }
+
+/* Copyright notice at the end of the home page */
+.notice { margin-top: 2.5rem; padding-top: 1.25rem; border-top: 1px solid var(--rule, rgba(127,127,127,0.3)); font-size: 0.85rem; max-width: 46rem; }
+.notice h2 { font-size: 1rem; border-top: 0; padding-top: 0; margin: 0 0 0.6rem; }
+.notice p { margin: 0 0 0.6rem; color: var(--muted, inherit); }
+
+/* ---------- Mira MX Spec additions ---------- */
+th[scope="row"] strong, th[scope="row"] { color: var(--teal); }
+th[scope="row"] a strong { color: var(--teal); }
+table.controls.multi tbody th { width: 22%; }
+.term-at { scroll-margin-top: 4rem; }
+ol.steps > li > span { min-width: 0; }
