@@ -858,3 +858,5 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 /* The Frame calibration window's fields: the label over its control, as in Mira MX */
 .cal-dialog .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 0; min-width: 0; font-size: 12px; color: var(--text-dim); }
 .cal-dialog .field > span { color: var(--text-dim); font-size: 12px; }
+/* A long setting wraps in the Settings window instead of running out of its box */
+.gear-popover .check { white-space: normal; height: auto; min-height: 28px; }

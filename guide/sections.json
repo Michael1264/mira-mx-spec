@@ -118,7 +118,9 @@
   "Online data services": "appendix-c-acknowledgments.html#online-data-services",
   "Fonts": "appendix-c-acknowledgments.html#fonts",
   "Trademarks": "appendix-c-acknowledgments.html#trademarks",
-  "Moment maps": "09-tables-and-ifu-cubes.html#moment-maps"
+  "Moment maps": "09-tables-and-ifu-cubes.html#moment-maps",
+  "The Frame calibration window": "10-working-with-2-d-frames.html#the-frame-calibration-window",
+  "Calibrating the open frame": "10-working-with-2-d-frames.html#calibrating-the-open-frame"
  },
  "chapters": {
   "1. Introduction": "01-introduction.html",
