@@ -7,7 +7,7 @@
 
 import { computeStats, computeLimits } from './stats.js';
 import { getDisplayLUT } from './colormaps.js';
-import { getStretchTable, STRETCH_TABLE_SIZE } from './stretch.js';
+import { getStretchTable, equalizeTable, STRETCH_TABLE_SIZE } from './stretch.js';
 
 export class FrameView {
   /**
@@ -33,15 +33,49 @@ export class FrameView {
      */
     this.overlay = null;
     /** How the values become colors: scale limits (computeLimits' modes), stretch, color map, inverted. */
-    this.display = { scale: 'zscale', stretch: 'linear', colormap: 'gray', invert: false };
+    this.display = { scale: 'zscale', stretch: 'linear', colormap: 'gray', invert: false, boost: false, contrast: 1, brightness: 0 };
+    /** Left-drag changes the contrast and brightness too (the right button always does). */
+    this.mouseAdjust = false;
+    /** Called with {contrast, brightness, done} while a drag changes them. */
+    this.onAdjust = null;
+    /** Called with the mouse event on every move over the frame (for the magnifier), and null when it leaves. */
+    this.onPointer = null;
+    /** The square of the region histogram: {d0, s0, n} in dispersion and spatial pixels, or null. */
+    this.regionBox = null;
     /** The limits used for the frame shown: {min, max}. */
     this.limits = null;
     new ResizeObserver(() => this.draw()).observe(canvas);
-    canvas.addEventListener('mousemove', (e) => this._hover(e));
-    canvas.addEventListener('mouseleave', () => this.onHover?.(null));
+    canvas.addEventListener('mousemove', (e) => { this._hover(e); this.onPointer?.(this.frame && !this._drag ? e : null); });
+    canvas.addEventListener('mouseleave', () => { this.onHover?.(null); this.onPointer?.(null); });
     canvas.addEventListener('click', (e) => {
+      if (this._dragged) { this._dragged = false; return; } // the end of a contrast drag, not a click
       const p = this._at(e);
       if (p) this.onClick?.(p);
+    });
+    // Contrast and brightness by mouse (as Mira MX): up and down for the contrast, left and right for the brightness
+    canvas.addEventListener('contextmenu', (e) => { if (this.frame) e.preventDefault(); });
+    canvas.addEventListener('mousedown', (e) => {
+      if (!this.frame || !(e.button === 2 || (e.button === 0 && this.mouseAdjust))) return;
+      e.preventDefault();
+      this._drag = { x: e.clientX, y: e.clientY, c0: this.display.contrast, b0: this.display.brightness, moved: false };
+      const move = (ev) => {
+        const d = this._drag;
+        if (!d) return;
+        const dx = ev.clientX - d.x, dy = ev.clientY - d.y;
+        if (!d.moved && Math.hypot(dx, dy) < 3) return;
+        d.moved = true;
+        this.onAdjust?.(adjustByDrag(d.c0, d.b0, dx, dy, this.canvas.clientWidth || 1, this.canvas.clientHeight || 1));
+      };
+      const up = (ev) => {
+        window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up);
+        const d = this._drag;
+        this._drag = null;
+        if (!d?.moved) return;
+        this._dragged = ev.button === 0; // a left-button drag is followed by a click
+        setTimeout(() => { this._dragged = false; }, 0);
+        this.onAdjust?.({ ...adjustByDrag(d.c0, d.b0, ev.clientX - d.x, ev.clientY - d.y, this.canvas.clientWidth || 1, this.canvas.clientHeight || 1), done: true });
+      };
+      window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
     });
   }
 
@@ -51,12 +85,34 @@ export class FrameView {
     this.image = frame ? this._render(frame) : null;
     this.cols = null;
     this.draw();
+    this.onFrame?.(true);
   }
 
-  /** Change how the frame is shown (any of scale, stretch, colormap, invert) and draw it again. */
+  /** Change how the frame is shown (any of scale, stretch, colormap, invert, boost, contrast, brightness) and draw it again. */
   setDisplay(o) {
+    const changed = Object.keys(o).some((k) => this.display[k] !== o[k]);
     Object.assign(this.display, o);
-    if (this.frame) { this.image = this._render(this.frame); this.draw(); }
+    if (this.frame && (changed || !this.image)) { this.image = this._render(this.frame); this.draw(); }
+  }
+
+  /** Outline the square of the region histogram ({d0, s0, n}, the lowest pixels), or null. */
+  setRegionBox(box) {
+    this.regionBox = box;
+    this.draw();
+  }
+
+  /** Screen pixels per frame pixel, across (dispersion) and up (spatial), as the frame is drawn. */
+  get pixelScale() {
+    const a = this.area;
+    const { from, to } = this.cols ?? { from: 0, to: this.nDisp };
+    return { sx: a.w / (to - from || 1), sy: a.h / (this.nSpat || 1) };
+  }
+
+  /** Where frame pixel (d, s) (its center) is drawn, in canvas CSS pixels. */
+  screenOf(d, s) {
+    const a = this.area;
+    const { from, to } = this.cols ?? { from: 0, to: this.nDisp };
+    return { x: a.x + ((d + 0.5 - from) / (to - from)) * a.w, y: a.y + a.h - ((s + 0.5) / this.nSpat) * a.h };
   }
 
   /**
@@ -68,6 +124,7 @@ export class FrameView {
     const w = this.waveValues ?? this.frame.wave.values;
     this.cols = { from: fractionalIndex(w, x0) + 0.5, to: fractionalIndex(w, x1) + 0.5 };
     this.draw();
+    this.onFrame?.(false);
   }
 
   setAperture(ap) {
@@ -106,8 +163,15 @@ export class FrameView {
     if (this._statsFor !== data) { this._stats = computeStats(data); this._statsFor = data; }
     const { min, max } = computeLimits(this._stats, this.display.scale);
     this.limits = { min, max };
-    const lut = getDisplayLUT(this.display.colormap, this.display.invert);
-    const table = getStretchTable(this.display.stretch), top = STRETCH_TABLE_SIZE - 1;
+    const dsp = this.display;
+    const lut = getDisplayLUT(dsp.colormap, dsp.invert, dsp.contrast ?? 1, dsp.brightness ?? 0);
+    let table;
+    if (dsp.boost) {
+      const key = `${min}:${max}`;
+      if (this._eqFor !== data || this._eqKey !== key) { this._eq = equalizeTable(data, min, max); this._eqFor = data; this._eqKey = key; }
+      table = this._eq;
+    } else table = getStretchTable(dsp.stretch);
+    const top = STRETCH_TABLE_SIZE - 1;
     const nD = this.nDisp, nS = this.nSpat;
     const off = document.createElement('canvas');
     off.width = nD; off.height = nS;
@@ -187,6 +251,7 @@ export class FrameView {
     if (this.arcPoints?.length) this._drawArcPoints(a, from, to);
     if (this.badPixels?.length) this._drawBadPixels(a, from, to);
     if (this.cosmicMarks?.length) this._drawCosmicMarks(a, from, to);
+    if (this.regionBox) this._drawRegionBox(a, from, to);
   }
 
   /** Circle the cosmic rays removed: [{d, s, r}] in dispersion and spatial pixels; null for none. */
@@ -201,6 +266,22 @@ export class FrameView {
     this.draw();
   }
 }
+
+/** The square of the region histogram, outlined. */
+FrameView.prototype._drawRegionBox = function (a, from, to) {
+  const { ctx } = this;
+  const b = this.regionBox, nS = this.nSpat;
+  const sx = a.w / (to - from), sy = a.h / nS;
+  const x0 = a.x + (b.d0 - from) * sx, x1 = a.x + (b.d0 + b.n - from) * sx;
+  const y1 = a.y + a.h - b.s0 * sy, y0 = a.y + a.h - (b.s0 + b.n) * sy;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(a.x, a.y, a.w, a.h); ctx.clip();
+  ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--plot-cursor').trim() || '#7fb4ff';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 3]);
+  ctx.strokeRect(Math.round(x0) + 0.5, Math.round(y0) + 0.5, Math.max(1, Math.round(x1 - x0)), Math.max(1, Math.round(y1 - y0)));
+  ctx.restore();
+};
 
 /** The bad pixels of the pixel mask: each pixel filled in red (at least 2 screen pixels, so single ones show when zoomed out). */
 FrameView.prototype._drawBadPixels = function (a, from, to) {
@@ -316,4 +397,14 @@ export function fractionalIndex(w, x) {
     if ((w[mid] < x) === asc) lo = mid; else hi = mid;
   }
   return lo + (x - w[lo]) / (w[hi] - w[lo]);
+}
+
+/**
+ * Contrast and brightness after a drag of (dx, dy) screen pixels on a view w × h, from c0 and b0 (as Mira MX):
+ * a drag across the whole width moves the brightness by 2, up multiplies the contrast by e³ per height.
+ */
+export function adjustByDrag(c0, b0, dx, dy, w, h) {
+  const contrast = Math.min(10, Math.max(0, Math.max(0.05, c0) * Math.exp((-3 * dy) / h)));
+  const brightness = Math.min(1, Math.max(-1, b0 + (2 * dx) / w));
+  return { contrast: Math.round(contrast * 100) / 100, brightness: Math.round(brightness * 100) / 100 };
 }

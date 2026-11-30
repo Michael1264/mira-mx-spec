@@ -37,7 +37,7 @@ export const SIDEBAR_TABS = { data: 'Data', tools: 'Tools', analyze: 'Analyze', 
 export const PROCESS_SECTIONS = ['reducePanel', 'pmPanel', 'combinePanel', 'crPanel', 'arithPanel', 'batchPanel'];
 /** Every sidebar section (each can be folded). */
 export const SIDEBAR_SECTIONS = [
-  'dataPanel', 'cubePanel', 'infoPanel', 'displayPanel', 'framePanel', 'overlayPanel', 'printPanel', 'cursorReadoutPanel',
+  'dataPanel', 'cubePanel', 'infoPanel', 'displayPanel', 'framePanel', 'inspectPanel', 'overlayPanel', 'printPanel', 'cursorReadoutPanel',
   'extractPanel', 'calPanel', 'smoothPanel', 'centroidPanel',
   'contPanel', 'linePanel', 'kwplotPanel',
   'reducePanel', 'pmPanel', 'combinePanel', 'crPanel', 'arithPanel', 'batchPanel',
@@ -109,6 +109,23 @@ export const SCHEMA = {
   frameColormap: [oneOf(['gray', 'heat', 'cool', 'viridis', 'inferno', 'turbo', 'cubehelix']), 'gray'],
   frameInvert: [bool(), false],
   frameProfile: [bool(), true],
+  frameBoost: [bool(), false],
+  frameContrast: [number(0, 10), 1],
+  frameBrightness: [number(-1, 1), 0],
+  frameMouseAdjust: [bool(), false],
+  // FRAME INSPECTION: row and column plots, pixel table, magnifier, region histogram (from Mira MX)
+  inspectRowcol: [bool(), false],
+  inspectRowcolLog: [bool(), false],
+  inspectRowcolStep: [oneOf(['normal', 'step']), 'normal'],
+  inspectTable: [bool(), false],
+  inspectTableSize: [number(5, 9, { integer: true }), 5],
+  inspectMag: [bool(), false],
+  inspectMagZoom: [number(3, 25, { integer: true }), 5],
+  inspectMagSize: [oneOf(['s', 'm', 'l']), 'm'],
+  inspectHist: [bool(), false],
+  inspectHistWidth: [number(15, 100, { integer: true }), 25],
+  inspectHistScale: [oneOf(['linear', 'log']), 'linear'],
+  inspectInSidebar: [bool(), false],
   askUnsaved: [bool(), true],
   rectMethod: [oneOf(['bilinear', 'bicubic']), 'bilinear'],
   // Cosmic rays (L.A.Cosmic) in 2-D frames; gain and read noise 0 = from the header

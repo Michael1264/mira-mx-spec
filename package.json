@@ -6,7 +6,7 @@
   "private": true,
   "scripts": {
     "start": "node server.js",
-    "test": "node --test tests/spectrum.test.mjs tests/online.test.mjs tests/settings.test.mjs tests/header.test.mjs tests/local-files.test.mjs tests/cosmic.test.mjs tests/frames.test.mjs tests/time.test.mjs tests/table.test.mjs tests/ifu.test.mjs tests/samp.test.mjs tests/planner.test.mjs tests/fileio.test.mjs tests/windows.test.mjs tests/frame2d.test.mjs tests/horizons.test.mjs tests/answer-cache.test.mjs tests/batch.test.mjs tests/program.test.mjs tests/pixmask.test.mjs tests/combine-files.test.mjs tests/calibration.test.mjs",
+    "test": "node --test tests/spectrum.test.mjs tests/online.test.mjs tests/settings.test.mjs tests/header.test.mjs tests/local-files.test.mjs tests/cosmic.test.mjs tests/frames.test.mjs tests/time.test.mjs tests/table.test.mjs tests/ifu.test.mjs tests/samp.test.mjs tests/planner.test.mjs tests/fileio.test.mjs tests/windows.test.mjs tests/frame2d.test.mjs tests/horizons.test.mjs tests/answer-cache.test.mjs tests/batch.test.mjs tests/program.test.mjs tests/pixmask.test.mjs tests/combine-files.test.mjs tests/calibration.test.mjs tests/frame-inspect.test.mjs",
     "samples": "node tools/make_samples.mjs",
     "testset": "node tools/make_testset.mjs",
     "build": "node tools/build-executables.mjs",
