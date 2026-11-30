@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import {
   defaultSettings, validateSettings, serializeSettings, parseSettingsFile, settingsFileName, SIDEBAR_SECTIONS, SIDEBAR_TABS, SCHEMA,
 } from '../js/settings.js';
-import { normalizeColor, cursorCss, CURSOR_PRESETS, DEFAULT_CURSOR_COLOR } from '../js/cursor.js';
+import { normalizeColor, cursorCss, adjustBadgeSvg, ADJUST_TAG, CURSOR_PRESETS, DEFAULT_CURSOR_COLOR } from '../js/cursor.js';
 import { HELP_TOPICS, guideHref } from '../js/help.js';
 import { LICENSE_TEXT, PRIVACY_TEXT } from '../js/legal.js';
 
@@ -60,6 +60,12 @@ test('cursor colors', () => {
   assert.match(tagged, />M<\/text>/);
   assert.doesNotMatch(tagged, /L30\.8 30\.8/);
   assert.match(cursorCss('#ff0000', { tag: 'A' }), /16 16, crosshair$/);
+  // Mouse adjust's badge: a half-filled circle (an arc filled to its diameter), no letter, falling back to the move cursor
+  const adjust = decodeURIComponent(cursorCss('#ff0000', { tag: ADJUST_TAG }));
+  assert.match(adjust, /<path d="M[\d.]+ [\d.]+A3\.4 3\.4 0 0 0 [\d.]+ [\d.]+Z" fill="#ff0000"\/>/);
+  assert.doesNotMatch(adjust, /<text/);
+  assert.match(adjust, /16 16, move$/);
+  assert.match(adjustBadgeSvg('#ff0000'), /^<svg[^>]*width="12" height="12".*A3\.4 3\.4.*<\/svg>$/);
 });
 
 test('the sidebar sections and help topics are in the page and the guide', () => {

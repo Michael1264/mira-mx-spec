@@ -37,7 +37,8 @@ export function normalizeColor(value) {
  * SVG markup of the crosshair in a color; with zoom, a magnifying glass with a
  * + in its lower right corner (the Expand cursor). With `tag` (a letter), a
  * small badge in the lower-right corner names the tool a click goes to, as in
- * Mira MX; the badge takes the place of the magnifying glass.
+ * Mira MX; the badge takes the place of the magnifying glass. With ADJUST_TAG,
+ * the badge is a half-filled circle instead of a letter: Mouse adjust is on.
  */
 export function cursorSvg(color, { zoom = false, tag = '' } = {}) {
   const c = normalizeColor(color) ?? DEFAULT_CURSOR_COLOR;
@@ -50,7 +51,7 @@ export function cursorSvg(color, { zoom = false, tag = '' } = {}) {
     + `<path d="${arms}" stroke="#000" stroke-opacity="0.7" stroke-width="3.5" stroke-linecap="round" fill="none"/>`
     + `<path d="${arms}" stroke="${c}" stroke-width="1.5" stroke-linecap="round" fill="none"/>`
     + `<circle cx="${m}" cy="${m}" r="0.9" fill="${c}" stroke="#000" stroke-opacity="0.7" stroke-width="0.8"/>`
-    + (tag ? badge(c, tag) : zoom ? magnifier(c) : '')
+    + (tag === ADJUST_TAG ? adjustBadge(c) : tag ? badge(c, tag) : zoom ? magnifier(c) : '')
     + '</svg>';
 }
 
@@ -75,8 +76,35 @@ function badge(c, tag) {
     + `<text x="${x + w / 2}" y="${y + 9}" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="${t.length > 1 ? 8 : 9.5}" font-weight="700" fill="${c}">${escapeXml(t)}</text>`;
 }
 
+/** The tag for Mouse adjust: its badge is a small half-filled circle (contrast and brightness), as in Mira MX. */
+export const ADJUST_TAG = 'adjust';
+
+/** The half-filled circle, outlined in black like the arms, centered on (x, y). */
+function halfCircle(c, x, y, r) {
+  const half = `M${x} ${y - r}A${r} ${r} 0 0 0 ${x} ${y + r}Z`;
+  return `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="#000" stroke-opacity="0.7" stroke-width="2.6"/>`
+    + `<path d="${half}" fill="${c}"/>`
+    + `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="${c}" stroke-width="1.1"/>`;
+}
+
+/** The Mouse adjust badge of the cursor: the half-filled circle on the dark rounded box of the letter badges. */
+function adjustBadge(c) {
+  const w = 11, h = 11.5, x = SIZE - 0.5 - w, y = 19.5;
+  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2.5" fill="#000" fill-opacity="0.78" stroke="${c}" stroke-opacity="0.55" stroke-width="0.8"/>`
+    + halfCircle(c, x + w / 2, y + h / 2, 3.4);
+}
+
+/** SVG of the Mouse adjust badge alone (12 x 12), for the badge beside the Mouse adjust control. */
+export function adjustBadgeSvg(color) {
+  const c = normalizeColor(color) ?? DEFAULT_CURSOR_COLOR;
+  return '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12">'
+    + `<rect x="0.5" y="0.5" width="11" height="11" rx="2.5" fill="#000" fill-opacity="0.85" stroke="${c}" stroke-opacity="0.8" stroke-width="0.8"/>`
+    + halfCircle(c, 6, 6, 3.4)
+    + '</svg>';
+}
+
 /** CSS `cursor` value for the crosshair (with a tool's badge when `tag` is given), falling back to the system crosshair. */
 export function cursorCss(color, { zoom = false, tag = '' } = {}) {
   const uri = `data:image/svg+xml,${encodeURIComponent(cursorSvg(color, { zoom, tag }))}`;
-  return `url("${uri}") ${HOT} ${HOT}, ${zoom ? 'zoom-in' : 'crosshair'}`;
+  return `url("${uri}") ${HOT} ${HOT}, ${zoom ? 'zoom-in' : tag === ADJUST_TAG ? 'move' : 'crosshair'}`;
 }
