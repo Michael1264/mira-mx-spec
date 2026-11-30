@@ -79,7 +79,7 @@ import { rectifyFrame, rectifiedFITS } from './rectify.js';
 import { solutionCards, readSolution, keptCards } from './wavehdr.js';
 import { imageHDU, writeFITSFile } from './fits-hdu-writer.js';
 import { canMerge, hduKind } from './fits-merge.js';
-import { CURSOR_PRESETS, DEFAULT_CURSOR_COLOR, cursorCss, normalizeColor } from './cursor.js';
+import { ADJUST_TAG, CURSOR_PRESETS, DEFAULT_CURSOR_COLOR, adjustBadgeSvg, cursorCss, normalizeColor } from './cursor.js';
 import { SCHEMA, STORAGE_KEY, OLD_STORAGE_KEY, STARTUP_KEY, startupRecord, openingSettings, defaultSettings, validateSettings, serializeSettings, settingsFileName, parseSettingsFile } from './settings.js';
 import { LICENSE_TEXT, PRIVACY_TEXT } from './legal.js';
 import { initBatchPanel } from './batch-panel.js';
@@ -1589,13 +1589,22 @@ var toolCursorKey = ''; // var: may be read before this line runs, at start-up
 function updateToolCursor() {
   let p, f;
   try { p = plotClickTool(); f = frameClickTool(); } catch { return; } // at start-up, before the tools are set up
-  const key = `${p?.tag ?? ''}|${f?.tag ?? ''}|${settings.cursorColor}`;
+  // Mouse adjust takes the frame's drags: its badge (a half-filled circle) goes on the frame's cursor, and beside
+  // the Mouse adjust control, while it is on
+  const adjusting = !!mouseAdjust; // (var: undefined until it is set up)
+  const fc = adjusting ? { tag: ADJUST_TAG } : f;
+  const key = `${p?.tag ?? ''}|${fc?.tag ?? ''}|${f?.tag ?? ''}|${settings.cursorColor}`;
   if (key === toolCursorKey) return;
   toolCursorKey = key;
-  for (const [canvas, t] of [[$('plotCanvas'), p], [$('frameCanvas'), f]]) {
+  for (const [canvas, t] of [[$('plotCanvas'), p], [$('frameCanvas'), fc]]) {
     if (!canvas) continue;
     if (t) { canvas.style.setProperty('--tool-cursor', cursorCss(settings.cursorColor, { tag: t.tag })); canvas.dataset.clickTool = t.tag; }
     else { canvas.style.removeProperty('--tool-cursor'); delete canvas.dataset.clickTool; }
+  }
+  const adjustLabel = $('frameMouseAdjust')?.closest('label');
+  if (adjustLabel) {
+    adjustLabel.classList.toggle('adjust-on', adjusting);
+    if (adjusting) adjustLabel.setAttribute('aria-description', 'Drags on the frame go to Mouse adjust'); else adjustLabel.removeAttribute('aria-description');
   }
   for (const b of [els.linesBtn, els.regionsBtn, els.calBtn, els.extractBtn]) {
     const t = p?.button === b ? p : f?.button === b ? f : null;
@@ -3481,6 +3490,7 @@ function showFrameAdjust() {
   $('frameMouseAdjust').checked = mouseAdjust;
   frameView.mouseAdjust = mouseAdjust;
   els.framePane.classList.toggle('mouse-adjust', mouseAdjust);
+  updateToolCursor();
 }
 for (const id of ['frameScale', 'frameStretch', 'frameColormap', 'frameInvert', 'frameBoost', 'frameProfileOn']) {
   $(id).addEventListener('change', () => {
@@ -5644,6 +5654,7 @@ function setCursorColor(value, { save = true } = {}) {
   root.setProperty('--cursor-color', color);
   root.setProperty('--plot-cursor-image', cursorCss(color));
   root.setProperty('--zoom-cursor-image', cursorCss(color, { zoom: true }));
+  root.setProperty('--adjust-badge-image', `url("data:image/svg+xml,${encodeURIComponent(adjustBadgeSvg(color))}")`);
   updateToolCursor();
   let preset = false;
   const swatches = document.querySelectorAll('#cursorSwatches .swatch');
