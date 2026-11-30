@@ -50,6 +50,7 @@ const number = (min, max, { integer = false } = {}) => ({
   describe: `${integer ? 'a whole number' : 'a number'} from ${min} to ${max}`,
 });
 const color = () => ({ check: (v) => normalizeColor(v) ?? undefined, describe: 'a color such as #7fb4ff' });
+const object = () => ({ check: (v) => (v && typeof v === 'object' && !Array.isArray(v) ? structuredClone(v) : undefined), describe: 'a list of names and values' });
 const sections = () => ({
   check: (v) => (Array.isArray(v) && v.every((x) => typeof x === 'string') ? SIDEBAR_SECTIONS.filter((s) => v.includes(s)) : undefined),
   describe: 'a list of section names',
@@ -153,10 +154,12 @@ export const SCHEMA = {
   calTrendKey: [oneOf(['time', 'airmass']), 'time'],
   calTrendOrder: [number(1, 6, { integer: true }), 1],
   calTrendBeyond: [oneOf(['nearest', 'extrapolate']), 'nearest'],
+  // The Frame calibration window's choices (as Mira MX's Image calibration window), and its flats normalized along the dispersion
+  calibration: [object(), { method: 'clipped-median', sigma: 3, flatMethod: 'one', smooth: 64, flatNorm: 'dispersion', scaleDarks: true, saturation: null, minFlat: 0.05, normBias: true, normDark: false, darkOptimize: false, variance: true, gain: null, readNoise: null, shutterFrom: 'auto', shutterSmooth: 32, fringeLights: '', fringeSmooth: 128, use: { bias: true, dark: true, flat: true, shutter: false, fringe: false }, overscan: { mode: 'none', order: 3, pieces: 4, biassec: '', trimsec: '' }, mask: { use: false, method: 'interp' }, debayer: { make: 'off', method: 'bilinear', pattern: 'header' }, roles: {} }],
 };
 
 export function defaultSettings() {
-  return Object.fromEntries(Object.entries(SCHEMA).map(([k, [, d]]) => [k, Array.isArray(d) ? [...d] : d]));
+  return Object.fromEntries(Object.entries(SCHEMA).map(([k, [, d]]) => [k, d && typeof d === 'object' ? structuredClone(d) : d]));
 }
 
 /**

@@ -413,8 +413,14 @@
         <p class="panel-hint">Calibrating, cleaning, combining and reducing 2-D frames, and running steps on many files. <strong>FRAME CALIBRATION</strong>, <strong>COMBINE FRAMES</strong> and <strong>BATCH AND SCRIPTS</strong> work without a frame open; the others appear when a 2-D frame is open.</p>
       </div>
 
-      <section class="panel" id="reducePanel" data-tab="process" hidden>
+      <section class="panel" id="reducePanel" data-tab="process">
         <h2>Frame calibration</h2>
+        <p class="panel-hint">A night's frames: master bias, dark and flat frames made from a folder and every light calibrated, each saved as a FITS file of its own, as in Mira MX.</p>
+        <div class="field-row actions">
+          <button class="btn primary small" id="calibWindowBtn" type="button" title="Open the Frame calibration window: choose a folder of frames (or a Mira File List), say what each frame type is, and make master bias, dark and flat frames (in Masters folders) and calibrated frames (in Calibrated folders), with overscan, scaled darks, one- or two-step flats, shutter and fringe corrections, and a variance image">Calibrate frames…</button>
+        </div>
+        <div id="calibFrameBox" hidden>
+        <h3 class="panel-sub">The open frame</h3>
         <p class="panel-hint">Bias, dark and flat frames for the 2-D frame, the same size as it. Choose several of a kind to combine them into a master; each master is corrected by the ones before it.</p>
         <div class="calib-sets">
           <div class="calib-set"><span class="calib-kind">Bias</span><span class="calib-what" id="calibBiasWhat">none</span><button class="btn small" type="button" id="calibBias" title="Choose the bias (zero) frames: one master bias, or several to combine">Choose…</button><button class="btn small icon" type="button" id="calibBiasClear" aria-label="Clear the bias" title="Clear the bias" hidden>✕</button></div>
@@ -433,6 +439,7 @@
         <div class="field-row actions">
           <button class="btn small" id="calibSave" type="button" title="Save the calibrated frame as FITS, with its whole header and CALSTAT and HISTORY saying what was done" disabled>Save calibrated frame…</button>
           <button class="btn small" id="calibSaveMasters" type="button" title="Save each master frame (bias, dark, flat) as a FITS file of its own" disabled>Save masters…</button>
+        </div>
         </div>
       </section>
 
@@ -808,6 +815,152 @@
     <span class="status-left"><span class="busy-ind" id="busy" hidden><span class="spinner" aria-hidden="true"></span><span id="busyText"></span><progress id="busyBar" max="1" value="0"></progress></span><span id="status" role="status" aria-live="polite">Ready</span></span>
     <span class="hint" id="hintText">Open a FITS file to begin</span>
   </footer>
+
+  <dialog id="calDialog" data-floating class="header-dialog red-dialog cal-dialog" aria-labelledby="calTitle">
+    <form method="dialog" class="dialog-head">
+      <h2 id="calTitle">Frame calibration</h2>
+      <span class="dialog-sub" id="calSub"></span>
+      <button class="btn icon" value="close" aria-label="Close">✕</button>
+    </form>
+    <div class="red-body cal-body">
+      <div class="red-side">
+        <h3 class="red-h">1. Images</h3>
+        <div class="red-row">
+          <button class="btn small primary" id="calFolder" type="button" title="Choose the folder of the night: every FITS file in it and its subfolders is listed, and the masters and calibrated images are saved in it. With Mira MX Spec running from its own program, this is your computer’s folder dialog (any browser); otherwise it is the browser’s (Chrome and Edge), which asks to let Mira MX Spec edit files there">Choose folder…</button>
+          <button class="btn small" id="calFileList" type="button" title="Open a Mira File List (.axf) naming the images. Mira MX Spec reads and saves them by their paths, which needs Mira MX Spec running from its own program">Open File List…</button>
+          <button class="btn small" id="calReopen" type="button" hidden title="Use the folder chosen last time again">Reopen</button>
+          <button class="btn small" id="calRescan" type="button" hidden title="Read the folder again (after adding or removing images)">Read again</button>
+          <input type="file" id="calListInput" accept=".axf" hidden>
+        </div>
+        <div class="red-row cal-pathrow" id="calPathRow" hidden>
+          <label class="field" title="Or type (or paste) the folder’s full path and press Enter, such as C:\Users\you\Night. In File Explorer, Shift+right-click a folder and choose Copy as path. Quotes around it are fine.">Folder path<input id="calPath" type="text" spellcheck="false" autocomplete="off" placeholder="Type or paste a folder’s full path"></label>
+          <button class="btn small" id="calPathGo" type="button" title="Use the folder whose path is typed">Open</button>
+        </div>
+        <p class="red-note" id="calSource"></p>
+        <h3 class="red-h">2. Frame types</h3>
+        <div class="red-scroll"><table class="red-table" id="calTypes">
+          <thead><tr>
+            <th title="The image type in the headers (IMAGETYP, or OBSTYPE or FRAMETYP)">Image type</th>
+            <th title="How many images have this type">Images</th>
+            <th title="What these images are">Role</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table></div>
+        <p class="red-note" id="calTypesNote"></p>
+        <h3 class="red-h">3. Overscan and trimming</h3>
+        <div class="red-row">
+          <label class="field" title="Subtract the overscan, the strip of columns or rows the camera reads beyond the light-sensitive area (BIASSEC in the header), from every frame, then trim it to TRIMSEC (or DATASEC). A smooth function fitted to the overscan is subtracted, not its pixels, so that its read noise is not added to the image: its mean or median (one level per image), or a polynomial or a cubic spline along it (for a bias that changes during the readout).">Overscan<select id="calOverscan"></select></label>
+          <label class="field narrow" id="calOsOrderField" hidden title="Terms of the polynomial fitted along the overscan: 1 is a constant, 2 a straight line, 3 a parabola. Low orders follow a slow change without following the noise.">Terms<input id="calOsOrder" type="number" min="1" max="6" step="1" value="3" inputmode="numeric"></label>
+          <label class="field narrow" id="calOsPiecesField" hidden title="The spline passes through the median of this many equal stretches of the overscan: more pieces follow faster changes, fewer follow less of the noise">Pieces<input id="calOsPieces" type="number" min="1" max="30" step="1" value="4" inputmode="numeric"></label>
+        </div>
+        <div class="red-row" id="calOsSections" hidden>
+          <label class="field" title="The overscan region, as FITS writes it ([x1:x2,y1:y2], 1-based). Leave empty to use BIASSEC from each header.">Overscan region<input id="calBiassec" type="text" placeholder="BIASSEC" spellcheck="false" autocomplete="off"></label>
+          <label class="field" title="The region to keep ([x1:x2,y1:y2], 1-based). Leave empty to use TRIMSEC, or else DATASEC, from each header.">Trim to<input id="calTrimsec" type="text" placeholder="TRIMSEC or DATASEC" spellcheck="false" autocomplete="off"></label>
+        </div>
+        <p class="red-note" id="calOsNote"></p>
+        <h3 class="red-h">4. Combining masters</h3>
+        <div class="red-row">
+          <label class="field" title="How the frames of a master are combined, pixel by pixel. Sigma-clipped values leave out cosmic rays, satellite trails and stars in sky flats.">Combine by<select id="calMethod"></select></label>
+          <label class="field narrow" title="Values further than this many standard deviations from a pixel's median are left out (sigma-clipped methods)">Clip (σ)<input id="calSigma" type="number" min="1.5" max="10" step="0.5" value="3" inputmode="decimal"></label>
+        </div>
+        <div class="red-row">
+          <label class="check" title="Before combining, shift each bias frame so the median of its central area matches the frames' average level, so a drifting bias level doesn't make the combined value follow one frame (recommended)"><input type="checkbox" id="calNormBias" checked><span>Offset biases to one level</span></label>
+          <label class="check" title="Before combining, shift each dark frame (after its bias is subtracted) so its central median matches the frames' average. Off by default, as in IRAF and PixInsight: darks of one exposure and temperature should already match, and an offset would hide a change in the dark current"><input type="checkbox" id="calNormDark"><span>Offset darks to one level</span></label>
+        </div>
+        <p class="red-note">Flat frames are always scaled so the center of each is 1 before they are combined.</p>
+        <p class="red-note">Masters are saved in a Masters folder. For each folder of light frames, Mira MX Spec uses the nearest calibration: first in that folder, then in each folder above it, either a master already made there or calibration frames found there, from which it makes one.</p>
+      </div>
+      <div class="red-main cal-main">
+        <div class="tabs cal-tabs" role="tablist" id="calTabs" aria-label="Frame calibration">
+          <button type="button" role="tab" id="calTabBias" aria-selected="false" aria-controls="calPaneBias" tabindex="-1">Master bias</button>
+          <button type="button" role="tab" id="calTabDark" aria-selected="false" aria-controls="calPaneDark" tabindex="-1">Master dark</button>
+          <button type="button" role="tab" id="calTabFlat" aria-selected="false" aria-controls="calPaneFlat" tabindex="-1">Master flat</button>
+          <button type="button" role="tab" id="calTabFull" aria-selected="true" aria-controls="calPaneFull">Full calibration</button>
+        </div>
+        <div class="cal-pane" role="tabpanel" id="calPaneBias" aria-labelledby="calTabBias" hidden>
+          <p class="red-note">A master bias for each image size and binning, combined from the bias frames.</p>
+          <div class="red-scroll cal-list"><table class="red-table" id="calBiasTable"><thead><tr><th>Master</th><th>File</th><th>Status</th></tr></thead><tbody></tbody></table></div>
+          <div class="red-row"><button class="btn small primary" id="calMakeBias" type="button" title="Make the master bias frames listed as to make">Make master bias</button></div>
+        </div>
+        <div class="cal-pane" role="tabpanel" id="calPaneDark" aria-labelledby="calTabDark" hidden>
+          <p class="red-note">A master dark for each exposure time of the lights, with the master bias subtracted. Lights use the dark of their own exposure time.</p>
+          <label class="check" title="When no dark frames have a light's exposure time, use the longest darks, scaled by the ratio of the exposure times (the dark current grows with time). Needs a master bias."><input type="checkbox" id="calScaleDarks" checked><span>Scale the longest dark when none has the exposure time</span></label>
+          <div class="red-scroll cal-list"><table class="red-table" id="calDarkTable"><thead><tr><th>Master</th><th>File</th><th>Status</th></tr></thead><tbody></tbody></table></div>
+          <div class="red-row"><button class="btn small primary" id="calMakeDark" type="button" title="Make the master darks listed as to make (and the master bias they need)">Make master dark</button></div>
+        </div>
+        <div class="cal-pane" role="tabpanel" id="calPaneFlat" aria-labelledby="calTabFlat" hidden>
+          <p class="red-note">A master flat for each filter. Each flat frame has its bias and dark removed (and the shutter map applied, when the shutter is corrected) and is divided by its central median before the frames are combined. The shutter map and fringe frames, when used, are listed here too.</p>
+          <div class="cal-radio" role="radiogroup" aria-label="Flat-field method">
+            <label class="check" title="One master flat from the flat frames of each filter (Flat; or twilight or dome flats when there are no others)"><input type="radio" name="calFlatMethod" id="calFlatOne" checked><span>One step: flat frames</span></label>
+            <label class="check" title="A pixel flat from dome or lamp frames (high signal, the pixel-to-pixel sensitivity and dust) times an illumination correction from twilight frames (their ratio to the pixel flat, smoothed so only the large-scale pattern is kept)"><input type="radio" name="calFlatMethod" id="calFlatTwo"><span>Two steps: pixel flat × illumination flat</span></label>
+          </div>
+          <div class="red-row">
+            <label class="field" title="Along the dispersion (for spectra): each wavelength of the master flat is divided by a smooth fit to the flat's own spectrum along the lit part of the slit, as IRAF's response does, so the lamp's colour stays out of the spectra and only the pixel response and the slit's illumination are divided out; pixels outside the lit part are left at 1. To 1 at the center (as Mira MX does for images): the flat keeps its large-scale shape, normalized by its central median.">Normalize the master flat<select id="calFlatNorm"><option value="dispersion">Along the dispersion (spectra)</option><option value="center">To 1 at the center (images)</option></select></label>
+          </div>
+          <div class="red-row" id="calSmoothRow" hidden>
+            <label class="field narrow" title="The illumination correction is smoothed by the median of blocks this many pixels across, keeping only patterns larger than this">Smoothing (px)<input id="calSmooth" type="number" min="4" max="1024" step="4" value="64" inputmode="numeric"></label>
+          </div>
+          <div class="red-scroll cal-list"><table class="red-table" id="calFlatTable"><thead><tr><th>Master</th><th>File</th><th>Status</th></tr></thead><tbody></tbody></table></div>
+          <div class="red-row"><button class="btn small primary" id="calMakeFlat" type="button" title="Make the master flats listed as to make (and the bias, darks and shutter map they need), and the shutter map and fringe frames">Make master flat</button></div>
+        </div>
+        <div class="cal-pane" role="tabpanel" id="calPaneFull" aria-labelledby="calTabFull">
+          <div class="red-row cal-use">
+            <label class="check"><input type="checkbox" id="calUseBias" checked><span>Bias</span></label>
+            <label class="check"><input type="checkbox" id="calUseDark" checked><span>Dark</span></label>
+            <label class="check"><input type="checkbox" id="calUseFlat" checked><span>Flat</span></label>
+            <label class="field narrow" title="Raw values at or above this level (ADU) are saturated: those pixels are left blank in the calibrated image and out of the masters. Leave empty for none.">Saturation<input id="calSat" type="number" min="1" step="1" inputmode="numeric" placeholder="none"></label>
+            <label class="field narrow" title="Calibrated pixels are left blank where the master flat (normalized to 1) is below this, such as at the vignetted corners or under dust">Min flat<input id="calMinFlat" type="number" min="0" max="0.9" step="0.01" value="0.05" inputmode="decimal"></label>
+            <label class="check"><input type="checkbox" id="calReplace"><span>Replace earlier results</span></label>
+          </div>
+          <div class="red-row cal-dopt">
+            <label class="check" title="Scale the master dark for each image by the factor that best removes the dark's pixel-to-pixel pattern (hot pixels, warm columns, amplifier glow) from it, instead of by the ratio of exposure times alone. Use it when the darks were taken at another temperature, or the dark current drifts. Needs a master bias."><input type="checkbox" id="calDarkOpt"><span>Optimize the dark for each image</span></label>
+          </div>
+          <div class="red-row cal-shutter">
+            <label class="check" title="Correct for the shutter: a mechanical shutter takes time to open and close, so each pixel is exposed a little longer or shorter than the exposure time (an iris shutter exposes the center longest). That matters in short exposures, above all short flats, whose pattern then spoils every image. Mira MX Spec fits a shutter map and multiplies the flat frames and the lights by the exposure each pixel really had."><input type="checkbox" id="calUseShutter"><span>Correct for the shutter</span></label>
+            <label class="field" id="calShutterFromField" title="Where the shutter map comes from: shutter flats (frames of a steady lamp or screen at two or more exposure times, such as 0.3 s and 3 s, alternated; the map is absolute), or the flats themselves when they span two or more exposure times (twilight flats; the map is relative to the center), or the first of these there is">Shutter map from<select id="calShutterFrom"></select></label>
+            <label class="field narrow" id="calShutterSmoothField" title="The fitted map is smoothed by the median of blocks this many pixels across: a shutter's pattern is smooth, and this takes out the noise of the fit">Smoothing (px)<input id="calShutterSmooth" type="number" min="4" max="1024" step="4" value="32" inputmode="numeric"></label>
+          </div>
+          <div class="red-row cal-fringe">
+            <label class="check" title="Subtract fringes: in red and near-infrared filters, the night sky’s emission lines interfere in thin CCDs and add a pattern of fringes. A master fringe frame is made for each filter from frames given the role Fringe frames (dithered night-sky frames), or from the lights in the filters named here, and subtracted from each light, scaled to its own fringes"><input type="checkbox" id="calUseFringe"><span>Subtract fringes</span></label>
+            <label class="field" id="calFringeLightsField" title="Filters (separated by commas or spaces) whose fringe frame may be made from the lights themselves when there are no fringe frames: at least 3 dithered lights in the filter">From the lights in filters<input id="calFringeLights" type="text" placeholder="such as I, z" spellcheck="false" autocomplete="off"></label>
+            <label class="field narrow" id="calFringeSmoothField" title="The sky's smooth background is taken out with the median of blocks this many pixels across before the fringes are measured: make it several times the spacing of the fringes">Background (px)<input id="calFringeSmooth" type="number" min="16" max="1024" step="8" value="128" inputmode="numeric"></label>
+          </div>
+          <div class="red-row cal-mask">
+            <label class="check" title="As a last step, repair each calibrated light’s bad pixels with the mask of the PIXEL MASK section (on the Process tab), or a mask opened here. A mask of the untrimmed detector is placed in the trimmed images by their offset."><input type="checkbox" id="calUseMask"><span>Repair bad pixels with the pixel mask</span></label>
+            <label class="field" title="How each bad pixel is replaced: interpolated across the narrower width of the defect (as IRAF’s fixpix), the median of the good neighbors, or left blank (NaN) so Combine images fills it from the other images">Repair by<select id="calMaskRepair"><option value="interp">Interpolate across</option><option value="median">Median of neighbors</option><option value="blank">Blank (NaN)</option></select></label>
+            <label class="btn small" title="Open a mask (a FITS mask image, nonzero = bad, or a list of defects) as the PIXEL MASK section’s mask">Open mask…<input type="file" id="calMaskFile" accept=".fits,.fit,.fts,.fz,.gz,.bz2,.tif,.tiff,.png,.xisf,.txt,.dat,.lst,.list,.pix,text/plain,application/fits" hidden></label>
+          </div>
+          <p class="red-note" id="calMaskNote"></p>
+          <div class="red-row cal-debayer" hidden>
+            <label class="field" title="Raw frames of a one-shot color camera (a Bayer pattern of red, green and blue filters over the pixels) can be demosaiced as the last step: each calibrated light is saved as three images (red, green and blue, with their variance) or one color cube instead of one raw image. Lights without a Bayer pattern in their header are saved as they are, unless a pattern is chosen">Demosaic the lights<select id="calDebayer"><option value="off">No</option><option value="three">Into three images</option><option value="cube">Into a color cube</option></select></label>
+            <label class="field" id="calDebayerMethodField" title="Bilinear: each missing color is the mean of the nearest pixels of that color. Malvar–He–Cutler: sharper. Superpixel: each 2 × 2 cell becomes one pixel, half the size, no interpolation">Method<select id="calDebayerMethod"></select></label>
+            <label class="field" id="calDebayerPatternField" title="The Bayer pattern: from each light’s header (BAYERPAT, its offsets and ROWORDER), or the one chosen here, from the first stored pixel">Pattern<select id="calDebayerPattern"></select></label>
+          </div>
+          <div class="red-row cal-var">
+            <label class="check" title="Give every master and calibrated image a VARIANCE extension: the variance of each pixel, from the raw counts’ photon noise and read noise, carried through the subtraction of the bias and dark and the division by the flat. Photometry then takes its errors from it."><input type="checkbox" id="calVar" checked><span>Variance image</span></label>
+            <label class="field narrow" title="Electrons per ADU. Leave empty to read it from each image’s header (EGAIN, or GAIN when it is 20 or less: many cameras write their gain setting, such as 100, as GAIN)">Gain (e⁻/ADU)<input id="calGain" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="header"></label>
+            <label class="field narrow" title="The read noise in electrons. Leave empty to read it from each image’s header (RDNOISE, READNOIS…)">Read noise (e⁻)<input id="calRn" type="number" min="0" step="0.1" inputmode="decimal" placeholder="header"></label>
+          </div>
+          <p class="red-note" id="calVarNote"></p>
+          <div class="red-scroll cal-list cal-lights"><table class="red-table" id="calLights">
+            <thead><tr><th>Light</th><th>Bias</th><th>Dark</th><th>Flat</th><th>Notes</th></tr></thead>
+            <tbody></tbody>
+          </table></div>
+          <p class="red-note" id="calNotes"></p>
+          <div class="red-row"><button class="btn small primary" id="calRun" type="button" title="Make the masters still needed, then calibrate every light frame: (raw − bias − dark) ÷ flat, with its bad pixels repaired when the pixel mask is used, saved as 32-bit floating point in a Calibrated folder beside it">Calibrate</button></div>
+        </div>
+        <div class="cal-progress-row">
+          <progress id="calProgress" max="1" value="0" hidden></progress>
+          <button class="btn small" id="calCancel" type="button" hidden>Stop</button>
+          <span class="cal-log-tools">
+            <button class="btn small" id="calLogSave" type="button" disabled title="Save the processing log as a text file: the images read, the settings, each master and calibrated image made, and any warnings, each line with its time">Save log…</button>
+            <button class="btn small" id="calLogClear" type="button" disabled title="Clear the log">Clear log</button>
+          </span>
+        </div>
+        <div class="cal-log" id="calLog" aria-live="polite"></div>
+      </div>
+    </div>
+  </dialog>
 
   <dialog id="onlineDialog" class="online-dialog" aria-labelledby="onlineTitle">
     <div class="dialog-head">

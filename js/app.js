@@ -79,6 +79,7 @@ import { SCHEMA, STORAGE_KEY, OLD_STORAGE_KEY, STARTUP_KEY, startupRecord, openi
 import { LICENSE_TEXT, PRIVACY_TEXT } from './legal.js';
 import { initBatchPanel } from './batch-panel.js';
 import { initScriptPanel } from './script-panel.js';
+import { initCalibrationDialog } from './calibration-panel.js';
 import { itemFromSpectrum } from './batch.js';
 
 const $ = (id) => /** @type {any} */ (document.getElementById(id));
@@ -146,6 +147,8 @@ function saveSettings() {
 }
 /** Set once the page is wired up (saveSettings may run before). */
 let sidebar = null;
+/** The Frame calibration window, set up with the sidebar. */
+let calibration = null;
 
 /** Application state. */
 const state = {
@@ -585,7 +588,7 @@ function showNothing() {
   frameView.setFrame(null);
   els.stage.classList.remove('with-frame');
   els.framePane.hidden = true;
-  for (const p of [$('cubePanel'), $('framePanel'), els.infoPanel, els.extractPanel, els.reducePanel, $('pmPanel'), els.crPanel, els.arithPanel, els.calPanel, els.smoothPanel, els.centroidPanel, els.contPanel, els.linePanel, els.displayPanel, els.overlayPanel, els.printPanel]) p.hidden = true;
+  for (const p of [$('cubePanel'), $('framePanel'), els.infoPanel, els.extractPanel, $('calibFrameBox'), $('pmPanel'), els.crPanel, els.arithPanel, els.calPanel, els.smoothPanel, els.centroidPanel, els.contPanel, els.linePanel, els.displayPanel, els.overlayPanel, els.printPanel]) p.hidden = true;
   els.extractBtn.disabled = true;
   lastOverlay = null;
   setToolsEnabled(false);
@@ -742,7 +745,7 @@ function selectSource(src, keepView = false) {
       els.extractPanel.hidden = false;
       $('framePanel').hidden = false;
       els.crPanel.hidden = false;
-      els.reducePanel.hidden = els.arithPanel.hidden = $('pmPanel').hidden = false;
+      $('calibFrameBox').hidden = els.arithPanel.hidden = $('pmPanel').hidden = false;
       $('combineAddOpen').disabled = false;
       $('cubePanel').hidden = true;
       els.extractBtn.disabled = false;
@@ -758,7 +761,7 @@ function selectSource(src, keepView = false) {
       els.extractPanel.hidden = true;
       $('framePanel').hidden = true;
       els.crPanel.hidden = true;
-      els.reducePanel.hidden = els.arithPanel.hidden = $('pmPanel').hidden = true;
+      $('calibFrameBox').hidden = els.arithPanel.hidden = $('pmPanel').hidden = true;
       $('combineAddOpen').disabled = true;
       frameView.setCosmicMarks(null); frameView.setBadPixels(null);
       els.extractBtn.disabled = true;
@@ -2674,7 +2677,7 @@ const preCosmicFrame = () => repairedFrame(calibratedFrame(state.frameRaw));
 const processedFrame = () => cleanedFrame(preCosmicFrame());
 
 /** After a change to the mask or its settings: repair again, extract again, and say what was done. */
-function syncPixelMask() { syncCosmic(); renderPixelMask(); }
+function syncPixelMask() { syncCosmic(); renderPixelMask(); calibration?.maskChanged?.(); }
 
 /** The note, the buttons, and the bad pixels drawn on the frame. */
 function renderPixelMask() {
@@ -2733,28 +2736,28 @@ $('pmFindMaster').addEventListener('click', () => {
 });
 $('pmFindShown').addEventListener('click', () => { if (state.frameRaw) addDefects(state.frameRaw, state.fileName || 'the frame'); });
 
+/** Open a pixel mask: a FITS image (bad pixels non-zero) or a list of defects, sized by the hint (the raw frames of the Frame calibration window) or the frame. */
+async function pmOpenFile(file, hint = null) {
+  try {
+    const buf = await file.arrayBuffer();
+    const head = new TextDecoder().decode(new Uint8Array(buf, 0, Math.min(buf.byteLength, 9)));
+    if (head === 'SIMPLE  =' || /\.(fits?|fts|fz|gz)$/i.test(file.name)) {
+      const f = await readFrameFile({ name: file.name, buffer: buf });
+      bpm.mask = maskFromImage(f.data, f.width, f.height, { zeroBad: settings.pmZeroBad, ltv: headerLtv(f.header) });
+    } else {
+      const { boxes, bad } = parseDefectList(new TextDecoder().decode(buf));
+      if (!boxes.length) throw new Error('no defects in it (one per line: x1 x2 y1 y2, or x y)');
+      const raw = state.frameRaw;
+      const w = hint?.width ?? raw?.width ?? Math.max(...boxes.map((b) => b.x2 + 1)), h = hint?.height ?? raw?.height ?? Math.max(...boxes.map((b) => b.y2 + 1));
+      bpm.mask = maskFromBoxes(boxes, w, h, hint?.ltv ?? (raw ? headerLtv(raw.header) : undefined));
+      if (bad.length) setStatus(`${file.name}: line${bad.length === 1 ? '' : 's'} ${bad.slice(0, 5).join(', ')}${bad.length > 5 ? '…' : ''} could not be read`, true);
+    }
+    bpm.name = file.name; bpm.version++; savePixelMask(); syncPixelMask();
+  } catch (err) { setStatus(`Could not open the mask ${file.name}: ${err.message}`, true); }
+}
 $('pmOpen').addEventListener('click', () => {
   const input = Object.assign(document.createElement('input'), { type: 'file', accept: '.fits,.fit,.fts,.fz,.gz,.txt,.dat,.lst,.list,.pix,text/plain,application/fits' });
-  input.addEventListener('change', async () => {
-    const file = input.files[0];
-    if (!file) return;
-    try {
-      const buf = await file.arrayBuffer();
-      const head = new TextDecoder().decode(new Uint8Array(buf, 0, Math.min(buf.byteLength, 9)));
-      if (head === 'SIMPLE  =' || /\.(fits?|fts|fz|gz)$/i.test(file.name)) {
-        const f = await readFrameFile({ name: file.name, buffer: buf });
-        bpm.mask = maskFromImage(f.data, f.width, f.height, { zeroBad: settings.pmZeroBad, ltv: headerLtv(f.header) });
-      } else {
-        const { boxes, bad } = parseDefectList(new TextDecoder().decode(buf));
-        if (!boxes.length) throw new Error('no defects in it (one per line: x1 x2 y1 y2, or x y)');
-        const raw = state.frameRaw;
-        const w = raw?.width ?? Math.max(...boxes.map((b) => b.x2 + 1)), h = raw?.height ?? Math.max(...boxes.map((b) => b.y2 + 1));
-        bpm.mask = maskFromBoxes(boxes, w, h, raw ? headerLtv(raw.header) : undefined);
-        if (bad.length) setStatus(`${file.name}: line${bad.length === 1 ? '' : 's'} ${bad.slice(0, 5).join(', ')}${bad.length > 5 ? '…' : ''} could not be read`, true);
-      }
-      bpm.name = file.name; bpm.version++; savePixelMask(); syncPixelMask();
-    } catch (err) { setStatus(`Could not open the mask ${file.name}: ${err.message}`, true); }
-  });
+  input.addEventListener('change', () => { if (input.files[0]) pmOpenFile(input.files[0]); });
   input.click();
 });
 $('pmSave').addEventListener('click', () => {
@@ -5361,6 +5364,17 @@ function cycleCursorColor() {
 
 sidebar = new Sidebar(document.querySelector('.sidebar'), { onChange: saveSettings });
 
+// FRAME CALIBRATION › Calibrate frames…: Mira MX's Image calibration window, for a night's frames
+calibration = initCalibrationDialog({
+  setStatus,
+  onChange: () => { settings.calibration = calibration.settings; saveSettings(); },
+  getMask: () => (bpm.mask ? { ...bpm.mask, name: bpm.name } : null),
+  openMask: (file, hint) => pmOpenFile(file, hint),
+  offerFile: async (name, blob) => { const ok = await download(blob, name); return { ok: ok ? true : null, message: els.status.textContent }; },
+});
+calibration.apply(settings.calibration);
+$('calibWindowBtn').addEventListener('click', () => calibration.open());
+
 // Settings › CSV: start CSV files with their heading lines, or not
 const csvHeadingBox = $('csvHeading');
 csvHeadingBox.checked = settings.csvHeading;
@@ -5419,6 +5433,7 @@ applyTheme();
 /** Put settings into every control and redraw (Restore and Defaults). */
 function applySettings(next) {
   Object.assign(settings, next);
+  calibration?.apply(settings.calibration);
   els.smoothMethod.value = settings.smoothMethod;
   els.smoothWidth.value = String(settings.smoothWidth);
   els.smoothOrder.value = String(settings.smoothOrder);

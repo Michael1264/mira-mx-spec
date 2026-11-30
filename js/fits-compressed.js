@@ -352,6 +352,85 @@ function decodeTile(ctx, row, n) {
   return out;
 }
 
+/** Decoding context for a compressed image whose table rows start at `rowStart` and heap at `heapStart` in `bytes`. */
+function compressedContext(hdu, bytes, rowStart, heapStart) {
+  const th = hdu.tableHeader;
+  const params = {};
+  for (let i = 1; th.has(`ZNAME${i}`); i++) {
+    params[String(th.get(`ZNAME${i}`)).trim().toUpperCase()] = th.get(`ZVAL${i}`);
+  }
+  return {
+    view: new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength),
+    bytes,
+    cols: tableColumns(th),
+    rowBytes: Number(th.get('NAXIS1')),
+    rowStart,
+    heapStart,
+    th,
+    imageHeader: hdu.header,
+    compression: hdu.compression,
+    zbitpix: hdu.bitpix,
+    params,
+    quantize: String(th.get('ZQUANTIZ', 'NO_DITHER')).trim().toUpperCase(),
+    zdither0: Number(th.get('ZDITHER0', 1)),
+  };
+}
+
+/**
+ * The tiles of a compressed image that hold rows y0 to y1 − 1 of a plane:
+ * each with its table row and its start and size in every dimension.
+ */
+function tilesForRows(hdu, plane, y0, y1) {
+  const th = hdu.tableHeader;
+  const axes = hdu.axes;
+  const ndim = axes.length;
+  const tile = axes.map((n, d) => Math.min(n, Number(th.get(`ZTILE${d + 1}`, d === 0 ? n : 1))));
+  const ntiles = axes.map((n, d) => Math.ceil(n / tile[d]));
+  // Coordinates of the requested plane in dimensions 3..N
+  const coord = new Array(ndim).fill(0);
+  let rest = plane;
+  for (let d = 2; d < ndim; d++) {
+    coord[d] = rest % axes[d];
+    rest = Math.floor(rest / axes[d]);
+  }
+  const tiles = [];
+  const th1 = tile[1] ?? 1;
+  for (let ty = Math.floor(y0 / th1); ty <= Math.floor((y1 - 1) / th1) && ty < (ntiles[1] ?? 1); ty++) {
+    for (let tx = 0; tx < ntiles[0]; tx++) {
+      const tc = [tx, ty];
+      for (let d = 2; d < ndim; d++) tc[d] = Math.floor(coord[d] / tile[d]);
+      let row = 0;
+      for (let d = ndim - 1; d >= 0; d--) row = row * ntiles[d] + (tc[d] ?? 0);
+      const start = tc.map((t, d) => t * tile[d]);
+      const size = start.map((st, d) => Math.min(tile[d], axes[d] - st));
+      tiles.push({ row, start, size, coord });
+    }
+  }
+  return tiles;
+}
+
+/** Decode tiles and copy rows y0 to y1 − 1 of the plane into a new array of (y1 − y0) rows. */
+function decodeRows(ctx, hdu, tiles, y0, y1) {
+  const width = hdu.axes[0];
+  const ndim = hdu.axes.length;
+  const out = new Float32Array(width * (y1 - y0));
+  for (const { row, start, size, coord } of tiles) {
+    const n = size.reduce((a, b) => a * b, 1);
+    const values = decodeTile(ctx, row, n);
+    // Offset of the requested plane inside this tile
+    let planeOffset = 0;
+    for (let d = ndim - 1; d >= 2; d--) planeOffset = planeOffset * size[d] + (coord[d] - start[d]);
+    const sx = size[0];
+    const sy = size[1] ?? 1;
+    const ty0 = start[1] ?? 0;
+    for (let y = Math.max(0, y0 - ty0); y < sy && ty0 + y < y1; y++) {
+      const src = (planeOffset * sy + y) * sx;
+      out.set(values.subarray(src, src + sx), (ty0 + y - y0) * width + start[0]);
+    }
+  }
+  return out;
+}
+
 /**
  * Read one 2-D plane of a tile-compressed image.
  * @param {ArrayBuffer} buffer
@@ -361,71 +440,54 @@ function decodeTile(ctx, row, n) {
  */
 export function readCompressedPlane(buffer, hdu, plane) {
   const th = hdu.tableHeader;
-  const axes = hdu.axes;
-  const ndim = axes.length;
-  const width = axes[0];
-  const height = axes[1] ?? 1;
-
-  const params = {};
-  for (let i = 1; th.has(`ZNAME${i}`); i++) {
-    params[String(th.get(`ZNAME${i}`)).trim().toUpperCase()] = th.get(`ZVAL${i}`);
-  }
+  const width = hdu.axes[0];
+  const height = hdu.axes[1] ?? 1;
   const rowBytes = Number(th.get('NAXIS1'));
   const nrows = Number(th.get('NAXIS2'));
+  const ctx = compressedContext(hdu, new Uint8Array(buffer), hdu.dataOffset, hdu.dataOffset + Number(th.get('THEAP', rowBytes * nrows)));
+  return { data: decodeRows(ctx, hdu, tilesForRows(hdu, plane, 0, height), 0, height), width, height };
+}
 
-  const ctx = {
-    view: new DataView(buffer),
-    bytes: new Uint8Array(buffer),
-    cols: tableColumns(th),
-    rowBytes,
-    rowStart: hdu.dataOffset,
-    heapStart: hdu.dataOffset + Number(th.get('THEAP', rowBytes * nrows)),
-    th,
-    imageHeader: hdu.header,
-    compression: hdu.compression,
-    zbitpix: hdu.bitpix,
-    params,
-    quantize: String(th.get('ZQUANTIZ', 'NO_DITHER')).trim().toUpperCase(),
-    zdither0: Number(th.get('ZDITHER0', 1)),
-  };
+/** The table rows of compressed images read from files, kept while the HDU is in use. */
+const tableRows = new WeakMap();
 
-  // Tile geometry
-  const tile = axes.map((n, d) => Math.min(n, Number(th.get(`ZTILE${d + 1}`, d === 0 ? n : 1))));
-  const ntiles = axes.map((n, d) => Math.ceil(n / tile[d]));
-
-  // Coordinates of the requested plane in dimensions 3..N
-  const coord = new Array(ndim).fill(0);
-  let rest = plane;
-  for (let d = 2; d < ndim; d++) {
-    coord[d] = rest % axes[d];
-    rest = Math.floor(rest / axes[d]);
+/**
+ * Rows y0 to y1 − 1 of one plane of a tile-compressed image in a file (a File
+ * or Blob), reading from the file only the table of tiles (once per HDU) and
+ * the compressed bytes of the tiles that hold those rows.
+ * @param {Blob} blob
+ * @param {import('./fits-parser.js').HDU} hdu  with offsets in the file
+ * @returns {Promise<Float32Array>}  (y1 − y0) rows of hdu.axes[0] pixels
+ */
+export async function readCompressedRows(blob, hdu, plane, y0, y1) {
+  const th = hdu.tableHeader;
+  const rowBytes = Number(th.get('NAXIS1'));
+  const nrows = Number(th.get('NAXIS2'));
+  let table = tableRows.get(hdu);
+  if (!table) {
+    table = new Uint8Array(await blob.slice(hdu.dataOffset, hdu.dataOffset + rowBytes * nrows).arrayBuffer());
+    tableRows.set(hdu, table);
   }
-
-  const out = new Float32Array(width * height);
-  for (let ty = 0; ty < (ntiles[1] ?? 1); ty++) {
-    for (let tx = 0; tx < ntiles[0]; tx++) {
-      // Table row of this tile, and the tile's size and start in each dimension
-      const tc = [tx, ty];
-      for (let d = 2; d < ndim; d++) tc[d] = Math.floor(coord[d] / tile[d]);
-      let row = 0;
-      for (let d = ndim - 1; d >= 0; d--) row = row * ntiles[d] + (tc[d] ?? 0);
-      const start = tc.map((t, d) => t * tile[d]);
-      const size = start.map((s, d) => Math.min(tile[d], axes[d] - s));
-      const n = size.reduce((a, b) => a * b, 1);
-
-      const values = decodeTile(ctx, row, n);
-
-      // Offset of the requested plane inside this tile
-      let planeOffset = 0;
-      for (let d = ndim - 1; d >= 2; d--) planeOffset = planeOffset * size[d] + (coord[d] - start[d]);
-      const sx = size[0];
-      const sy = size[1] ?? 1;
-      const y0 = start[1] ?? 0;
-      for (let y = 0; y < sy; y++) {
-        const src = (planeOffset * sy + y) * sx;
-        out.set(values.subarray(src, src + sx), (y0 + y) * width + start[0]);
-      }
+  const tiles = tilesForRows(hdu, plane, y0, y1);
+  // Where those tiles' bytes are in the heap
+  const cols = tableColumns(th);
+  const heapCols = Object.values(cols).filter((c) => c.code === 'P' || c.code === 'Q');
+  const view = new DataView(table.buffer, table.byteOffset, table.byteLength);
+  let lo = Infinity, hi = 0;
+  for (const { row } of tiles) {
+    for (const c of heapCols) {
+      const { count, offset } = readDescriptor(view, row * rowBytes + c.offset, c.code);
+      if (!count) continue;
+      lo = Math.min(lo, offset);
+      hi = Math.max(hi, offset + count * (TYPE_BYTES[c.elem] || 1));
     }
   }
-  return { data: out, width, height };
+  if (!Number.isFinite(lo)) lo = hi = 0;
+  const heapAt = hdu.dataOffset + Number(th.get('THEAP', rowBytes * nrows));
+  const heap = new Uint8Array(await blob.slice(heapAt + lo, heapAt + hi).arrayBuffer());
+  // The table, then the part of the heap: the heap's offsets count from (table length − lo)
+  const bytes = new Uint8Array(table.length + heap.length);
+  bytes.set(table, 0);
+  bytes.set(heap, table.length);
+  return decodeRows(compressedContext(hdu, bytes, 0, table.length - lo), hdu, tiles, y0, y1);
 }
