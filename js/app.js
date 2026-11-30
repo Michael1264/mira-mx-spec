@@ -3478,9 +3478,9 @@ function showFrameSettings() {
 function showFrameAdjust() {
   $('frameContrast').value = Math.min(5, settings.frameContrast); $('frameContrastNum').value = settings.frameContrast;
   $('frameBrightness').value = settings.frameBrightness; $('frameBrightnessNum').value = settings.frameBrightness;
-  $('frameMouseAdjust').checked = settings.frameMouseAdjust;
-  frameView.mouseAdjust = settings.frameMouseAdjust;
-  els.framePane.classList.toggle('mouse-adjust', settings.frameMouseAdjust);
+  $('frameMouseAdjust').checked = mouseAdjust;
+  frameView.mouseAdjust = mouseAdjust;
+  els.framePane.classList.toggle('mouse-adjust', mouseAdjust);
 }
 for (const id of ['frameScale', 'frameStretch', 'frameColormap', 'frameInvert', 'frameBoost', 'frameProfileOn']) {
   $(id).addEventListener('change', () => {
@@ -3494,6 +3494,7 @@ for (const id of ['frameScale', 'frameStretch', 'frameColormap', 'frameInvert', 
     if (magnifierOpen()) drawMagnifier();
   });
 }
+var mouseAdjust = false; // (var: read by showFrameAdjust at start-up)
 let adjustFrame = 0;
 /** Set the contrast and brightness of the frame (clamped), redrawing it once per animation frame while they change. */
 function setFrameAdjust(contrast, brightness, save = true) {
@@ -3513,11 +3514,14 @@ $('frameBrightness').addEventListener('input', () => setFrameAdjust(NaN, Number(
 $('frameContrastNum').addEventListener('change', () => setFrameAdjust(Number($('frameContrastNum').value), NaN));
 $('frameBrightnessNum').addEventListener('change', () => setFrameAdjust(NaN, Number($('frameBrightnessNum').value)));
 $('frameAdjustReset').addEventListener('click', () => { setFrameAdjust(1, 0); setStatus('Frame contrast 1, brightness 0'); });
-function setMouseAdjust(on) {
-  settings.frameMouseAdjust = on;
-  saveSettings();
+/** Mouse adjust: a left drag on the frame changes the contrast and brightness. As in Mira MX, it is a mode of
+ * the moment, not a setting: off when the program starts, and Esc (or B) ends it. */
+function setMouseAdjust(on, announce = true) {
+  if (on === mouseAdjust) return;
+  mouseAdjust = on;
   showFrameAdjust();
-  setStatus(on ? 'Mouse adjust is on: drag on the frame to change the contrast (up and down) and the brightness (left and right); B turns it off' : 'Mouse adjust is off: drag with the right button to change the contrast and brightness');
+  if (on) frameView.onHover?.(null);
+  if (announce) setStatus(on ? 'Mouse adjust is on: drag on the frame to change the contrast (up and down) and the brightness (left and right); the frame inspection tools wait meanwhile. B or Esc turns it off' : 'Mouse adjust is off: drag with the right button to change the contrast and brightness');
 }
 $('frameMouseAdjust').addEventListener('change', () => setMouseAdjust($('frameMouseAdjust').checked));
 let adjustHud = null;
@@ -5471,13 +5475,14 @@ document.addEventListener('keydown', (e) => {
   if (mod && e.key.toLowerCase() === 'c' && !String(window.getSelection())) { copyCsv(); return; }
   if (!mod && !e.altKey && (e.key === 'o' || e.key === 'O') && !state.spectrum) { online.toggle(); e.preventDefault(); return; }
   if (!mod && !e.altKey && (e.key === 't' || e.key === 'T') && state.fits) { openTableWindow(); return; }
+  if (e.key === 'Escape' && mouseAdjust) setMouseAdjust(false);
   if (mod || e.altKey || !state.spectrum) return;
   const k = e.key;
   if (k === 'f' || k === 'F') plot.fit();
   else if (k === 'y' || k === 'Y') plot.fitY();
   else if (k === 'h' || k === 'H') showHeader();
   else if (k === 'p' || k === 'P') pinCurrent();
-  else if ((k === 'b' || k === 'B') && state.viewFrame) setMouseAdjust(!settings.frameMouseAdjust);
+  else if ((k === 'b' || k === 'B') && state.viewFrame) setMouseAdjust(!mouseAdjust);
   else if (k === 'o' || k === 'O') online.toggle();
   else if (k === 'x' || k === 'X') setCursorReadout(!settings.cursorReadout);
   else if (k === 'c' || k === 'C') cycleCursorColor();

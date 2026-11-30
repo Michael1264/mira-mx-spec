@@ -34,13 +34,13 @@ export const SETTINGS_APP_OLD = ['Mira FITS Spec'];
 /** Sidebar tabs, in order: key → label. */
 export const SIDEBAR_TABS = { data: 'Data', tools: 'Tools', analyze: 'Analyze', process: 'Process' };
 /** The Process tab's sections, folded to their titles at first, as in Mira MX; its "Show settings of all tools" unfolds them. */
-export const PROCESS_SECTIONS = ['reducePanel', 'pmPanel', 'combinePanel', 'crPanel', 'arithPanel', 'batchPanel'];
+export const PROCESS_SECTIONS = ['reducePanel', 'pmPanel', 'combinePanel', 'crPanel', 'arithPanel', 'batchPanel', 'scriptPanel', 'plannerPanel'];
 /** Every sidebar section (each can be folded). */
 export const SIDEBAR_SECTIONS = [
   'dataPanel', 'cubePanel', 'infoPanel', 'displayPanel', 'framePanel', 'inspectPanel', 'overlayPanel', 'printPanel', 'cursorReadoutPanel',
   'extractPanel', 'calPanel', 'smoothPanel', 'centroidPanel',
   'contPanel', 'linePanel', 'kwplotPanel',
-  'reducePanel', 'pmPanel', 'combinePanel', 'crPanel', 'arithPanel', 'batchPanel',
+  'reducePanel', 'pmPanel', 'combinePanel', 'crPanel', 'arithPanel', 'batchPanel', 'scriptPanel', 'plannerPanel',
 ];
 
 const bool = () => ({ check: (v) => (typeof v === 'boolean' ? v : undefined), describe: 'true or false' });
@@ -112,7 +112,6 @@ export const SCHEMA = {
   frameBoost: [bool(), false],
   frameContrast: [number(0, 10), 1],
   frameBrightness: [number(-1, 1), 0],
-  frameMouseAdjust: [bool(), false],
   // FRAME INSPECTION: row and column plots, pixel table, magnifier, region histogram (from Mira MX)
   inspectRowcol: [bool(), false],
   inspectRowcolLog: [bool(), false],

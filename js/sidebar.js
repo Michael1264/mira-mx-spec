@@ -8,7 +8,7 @@
  *   gear button at the right of the tabs in December 2026, as in Mira MX; it is
  *   wired in app.js.
  * - The Process tab (frame calibration, pixel mask, combining, cosmic rays,
- *   frame arithmetic, batch and scripts) has a "Show settings of all tools"
+ *   frame arithmetic, batch processing, scripting, the Airmass planner) has a "Show settings of all tools"
  *   box, as Mira MX's has: checking it unfolds every section of the tab,
  *   clearing it folds them to their titles (the default). It is checked while
  *   none of the tab's sections is folded.

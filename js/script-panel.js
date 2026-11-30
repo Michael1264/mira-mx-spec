@@ -1,5 +1,5 @@
 /**
- * The Script window (BATCH section, Data tab; from Mira MX): JavaScript that
+ * The Script window (SCRIPTING section, Process tab; from Mira MX): JavaScript that
  * uses Mira MX Spec's tools through the `mira` object. A script runs in a Web
  * Worker of its own, so it can't reach the page, its settings or its files,
  * and Stop ends it at once; everything it asks of Mira MX Spec (reading and

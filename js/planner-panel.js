@@ -1,5 +1,5 @@
 /**
- * The Airmass planner window (DATA section → Airmass planner…): targets,
+ * The Airmass planner window (AIRMASS PLANNER section, Process tab → Airmass planner…): targets,
  * an observing site and a night, drawn as airmass against time with the
  * Sun's twilights and the Moon, summed up for each target, and tabulated.
  * The sums are in planner.js.

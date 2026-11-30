@@ -165,7 +165,7 @@
           <button type="button" role="tab" data-tab="data" title="The spectrum, its details, display, and overlays">Data</button>
           <button type="button" role="tab" data-tab="tools" title="Settings of the tools that are on: extraction, wavelength calibration, and smoothing">Tools</button>
           <button type="button" role="tab" data-tab="analyze" title="The continuum and line measurement">Analyze</button>
-          <button type="button" role="tab" data-tab="process" title="Frame calibration, the pixel mask, combining frames, cosmic rays, frame arithmetic, and batch processing and scripts">Process</button>
+          <button type="button" role="tab" data-tab="process" title="Frame calibration, the pixel mask, combining frames, cosmic rays, frame arithmetic, batch processing, scripting, and the Airmass planner">Process</button>
           <button type="button" class="gear-btn" id="gearBtn" title="Save, copy, restore or reset your settings; the theme, startup settings, and the program's options" aria-label="Settings" aria-expanded="false">⚙</button>
         </nav>
         <div class="card-dock" id="cardDock" aria-label="Cursor and centroid readouts"></div>
@@ -181,7 +181,6 @@
           <button class="btn small" id="showAllBtn" type="button" hidden title="Add every other spectrum in this file to the Overlays list, so all of them are shown: on one plot, stacked, or side by side (Display as)">Show all spectra in the file</button>
           <button class="btn small" id="closeFileBtn" type="button" disabled title="Close the open file: its spectra leave the plot and the Spectrum list. Spectra from other files stay.">Close file</button>
           <button class="btn small" id="mergeBtn" type="button" title="Put HDUs from the open files, and spectra as shown, together into one new FITS file, in the order you choose">Merge FITS…</button>
-          <button class="btn small" id="plannerOpenBtn" type="button" title="Plan a night: the airmass of your targets against time at your site, with the twilights and the Moon, when each is best placed, and a table to copy or save">Airmass planner…</button>
           <button class="btn small" id="newListBtn" type="button" hidden title="Make a Mira File List (.axf): browse your folders, pick files, and save the list. Open… opens every file in it (also in Mira MX)">New file list…</button>
         </div>
       </section>
@@ -438,7 +437,7 @@
 
       <div class="tools-head" data-tab="process">
         <label class="check" title="Unfold every section of this tab; clear it to fold them all to their titles"><input type="checkbox" id="showProcessSettings"><span>Show settings of all tools</span></label>
-        <p class="panel-hint">Calibrating, cleaning, combining and reducing 2-D frames, and running steps on many files. <strong>FRAME CALIBRATION</strong>, <strong>COMBINE FRAMES</strong> and <strong>BATCH AND SCRIPTS</strong> work without a frame open; the others appear when a 2-D frame is open.</p>
+        <p class="panel-hint">Calibrating, cleaning, combining and reducing 2-D frames, running steps on many files, and planning a night. <strong>FRAME CALIBRATION</strong>, <strong>COMBINE FRAMES</strong>, <strong>BATCH PROCESSING</strong>, <strong>SCRIPTING</strong> and the <strong>AIRMASS PLANNER</strong> work without a frame open; the others appear when a 2-D frame is open.</p>
       </div>
 
       <section class="panel" id="reducePanel" data-tab="process">
@@ -599,11 +598,26 @@
       </section>
 
       <section class="panel" id="batchPanel" data-tab="process">
-        <h2>Batch and scripts</h2>
-        <p class="panel-hint">Run the same steps on every file of a folder (calibrate, remove cosmic rays, extract, add wavelengths, correct to the barycenter, normalize, measure, save), or write a script in JavaScript that reads, reduces, measures and saves spectra through Mira MX Spec’s tools.</p>
+        <h2>Batch processing</h2>
+        <p class="panel-hint">Run a series of Mira MX Spec’s steps (calibrate, remove cosmic rays, extract, add wavelengths, correct to the barycenter, normalize, measure, save) on every file of a folder, or on the spectra shown, with no programming.</p>
         <div class="field-row actions">
-          <button class="btn small" id="batchOpen" type="button" title="Open the Batch window: build a list of steps (calibrate, clean, extract, wavelengths, barycentric correction, normalize, measure, save) and run it on a folder of files or the spectra shown">Batch…</button>
-          <button class="btn small" id="scriptOpen" type="button" title="Open the Script window: write or open a JavaScript script that reads, reduces, measures and saves spectra through Mira MX Spec">Script…</button>
+          <button class="btn small primary" id="batchOpen" type="button" title="Open the Batch window: build a list of steps (calibrate, clean, extract, wavelengths, barycentric correction, normalize, measure, save) and run it on a folder of files or the spectra shown">Batch…</button>
+        </div>
+      </section>
+
+      <section class="panel" id="scriptPanel" data-tab="process">
+        <h2>Scripting</h2>
+        <p class="panel-hint">Write or open a script in JavaScript that reads, reduces, measures and saves spectra through Mira MX Spec’s tools, with loops, conditions and arithmetic of your own.</p>
+        <div class="field-row actions">
+          <button class="btn small primary" id="scriptOpen" type="button" title="Open the Script window: write or open a JavaScript script that reads, reduces, measures and saves spectra through Mira MX Spec">Script…</button>
+        </div>
+      </section>
+
+      <section class="panel" id="plannerPanel" data-tab="process">
+        <h2>Airmass planner</h2>
+        <p class="panel-hint">Plan a night: the Airmass of your targets against time at your site, with the twilights and the Moon, when each target is best placed, and a table to copy or save.</p>
+        <div class="field-row actions">
+          <button class="btn small primary" id="plannerOpenBtn" type="button" title="Open the Airmass planner window (it floats, so the plot and the sidebar stay usable)">Airmass planner…</button>
         </div>
       </section>
 
