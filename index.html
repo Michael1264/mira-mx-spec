@@ -561,8 +561,13 @@
         </div>
         <p class="panel-hint" id="arithNote" aria-live="polite"></p>
         <div class="field-row actions">
-          <button class="btn small" id="arithRun" type="button" title="Work out the expression and open the result as a new frame (Save it with Save, File as FITS…)">Make frame</button>
+          <button class="btn small primary" id="arithRun" type="button" title="Work out the expression and open the result as a new frame (Enter in the expression; save it with Save, File as FITS…)">Make frame</button>
         </div>
+        <details class="settings-included">
+          <summary>Operators and functions</summary>
+          <p>+ − * / % and ^ (power); comparisons &lt; &lt;= &gt; &gt;= == != give 1 or 0; and (&amp;&amp;), or (||), not (!); numbers, pi, e, NaN and inf. Frame letters may be lower case (a − b is A − B), but e and pi are the constants: write E or PI for those frames. A.EXPTIME, A.AIRMASS… is a number from A’s header; A.median, A.mean, A.sigma, A.min and A.max are A’s own statistics. where(condition, a, b) chooses a or b at each pixel; min, max, mean and median take any number of frames and leave out blank pixels. Functions: <span id="arithFuncs"></span>.</p>
+          <p>The frames must be the same size. A blank (NaN) pixel gives a blank result. The new frame takes A’s header, with the expression in ARITHEXP and its HISTORY. When every frame used has a variance image (a VARIANCE, ERR or IVAR extension; A only while it is not calibrated or cleaned), the new frame gets one too, by first-order error propagation.</p>
+        </details>
       </section>
 
       <section class="panel" id="batchPanel" data-tab="process">

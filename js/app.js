@@ -40,10 +40,10 @@ import { saveWholeFile, gzipBytes, imageFile, saveImage, headerBytes } from './f
 import { laCosmic, headerNoise, saturationLevel, groupCenters, countGroups, compareCosmic, arraySource, clippedMedian, scaleFactors } from './cosmic.js';
 import { combineBands, openFitsSource, readRows, combinedCards, groupFrames, stackName, COMBINE_FRAME_METHODS, NORMALIZE, WEIGHTS, WEIGHTED } from './combine-files.js';
 import { chooseFolder } from './folder-io.js';
-import { varianceCards, floatHduBytes } from './variance.js';
+import { varianceCards, floatHduBytes, uncertaintyKind, toVariance } from './variance.js';
 import { MASK_REPAIR, newMask, maskSummary, findDefects, parseDefectList, maskFromBoxes, defectList, maskFromImage, headerLtv, maskPlacement, maskForImage, repairImage, badIndices } from './pixmask.js';
 import { COMBINE_METHODS, isRejecting, combineFrames, buildMasters, calibrateFrame, checkSizes, exposureOf } from './frames.js';
-import { compileImageExpression, letterIndex, imageLetter } from './image-math.js';
+import { compileImageExpression, letterIndex, imageLetter, IMAGE_MATH_FUNCTIONS } from './image-math.js';
 import { dispersionAxis, tableSource, pickSpectrumColumns } from './spectrum.js';
 import { FITSTable, isTableHDU } from './fits-table.js';
 import { TableView } from './table-view.js';
@@ -2565,7 +2565,31 @@ async function readFrameFile(f) {
   const fits = await readFITS(f.buffer, f.name);
   const hdu = fits.hdus.find((h) => { if (!h.isImage) return false; const s = imageShape(h); return s.width > 1 && s.height > 1; });
   if (!hdu) throw new Error(`${f.name} has no 2-D image in it.`);
-  return { ...readImagePlane(fits.buffer, hdu, 0), header: hdu.header, dispAxis: dispersionAxis(hdu), name: f.name };
+  const img = readImagePlane(fits.buffer, hdu, 0);
+  return { ...img, header: hdu.header, dispAxis: dispersionAxis(hdu), name: f.name, variance: frameVarianceOf(fits, img.width, img.height) };
+}
+
+/** A file's variance image (a VARIANCE, ERR or IVAR extension the size of its frame) as variances, or null. */
+const varianceCache = new WeakMap();
+function frameVarianceOf(fits, width, height) {
+  if (!fits) return null;
+  const key = `${width}x${height}`, kept = varianceCache.get(fits);
+  if (kept?.key === key) return kept.v;
+  const v = readFrameVariance(fits, width, height);
+  varianceCache.set(fits, { key, v });
+  return v;
+}
+function readFrameVariance(fits, width, height) {
+  for (const h of fits.hdus ?? []) {
+    const kind = h.isImage ? uncertaintyKind(String(h.header.get('EXTNAME') ?? '').trim()) : null;
+    if (!kind) continue;
+    try {
+      const s = imageShape(h);
+      if (s.width !== width || s.height !== height) continue;
+      return toVariance(readImagePlane(fits.buffer, h, 0).data, kind);
+    } catch { /* not readable: no variance */ }
+  }
+  return null;
 }
 
 const CALIB_KINDS = { bias: 'bias', dark: 'dark', flat: 'flat' };
@@ -3157,9 +3181,9 @@ function renderArith() {
   const row = (letter, text, title = text) => { const li = document.createElement('li'); li.innerHTML = '<b></b><span></span>'; li.firstChild.textContent = letter; li.lastChild.textContent = text; li.lastChild.title = title; list.append(li); };
   if (f) {
     const p = processedFrame(), how = [p.calibrated ? 'calibrated' : '', p.repaired ? 'bad pixels repaired' : '', p.cosmic ? 'cosmic rays removed' : ''].filter(Boolean).join(', ');
-    row('A', `${state.fileName}${how ? ` (${how})` : ''}`);
+    row('A', `${state.fileName}${how ? ` (${how})` : frameVarianceOf(state.fits, f.width, f.height) ? ' (with variance)' : ''}`);
   }
-  arith.frames.forEach((g, i) => row(imageLetter(i + 1), `${g.name}${f && (g.width !== f.width || g.height !== f.height) ? ` — ${g.width} × ${g.height}, not the frame's size` : ''}`));
+  arith.frames.forEach((g, i) => row(imageLetter(i + 1), `${g.name}${g.variance ? ' (with variance)' : ''}${f && (g.width !== f.width || g.height !== f.height) ? ` — ${g.width} × ${g.height}, not the frame's size` : ''}`));
   els.arithClear.disabled = !arith.frames.length;
 }
 els.arithAdd.addEventListener('click', async () => {
@@ -3179,21 +3203,42 @@ async function runArith() {
   els.arithNote.textContent = '';
   if (!f || !src) { els.arithNote.textContent = src ? 'Open a 2-D frame first: it is A.' : 'Type an expression, such as A - B.'; return; }
   const A = processedFrame();
-  const frameOf = (name) => { const i = letterIndex(name.toUpperCase()); return i === 0 ? { ...A, name: state.fileName } : arith.frames[i - 1] ?? null; };
+  // A's variance image: the file's own, while the frame is used as read (calibrating or cleaning it would change it)
+  const aVariance = A.calibrated || A.repaired || A.cosmic ? null : frameVarianceOf(state.fits, f.width, f.height);
+  const frameOf = (name) => { const i = letterIndex(name.toUpperCase()); return i === 0 ? { ...A, name: state.fileName, variance: aVariance } : arith.frames[i - 1] ?? null; };
   try {
+    const t0 = performance.now();
     const c = compileImageExpression(src, (name) => {
       const g = frameOf(name);
       if (!g) return null;
       if (g.width !== f.width || g.height !== f.height) throw new SyntaxError(`${name.toUpperCase()} (${g.name}) is ${g.width} × ${g.height}, not the frame's ${f.width} × ${f.height}.`);
-      return { data: g.data, header: g.header };
+      return { data: g.data, header: g.header, ...(g.variance ? { variance: g.variance } : {}) };
     });
     const out = c.evaluate(new Float32Array(f.width * f.height));
+    // With a variance image for every frame used, the result gets one too (first-order error propagation)
+    const vout = c.withVariance ? c.evaluateVariance(new Float32Array(f.width * f.height)) : null;
     const used = c.images.map((n) => `${n.toUpperCase()} = ${frameOf(n).name}`);
-    const bytes = newFrameFile(f.header.cards, out, f.width, f.height, [], [`Frame arithmetic by Mira MX Spec: ${src}`, ...used]);
-    await openMadeFrame(bytes, `${fileBase(state.fileName)}-arith.fits`);
+    const history = [];
+    for (let i = 0; i < src.length; i += 50) history.push(`${i ? '  ' : 'Frame arithmetic by Mira MX Spec: '}${src.slice(i, i + 50)}`);
+    history.push(...used.map((u) => `  ${u}`.slice(0, 72)));
+    const extra = [['ARITHEXP', src.slice(0, 68), 'frame arithmetic expression']];
+    if (vout) { extra.push(['EXTEND', true, 'a VARIANCE extension follows']); history.push('  with its variance: sum of (df/dX)^2 var(X) over the frames'); }
+    let bytes = newFrameFile(f.header.cards, out, f.width, f.height, extra, history);
+    if (vout) {
+      const vbytes = floatHduBytes(headerBytes(varianceCards(f.header.cards, f.width, f.height, { comment: 'variance of each pixel, propagated from the frames used', history: ['First-order error propagation (Mira MX Spec frame arithmetic)'] })), vout);
+      const joined = new Uint8Array(bytes.length + vbytes.length);
+      joined.set(bytes, 0); joined.set(vbytes, bytes.length);
+      bytes = joined;
+    }
+    let blank = 0;
+    for (const v of out) if (v !== v) blank++;
+    const name = `${fileBase(state.fileName)}-arith.fits`;
+    await openMadeFrame(bytes, name);
+    if (state.fileName === name) setStatus(`Made ${src} (${used.join(', ')}; ${f.width} × ${f.height}, ${Math.round(performance.now() - t0)} ms)${blank ? `, with ${blank.toLocaleString('en-US')} blank pixels` : ''}${vout ? ', with its variance image' : ''}. It is not saved yet: Save, File as FITS… keeps it.`);
   } catch (err) { els.arithNote.textContent = err.message; }
 }
 els.arithRun.addEventListener('click', runArith);
+$('arithFuncs').textContent = Object.keys(IMAGE_MATH_FUNCTIONS).join(', ');
 els.arithExpr.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); runArith(); } });
 
 /** Put the calibration settings into the controls. */
