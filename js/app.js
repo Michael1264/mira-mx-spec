@@ -589,6 +589,7 @@ function showNothing() {
   els.stage.classList.remove('with-frame');
   els.framePane.hidden = true;
   for (const p of [$('cubePanel'), $('framePanel'), els.infoPanel, els.extractPanel, $('calibFrameBox'), $('pmPanel'), els.crPanel, els.arithPanel, els.calPanel, els.smoothPanel, els.centroidPanel, els.contPanel, els.linePanel, els.displayPanel, els.overlayPanel, els.printPanel, $('kwplotPanel')]) p.hidden = true;
+  $('cubeFrom').value = $('cubeTo').value = '';
   els.extractBtn.disabled = true;
   lastOverlay = null;
   setToolsEnabled(false);
@@ -4028,10 +4029,8 @@ function cubeImage(src) {
   const hdu = state.fits.hdus[src.hdu];
   let k0 = 0, k1 = Infinity;
   const mode = settings.cubeImage, moment = /^m[012]$/.test(mode) ? Number(mode[1]) : null;
-  if ((mode === 'view' || moment !== null) && state.raw && plot.view) {
-    const r = planesBetween(state.raw.wave, plot.view.x0, plot.view.x1);
-    if (r) ({ k0, k1 } = r);
-  }
+  if (moment !== null) ({ k0, k1 } = momentPlanes(hdu));
+  else if (mode === 'view') ({ k0, k1 } = viewPlanes());
   const key = moment === null ? `${src.hdu}:${k0}:${k1}` : `${src.hdu}:${k0}:${k1}:${settings.cubeClip}:${settings.cubeContSub}:${state.raw?.waveUnit}`;
   if (cube.fits !== state.fits || cube.key !== key || (moment !== null) !== !!cube.maps || (moment !== null && cube.image?.moment !== moment)) {
     if (moment === null) { cube.image = collapseCube(state.fits.buffer, hdu, k0, k1); cube.maps = null; }
@@ -4080,13 +4079,28 @@ function cubeMoments(hdu, k0, k1) {
   return { ...r, width: W, height: H, k0: lo, k1: hi, noise, threshold, contSub: readPlane !== read };
 }
 
-/** Save the moment maps of the planes in view as three FITS images. */
+/** The planes in the plot's view ({k0: 0, k1: Infinity} for all of them). */
+function viewPlanes() {
+  const r = state.raw && plot.view ? planesBetween(state.raw.wave, plot.view.x0, plot.view.x1) : null;
+  return r ? { k0: r.k0, k1: r.k1 } : { k0: 0, k1: Infinity };
+}
+/** The planes of the moment maps: From and To plane, as in Mira MX, else the planes in view. */
+function momentPlanes(hdu) {
+  const planes = imageShape(hdu).planes, a = Number($('cubeFrom').value), b = Number($('cubeTo').value);
+  const typed = $('cubeFrom').value.trim() !== '' && $('cubeTo').value.trim() !== '' && Number.isInteger(a) && Number.isInteger(b);
+  const r = typed ? { k0: Math.max(0, Math.min(a, b) - 1), k1: Math.min(planes - 1, Math.max(a, b) - 1) } : viewPlanes();
+  const lo = Math.max(0, r.k0), hi = Math.min(planes - 1, r.k1);
+  const w = state.raw?.wave, wu = state.raw && state.raw.waveUnit !== 'pixel' ? ` ${state.raw.waveUnit}` : '';
+  $('cubeRangeNote').textContent = `Planes ${lo + 1}–${hi + 1} of ${planes}${w && w.length === planes ? ` (${fmtWave(w[lo])}–${fmtWave(w[hi])}${wu})` : ''}${typed ? '' : ', the wavelengths in view'}.`;
+  return r;
+}
+
+/** Save the moment maps of the planes chosen (or in view) as three FITS images. */
 async function saveCubeMoments() {
   const src = state.source;
   if (src?.kind !== 'cube') return;
   const hdu = state.fits.hdus[src.hdu];
-  let k0 = 0, k1 = Infinity;
-  if (state.raw && plot.view) { const r = planesBetween(state.raw.wave, plot.view.x0, plot.view.x1); if (r) ({ k0, k1 } = r); }
+  const { k0, k1 } = momentPlanes(hdu);
   setStatus('Making the moment maps…');
   await new Promise((r) => setTimeout(r, 20));
   const m = cube.maps && cube.image?.k0 === Math.max(0, k0) && cube.image?.k1 === Math.min(imageShape(hdu).planes - 1, k1) ? cube.maps : cubeMoments(hdu, k0, k1);
@@ -4100,6 +4114,8 @@ async function saveCubeMoments() {
     const unit = momentUnit(order, bunit, wu);
     const extra = [['MOMENT', order, `moment map: ${what[order]}`]];
     if (unit) extra.push(['BUNIT', unit.slice(0, 68), `moment ${order}`]);
+    extra.push(['MOMCHAN1', m.k0 + 1, 'first plane (channel) used'], ['MOMCHAN2', m.k1 + 1, 'last plane (channel) used']);
+    if (w && wu) extra.push(['MOMVAL1', +Math.min(w[m.k0], w[m.k1]).toPrecision(10), `[${wu}] wavelength of the range's start`], ['MOMVAL2', +Math.max(w[m.k0], w[m.k1]).toPrecision(10), `[${wu}] and end`]);
     if (m.threshold != null) extra.push(['MOMCLIP', +m.threshold.toPrecision(6), `values used above (${settings.cubeClip} sigma)`]);
     const hist = [`Moment ${order} by Mira MX Spec of ${state.fileName}`, `Over ${range}`, ...(m.contSub ? ['Each spaxel\'s continuum subtracted first (line through the end planes)'] : [])];
     const bytes = imageFile(cards, m[`m${order}`], [m.width, m.height], { extra, history: hist });
@@ -4232,6 +4248,14 @@ const fmtWave = (v) => String(+Number(v).toPrecision(6));
   });
   $('cubeContSub').checked = settings.cubeContSub;
   $('cubeContSub').addEventListener('change', () => { settings.cubeContSub = $('cubeContSub').checked; saveSettings(); drawCube(); });
+  for (const id of ['cubeFrom', 'cubeTo']) $(id).addEventListener('change', () => drawCube());
+  $('cubeRangeView').addEventListener('click', () => {
+    const src = state.source;
+    if (src?.kind !== 'cube') return;
+    const planes = imageShape(state.fits.hdus[src.hdu]).planes, r = viewPlanes();
+    $('cubeFrom').value = String(Math.max(0, r.k0) + 1); $('cubeTo').value = String(Math.min(planes - 1, r.k1) + 1);
+    drawCube();
+  });
   $('cubeSaveMoments').addEventListener('click', saveCubeMoments);
   $('cubeBrightest').addEventListener('click', () => {
     if (state.source?.kind !== 'cube') return;
