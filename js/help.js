@@ -43,11 +43,11 @@ export const HELP_TOPICS = {
   combinePanel: 'Combining frames',
   crPanel: 'Removing cosmic rays',
   arithPanel: 'Frame arithmetic',
-  batchPanel: 'Batch processing',
-  scriptPanel: 'Scripting',
+  batchPanel: '21. Batch processing',
+  scriptPanel: '22. Scripting',
   plannerPanel: 'The Airmass planner',
   // The gear button's Settings
-  settingsPanel: '22. Settings',
+  settingsPanel: '23. Settings',
   // Windows
   calDialog: 'The Frame calibration window',
   onlineDialog: '16. Online data',

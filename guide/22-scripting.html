@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Scripting · Mira MX Spec User’s Guide</title>
+<meta name="description" content="Mira MX Spec User’s Guide">
+<link rel="icon" type="image/png" sizes="32x32" href="img/favicon.png">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<div class="frame">
+<nav class="side" aria-label="Chapters">
+  <a class="brand" href="index.html"><img class="brand-logo" src="img/logo.png" alt="" width="32" height="32"><span><span class="brand-name">Mira MX Spec</span><span class="brand-sub">User’s Guide</span></span></a>
+  <details class="toc" open><summary>Chapters</summary><ol><li><a href="01-introduction.html"><span class="nav-num">1</span><span>Introduction</span></a></li><li><a href="02-getting-started.html"><span class="nav-num">2</span><span>Getting started</span></a></li><li><a href="03-the-mira-mx-spec-window.html"><span class="nav-num">3</span><span>The Mira MX Spec window</span></a></li><li><a href="04-viewing-spectra.html"><span class="nav-num">4</span><span>Viewing spectra</span></a></li><li><a href="05-zooming-and-panning.html"><span class="nav-num">5</span><span>Zooming and panning</span></a></li><li><a href="06-smoothing-and-display.html"><span class="nav-num">6</span><span>Smoothing and display</span></a></li><li><a href="07-comparing-spectra.html"><span class="nav-num">7</span><span>Comparing spectra</span></a></li><li><a href="08-editing-the-fits-header.html"><span class="nav-num">8</span><span>Editing the FITS header</span></a></li><li><a href="09-tables-and-ifu-cubes.html"><span class="nav-num">9</span><span>Tables and IFU cubes</span></a></li><li><a href="10-working-with-2-d-frames.html"><span class="nav-num">10</span><span>Working with 2-D frames</span></a></li><li><a href="11-long-slit-extraction.html"><span class="nav-num">11</span><span>Long-slit extraction</span></a></li><li><a href="12-wavelength-calibration.html"><span class="nav-num">12</span><span>Wavelength calibration</span></a></li><li><a href="13-measuring-lines.html"><span class="nav-num">13</span><span>Measuring lines</span></a></li><li><a href="14-the-continuum.html"><span class="nav-num">14</span><span>The continuum</span></a></li><li><a href="15-times-and-the-barycentric-correction.html"><span class="nav-num">15</span><span>Times and the barycentric correction</span></a></li><li><a href="16-online-data.html"><span class="nav-num">16</span><span>Online data</span></a></li><li><a href="17-planning-observations.html"><span class="nav-num">17</span><span>Planning observations</span></a></li><li><a href="18-saving-and-copying.html"><span class="nav-num">18</span><span>Saving and copying</span></a></li><li><a href="19-opening-and-saving-files.html"><span class="nav-num">19</span><span>Opening and saving files</span></a></li><li><a href="20-working-with-other-programs.html"><span class="nav-num">20</span><span>Working with other programs</span></a></li><li><a href="21-batch-processing.html"><span class="nav-num">21</span><span>Batch processing</span></a></li><li aria-current="page"><a href="22-scripting.html"><span class="nav-num">22</span><span>Scripting</span></a></li><li><a href="23-settings.html"><span class="nav-num">23</span><span>Settings</span></a></li><li><a href="24-keyboard-shortcuts.html"><span class="nav-num">24</span><span>Keyboard shortcuts</span></a></li><li><a href="25-troubleshooting.html"><span class="nav-num">25</span><span>Troubleshooting</span></a></li><li><a href="appendix-a-how-measurements-are-made.html"><span class="nav-num">A</span><span>How measurements are made</span></a></li><li><a href="appendix-b-glossary.html"><span class="nav-num">B</span><span>Glossary</span></a></li><li><a href="appendix-c-acknowledgments.html"><span class="nav-num">C</span><span>Acknowledgments</span></a></li><li><a href="appendix-d-references.html"><span class="nav-num">D</span><span>References</span></a></li><li><a href="terms.html"><span class="nav-num">→</span><span>Index of terms</span></a></li></ol></details>
+</nav>
+<main id="main">
+<article class="chapter">
+<header class="chapter-head"><span class="eyebrow">Chapter 22</span><h1>Scripting</h1></header>
+<nav class="on-page" aria-label="In this chapter"><span class="eyebrow">In this chapter</span><ol><li><a href="#the-script-window">The Script window</a></li><li><a href="#the-mira-object">The mira object</a></li><li class="home-item"><a class="home-link" href="index.html" title="Back to the home page and the contents">⌂ Home</a></li></ol></nav>
+<div class="prose">
+<p>The <strong>SCRIPTING</strong> section (<strong>Process</strong> tab) runs a script in JavaScript that reads, reduces, measures, and saves spectra through Mira MX Spec's tools, as Mira MX's scripting does: anything a batch can do (<a href="21-batch-processing.html">Chapter 21</a>), with loops, conditions, and arithmetic of your own. <strong>Script...</strong> opens the Script window. <strong>Make a script</strong> in the Batch window turns a batch into a script to start from. Scripts work without a file open.</p>
+<h2 id="the-script-window"><a class="anchor" href="#the-script-window" aria-label="Link to this section">#</a>The Script window</h2>
+<p><strong>Script...</strong> opens the Script window. Type or paste a script, or choose one of the examples, and click <strong>Run</strong> (or press Ctrl+Enter). The script runs on its own, apart from the page; while it runs, the button reads <strong>Stop</strong>, which ends it. What it writes with <code class="name">console.log</code>, <code class="name">console.table</code>, and <code class="name">console.warn</code> appears below, and an error marks the line it came from. <strong>Choose folder...</strong> picks the folder the script reads its files from; it writes its files to a folder whose name begins with <strong>Script</strong>, made inside it. <strong>New</strong>, <strong>Open...</strong>, <strong>Save...</strong>, <strong>Copy</strong>, and <strong>Paste</strong> work on the script, and <strong>Copy output</strong> and <strong>Save output...</strong> on what it wrote.</p>
+<h2 id="the-mira-object"><a class="anchor" href="#the-mira-object" aria-label="Link to this section">#</a>The mira object</h2>
+<p>A script works through an object named <code class="name">mira</code>. Most of its functions are asynchronous: put <code class="name">await</code> before them.</p>
+<div class="table-wrap"><table class="controls"><thead><tr><th scope="col">Function</th><th scope="col">What it does</th></tr></thead><tbody><tr><th scope="row"><code class="name">mira.files(pattern)</code></th><td>The names of the files in the folder chosen, such as <code class="name">mira.files('*.fits')</code>.</td></tr><tr><th scope="row"><code class="name">mira.read(name)</code></th><td>Reads a file: a spectrum (<code class="name">wave</code>, <code class="name">flux</code>, <code class="name">error</code>, <code class="name">header</code>, <code class="name">history</code>) or a 2-D frame.</td></tr><tr><th scope="row"><code class="name">mira.run(op, item, settings)</code></th><td>Runs a batch step on it, such as <code class="name">mira.run('extract', frame, { sky: 'median' })</code>; <code class="name">mira.steps()</code> lists the steps and their settings.</td></tr><tr><th scope="row"><code class="name">mira.measure(op, item, settings)</code></th><td>Runs a measurement step and gives its row.</td></tr><tr><th scope="row"><code class="name">mira.stats(item, from, to)</code></th><td>The statistics and S/N of a spectrum.</td></tr><tr><th scope="row"><code class="name">mira.line(item, from, to, options)</code></th><td>Measures a line, such as <code class="name">mira.line(s, 6550, 6575, { rest: 6562.8, bary: true })</code>.</td></tr><tr><th scope="row"><code class="name">mira.bary(item)</code></th><td>The barycentric correction and BJD_TDB.</td></tr><tr><th scope="row"><code class="name">mira.save(item, options)</code></th><td>Saves a spectrum or frame in the Script folder.</td></tr><tr><th scope="row"><code class="name">mira.writeTable(name, rows)</code></th><td>Saves a list of rows as a CSV table.</td></tr><tr><th scope="row"><code class="name">mira.spectra()</code> and <code class="name">mira.spectrum(n)</code></th><td>The spectra shown, and one of them (the current one when no number is given).</td></tr><tr><th scope="row"><code class="name">mira.add(item)</code></th><td>Adds a spectrum to the Spectra list.</td></tr><tr><th scope="row"><code class="name">mira.newSpectrum(wave, flux, name, error)</code> and <code class="name">mira.copy(item, name)</code></th><td>Makes a new spectrum, or a copy to change point by point.</td></tr><tr><th scope="row"><code class="name">mira.at(item, wavelength)</code></th><td>The flux at a wavelength.</td></tr><tr><th scope="row"><code class="name">mira.progress(done, total, text)</code></th><td>Shows how far the script has got.</td></tr></tbody></table></div>
+<p>This script measures the signal-to-noise ratio of every spectrum in the folder and saves a table:</p>
+<figure class="example"><pre><code>const rows = [];
+for (const name of await mira.files()) {
+  const s = await mira.read(name);
+  if (s.kind !== 'spectrum') continue;
+  const st = await mira.stats(s);
+  rows.push({ file: name, object: s.header.OBJECT, snr: st.snr });
+}
+console.table(rows);
+await mira.writeTable('snr.csv', rows);</code></pre></figure>
+<p>The examples in the window show more: extracting, calibrating, and saving long-slit frames, the Hα velocity of every spectrum, working on the spectra shown, and making a new spectrum point by point.</p>
+<aside class="note"><span class="note-label">Note</span><p>Batches and scripts make files only inside a folder whose name begins with Batch or Script, and never write over a file. When Mira MX Spec runs from its own program, folders are reached through the computer's folder dialog; otherwise, Chrome and Edge ask for the folder.</p></aside>
+</div>
+<nav class="pager" aria-label="Previous and next chapters">
+<a class="prev" href="21-batch-processing.html"><span class="eyebrow">← Chapter 21</span><span>Batch processing</span></a>
+<a class="next" href="23-settings.html"><span class="eyebrow">Chapter 23 →</span><span>Settings</span></a>
+</nav>
+</article>
+<footer class="foot"><span>Mira MX Spec User’s Guide · Version 1.0 · November 2026</span><a href="index.html">Contents</a><span class="copyright">Mira MX Spec is a trademark of Mirametrics, Inc. Copyright © 2026 Mirametrics, Inc.</span></footer>
+</main>
+</div>
+<script>
+// Keep the chapter list open on wide screens and folded on phones
+(function () {
+  var d = document.querySelector('details.toc');
+  var mq = window.matchMedia('(max-width: 880px)');
+  function set() { if (d) d.open = !mq.matches; }
+  set(); mq.addEventListener ? mq.addEventListener('change', set) : mq.addListener(set);
+})();
+// Served by Mira MX Spec's own server: keep it running while the guide is open
+if (window.EventSource && /^(127\.0\.0\.1|localhost)$/.test(location.hostname)) new EventSource('/alive?guide');
+</script>
+</body>
+</html>

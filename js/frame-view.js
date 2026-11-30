@@ -45,7 +45,12 @@ export class FrameView {
     /** The limits used for the frame shown: {min, max}. */
     this.limits = null;
     new ResizeObserver(() => this.draw()).observe(canvas);
-    canvas.addEventListener('mousemove', (e) => { this._hover(e); this.onPointer?.(this.frame && !this._drag ? e : null); });
+    canvas.addEventListener('mousemove', (e) => {
+      // While the mouse adjusts the contrast and brightness (a drag, or Mouse adjust on), the pixel tools wait
+      if (this._drag || this.mouseAdjust) { this.onPointer?.(null); return; }
+      this._hover(e);
+      this.onPointer?.(this.frame ? e : null);
+    });
     canvas.addEventListener('mouseleave', () => { this.onHover?.(null); this.onPointer?.(null); });
     canvas.addEventListener('click', (e) => {
       if (this._dragged) { this._dragged = false; return; } // the end of a contrast drag, not a click

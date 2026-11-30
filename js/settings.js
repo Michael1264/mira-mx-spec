@@ -112,7 +112,6 @@ export const SCHEMA = {
   frameBoost: [bool(), false],
   frameContrast: [number(0, 10), 1],
   frameBrightness: [number(-1, 1), 0],
-  frameMouseAdjust: [bool(), false],
   // FRAME INSPECTION: row and column plots, pixel table, magnifier, region histogram (from Mira MX)
   inspectRowcol: [bool(), false],
   inspectRowcolLog: [bool(), false],
