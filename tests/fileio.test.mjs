@@ -78,3 +78,19 @@ test('New file list: folder listing, the folder dialog, and the list helpers', a
   assert.deepEqual(r, { list: ['/d/a.fits', 'C:\\D\\B.fits', '/d/c.fits'], added: 1, skipped: 2 });
   assert.equal(sizeText(1536), '1.5 KB');
 });
+
+test('Save as: an image cropped keeps its stored values, and CRPIX and LTV move with the crop', async () => {
+  const { saveImage } = await import('../js/fits-save.js');
+  const { parseFITS, readImagePlane } = await import('../js/fits-parser.js');
+  const { imageFile } = await import('../js/fits-save.js');
+  const W = 20, H = 10, data = new Float32Array(W * H).map((_, i) => i);
+  const src = imageFile([], data, [W, H], { extra: [['CRPIX1', 10, ''], ['CRVAL1', 5000, ''], ['CDELT1', 2, '']] });
+  const fits = parseFITS(src.buffer.slice(src.byteOffset, src.byteOffset + src.byteLength));
+  const out = saveImage({ buffer: fits.buffer, hdu: fits.hdus[0], plane: 0, crop: { x0: 4, y0: 2, width: 6, height: 5 } });
+  const g = parseFITS(out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength));
+  const im = readImagePlane(g.buffer, g.hdus[0], 0);
+  assert.equal(im.width, 6); assert.equal(im.height, 5);
+  assert.equal(im.data[0], 2 * W + 4);
+  assert.equal(g.hdus[0].header.get('CRPIX1'), 6);
+  assert.equal(g.hdus[0].header.get('LTV2'), -2);
+});

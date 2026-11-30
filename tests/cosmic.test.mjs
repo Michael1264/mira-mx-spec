@@ -72,3 +72,19 @@ test('the cleaned frame and its mask are saved with the header', () => {
   assert.equal(m.header.get('EXTNAME'), 'MASK');
   assert.equal(m.header.get('OBJECT'), undefined);
 });
+
+test('compare frames (Newberry 2012): a hit in one exposure is replaced, a star in all is kept', async () => {
+  const { compareCosmic, arraySource } = await import('../js/cosmic.js');
+  const W = 40, H = 30, n = 5, imgs = [];
+  for (let k = 0; k < n; k++) {
+    const d = new Float32Array(W * H).map((_, i) => 100 + ((i * 7919 + k * 31) % 11) - 5);
+    d[15 * W + 20] = 5000; // a star in every frame
+    imgs.push(d);
+  }
+  imgs[2][5 * W + 8] = 3000; // a cosmic ray in frame 3 only
+  const outs = imgs.map(() => new Float32Array(W * H));
+  const res = await compareCosmic(imgs.map((d) => arraySource(d, W, H)), { sky: 100, skyNoise: 4, onStrip: (k, y0, rows) => outs[k].set(rows, y0 * W) });
+  assert.ok(res.pixels[2] >= 1);
+  assert.ok(outs[2][5 * W + 8] < 120);
+  assert.equal(outs[0][15 * W + 20], 5000);
+});

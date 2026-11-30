@@ -185,6 +185,7 @@ export class FrameView {
       ctx.setLineDash([]);
     }
     if (this.arcPoints?.length) this._drawArcPoints(a, from, to);
+    if (this.badPixels?.length) this._drawBadPixels(a, from, to);
     if (this.cosmicMarks?.length) this._drawCosmicMarks(a, from, to);
   }
 
@@ -193,7 +194,30 @@ export class FrameView {
     this.cosmicMarks = marks;
     this.draw();
   }
+
+  /** The bad pixels of the pixel mask, [{d, s}] in frame pixels, or null. */
+  setBadPixels(marks) {
+    this.badPixels = marks;
+    this.draw();
+  }
 }
+
+/** The bad pixels of the pixel mask: each pixel filled in red (at least 2 screen pixels, so single ones show when zoomed out). */
+FrameView.prototype._drawBadPixels = function (a, from, to) {
+  const { ctx } = this;
+  const nS = this.nSpat;
+  const sx = a.w / (to - from), sy = a.h / nS;
+  const pw = Math.max(2, sx), ph = Math.max(2, sy);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(a.x, a.y, a.w, a.h); ctx.clip();
+  ctx.fillStyle = 'rgba(255, 60, 60, 0.75)';
+  for (const m of this.badPixels) {
+    if (m.d < from - 1 || m.d > to) continue;
+    const x = a.x + (m.d - from) * sx, y = a.y + a.h - (m.s + 1) * sy;
+    ctx.fillRect(x + (sx - pw) / 2, y + (sy - ph) / 2, pw, ph);
+  }
+  ctx.restore();
+};
 
 /** The cosmic rays removed from the frame: a circle around each group of pixels replaced. */
 FrameView.prototype._drawCosmicMarks = function (a, from, to) {

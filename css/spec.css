@@ -725,3 +725,35 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
   border-radius: 3px; background: #000; color: var(--cursor-color, #7fb4ff); border: 1px solid var(--cursor-color, #7fb4ff);
   font: 700 9px/11px var(--sans, system-ui, sans-serif); text-align: center; pointer-events: none;
 }
+
+/* Time keywords and Missing time keywords (from Mira MX) */
+.header-dialog.tk-dialog { width: min(820px, calc(100vw - 32px)); height: fit-content; max-height: 90vh; }
+.tk-dialog .aavso-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
+.tk-dialog .lc-foot { display: flex; gap: 8px; align-items: center; justify-content: flex-end; padding: 10px 14px; border-top: 1px solid var(--border); }
+.tk-dialog .lc-foot .mosaic-status { margin: 0 auto 0 0; }
+.tk-dialog .mosaic-status { font-size: 12px; color: var(--text-dim); }
+.tk-dialog .mosaic-status.error { color: var(--error, #ff6b6b); }
+.tk-dialog .mosaic-status.ok { color: var(--ok, #5fe08a); }
+.tk-dialog .solar-row { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.tk-need { margin: 0 0 6px; font-weight: 600; }
+.tk-images { margin: 0 0 10px; padding-left: 20px; max-height: 7.5em; overflow: auto; color: var(--text-dim); }
+.tk-mode { display: flex; gap: 18px; margin: 4px 0 8px; }
+.tk-scope { display: inline-flex; gap: 14px; flex-wrap: wrap; }
+.tk-cands td:first-child, .tk-cands th:first-child { width: 2em; }
+.tk-cands tbody tr { cursor: pointer; }
+.tk-cands td.tk-val, .tk-preview, .tk-typed input { font-family: var(--mono, ui-monospace, monospace); }
+.tk-preview { margin: 0; padding-left: 20px; max-height: 8em; overflow: auto; }
+.tk-preview .bad { color: var(--warn, #ffbe50); }
+.tk-typed input { width: 100%; min-width: 14em; }
+.tk-write { margin-top: 10px; }
+#tkRoleField { flex-direction: row; align-items: center; gap: 8px; white-space: nowrap; }
+#tkRoleField select { width: auto; }
+.offline-list-wrap { max-height: 260px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; }
+.offline-list { width: 100%; border-collapse: collapse; font-size: 12px; }
+.offline-list th, .offline-list td { padding: 4px 8px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+.offline-list th { position: sticky; top: 0; background: var(--surface-2, var(--panel)); color: var(--text-dim); font-weight: 600; }
+.offline-list td.empty { color: var(--text-dim); white-space: normal; }
+.offline-list.tk-builtin td, .offline-list.tk-cands td { white-space: normal; }
+
+/* Pixel mask: its rows of buttons wrap */
+#pmPanel .field-row.actions { flex-wrap: wrap; }

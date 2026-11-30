@@ -441,3 +441,207 @@ export function headerNoise(header) {
   };
 }
 
+
+// ------------------------------------------------------------ comparing images (Newberry 2012)
+
+export const COMPARE_DEFAULTS = Object.freeze({
+  sigma: 4,         // p: a value more than p·σ above the median of the others is a cosmic ray
+  tolerance: 0.2,   // f: brightness differences allowed between images in bright pixels (seeing), as a fraction of the signal
+  cycles: 3,        // at most this many values removed at each pixel
+  sigFrac: 0.5,     // neighbors of a cosmic ray are tested at this fraction of p
+  gain: 1,          // e⁻/ADU, for the photon noise of bright pixels
+});
+
+/** Median of v[0..n) (reordered); the mean of the two middle values for even n. */
+function medianN(v, n) {
+  return medianOf(v, n);
+}
+
+/**
+ * The scale factors Fk of Newberry (2012): each image's clipped median over
+ * its central 10% × 10%, compared with the first image's, so that Fk·Vk is on
+ * the first image's scale.
+ * @param {number[]} centralMedians  the clipped median of each image's central region
+ */
+export function scaleFactors(centralMedians) {
+  const ref = centralMedians[0];
+  return centralMedians.map((m) => (Number.isFinite(m) && m !== 0 && Number.isFinite(ref) ? ref / m : 1));
+}
+
+/** The clipped median of a set of values (3σ about the median, σ from the MAD, three times), or NaN. */
+export function clippedMedian(values) {
+  let v = Array.from(values).filter(Number.isFinite);
+  for (let it = 0; it < 3 && v.length > 2; it++) {
+    const s = v.slice().sort((p, q) => p - q);
+    const m = s.length & 1 ? s[s.length >> 1] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
+    const dev = s.map((x) => Math.abs(x - m)).sort((p, q) => p - q);
+    const sig = 1.4826 * (dev.length & 1 ? dev[dev.length >> 1] : (dev[dev.length / 2 - 1] + dev[dev.length / 2]) / 2);
+    if (!(sig > 0)) break;
+    const kept = v.filter((x) => Math.abs(x - m) <= 3 * sig);
+    if (kept.length === v.length) break;
+    v = kept;
+  }
+  if (!v.length) return NaN;
+  const s = v.sort((p, q) => p - q);
+  return s.length & 1 ? s[s.length >> 1] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
+}
+
+/**
+ * Find and replace cosmic rays and satellite trails by comparing images of
+ * the same field (Newberry 2012, unpublished; the method of Mira for Windows; ported from Mira MX),
+ * keeping every image separate. The images must line up pixel for pixel.
+ *
+ * At each pixel i, the values of the n images are put on one scale,
+ * u = a_k·V_k,i + b_k (a scale F_k, and with Mira's addition a sky offset).
+ * The median m and spread σ of the sample are found; the largest value, if
+ * it lies more than p·σ ABOVE m, is a cosmic ray: it is removed, and the
+ * median of the rest, put back on image k's scale ((m − b_k)/a_k), replaces
+ * it. This repeats, up to `cycles` times. Only values above the median are
+ * removed, since a cosmic ray only adds charge.
+ *
+ * Mira's additions: σ is never less than a noise model — the images' sky
+ * noise, the photon noise of the signal above the sky, and a tolerance f times
+ * the brightest signal within 2 pixels, for brightness differences between
+ * images: better seeing makes a star's core brighter, worse seeing its wings,
+ * and neither should be taken for a cosmic ray; a sky offset
+ * in the normalization; and the pixels next to a cosmic ray are tested again
+ * at a lower limit (sigFrac · p) to catch its fainter edges.
+ *
+ * The images are read a band of rows at a time, so a long series of large
+ * images never has to be in memory at once.
+ *
+ * @param {{width: number, height: number, read: (y0: number, y1: number) => Promise<ArrayLike<number>>}[]} sources
+ * @param {Object} opts
+ * @param {number[]} [opts.a]  scale of each image (default 1)
+ * @param {number[]} [opts.b]  offset of each image (default 0)
+ * @param {number} [opts.sky]  the sky level on the common scale
+ * @param {number|number[]} [opts.skyNoise]  the sky noise of one value on the common scale: of each
+ *   image (an image noisier than the others is judged by its own noise), or one for all
+ * @param {number} [opts.sigma] p
+ * @param {number} [opts.tolerance] f
+ * @param {number} [opts.cycles]
+ * @param {number} [opts.sigFrac]
+ * @param {number} [opts.gain]
+ * @param {number} [opts.rows]  rows per band
+ * @param {(k: number, y0: number, rows: Float32Array, mask: Uint8Array) => void|Promise<void>} opts.onStrip  each image's cleaned band, in order
+ * @param {(done: number) => void|Promise<void>} [opts.onProgress]
+ * @param {() => boolean} [opts.canceled]
+ * @returns {Promise<{pixels: number[], width: number, height: number}>}  pixels replaced in each image
+ */
+export async function compareCosmic(sources, opts = {}) {
+  const n = sources.length;
+  if (n < 3) throw new Error('Comparing needs at least 3 images.');
+  const { width: W, height: H } = sources[0];
+  for (const s of sources) if (s.width !== W || s.height !== H) throw new Error(`The images aren't all ${W} × ${H}.`);
+  const o = { ...COMPARE_DEFAULTS };
+  for (const k of Object.keys(COMPARE_DEFAULTS)) if (opts[k] != null && Number.isFinite(Number(opts[k]))) o[k] = Number(opts[k]);
+  const a = opts.a ?? new Array(n).fill(1), b = opts.b ?? new Array(n).fill(0);
+  const sky = Number.isFinite(opts.sky) ? opts.sky : 0;
+  const sn = Array.isArray(opts.skyNoise) ? opts.skyNoise : new Array(n).fill(opts.skyNoise);
+  const skyNoise = sn.map((x) => (Number.isFinite(x) && x > 0 ? x : 0));
+  const gain = o.gain > 0 ? o.gain : 1;
+  const rows = Math.max(1, opts.rows || Math.floor(48e6 / (W * (n * 6 + 12))));
+  const pixels = new Array(n).fill(0);
+  const v = new Float64Array(n), idx = new Int32Array(n), work = new Float64Array(n);
+  // The noise expected of image k's value where the median is m: its own sky noise, the photon noise
+  // of the signal above the sky (on the common scale), and the tolerance, a fraction of the brightest
+  // signal nearby (seeing changes move light between a star's core and wings)
+  const noiseAt = (k, m, peak) => {
+    const signal = Math.max(0, m - sky);
+    return Math.sqrt(skyNoise[k] * skyNoise[k] + signal * a[k] / gain + (o.tolerance * Math.max(signal, peak)) ** 2);
+  };
+  const spread = (vals, cnt, m) => {
+    for (let j = 0; j < cnt; j++) work[j] = Math.abs(vals[j] - m);
+    return 1.4826 * medianN(work, cnt);
+  };
+
+  for (let y0 = 0; y0 < H; y0 += rows) {
+    if (opts.canceled?.()) break;
+    const y1 = Math.min(H, y0 + rows);
+    // Three rows more on each side: for the brightest signal nearby (±2) at the neighbors tested (±1)
+    const e0 = Math.max(0, y0 - 3), e1 = Math.min(H, y1 + 3);
+    const len = (e1 - e0) * W, EH = e1 - e0;
+    const bands = [];
+    for (const s of sources) bands.push(Float32Array.from(await s.read(e0, e1)));
+    const flag = new Uint8Array(len * n);  // flag[k·len + i]
+    const med = new Float32Array(len), spr = new Float32Array(len); // median and spread of the values kept
+    // The median of all the values at each pixel, and the brightest of those within 2 pixels (above the sky)
+    const m0 = new Float32Array(len);
+    for (let i = 0; i < len; i++) {
+      let cnt = 0;
+      for (let k = 0; k < n; k++) { const x = bands[k][i]; if (x === x && x !== Infinity && x !== -Infinity) work[cnt++] = a[k] * x + b[k]; }
+      m0[i] = cnt ? medianN(work, cnt) - sky : 0;
+    }
+    const peak = new Float32Array(len);
+    for (let y = 0; y < EH; y++) for (let x = 0; x < W; x++) {
+      let p = 0;
+      for (let yy = Math.max(0, y - 2); yy <= Math.min(EH - 1, y + 2); yy++) for (let xx = Math.max(0, x - 2); xx <= Math.min(W - 1, x + 2); xx++) { const v2 = m0[yy * W + xx]; if (v2 > p) p = v2; }
+      peak[y * W + x] = p;
+    }
+    for (let i = 0; i < len; i++) {
+      let cnt = 0;
+      for (let k = 0; k < n; k++) {
+        const x = bands[k][i];
+        if (x === x && x !== Infinity && x !== -Infinity) { v[cnt] = a[k] * x + b[k]; idx[cnt] = k; cnt++; }
+      }
+      if (cnt < 3) { med[i] = NaN; spr[i] = NaN; continue; }
+      let m = 0, sp = 0;
+      for (let cyc = 0; ; cyc++) {
+        for (let j = 0; j < cnt; j++) work[j] = v[j];
+        m = medianN(work, cnt);
+        sp = spread(v, cnt, m);
+        if (cyc >= o.cycles || cnt <= 2) break;
+        // the value furthest above the median for its own image's noise, if more than p·σ above it
+        let jmax = -1, best = 0;
+        for (let j = 0; j < cnt; j++) {
+          const z = (v[j] - m) / Math.max(sp, noiseAt(idx[j], m, peak[i]));
+          if (z > best) { best = z; jmax = j; }
+        }
+        if (!(best > o.sigma)) break;
+        flag[idx[jmax] * len + i] = 1;
+        v[jmax] = v[cnt - 1]; idx[jmax] = idx[cnt - 1]; cnt--;
+      }
+      med[i] = m; spr[i] = sp;
+    }
+    // Neighbors of cosmic-ray pixels, in the same image, at the lower limit
+    const lim = o.sigFrac * o.sigma;
+    for (let k = 0; k < n; k++) {
+      const base = k * len, add = [];
+      for (let i = 0; i < len; i++) {
+        if (!flag[base + i]) continue;
+        const x = i % W, y = (i - x) / W;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx, yy = y + dy;
+          if (xx < 0 || xx >= W || yy < 0 || yy >= EH) continue;
+          const q = yy * W + xx;
+          if (flag[base + q] || !(med[q] === med[q])) continue;
+          const u = a[k] * bands[k][q] + b[k];
+          if (u > med[q] + lim * Math.max(spr[q], noiseAt(k, med[q], peak[q]))) add.push(q);
+        }
+      }
+      for (const q of add) flag[base + q] = 1;
+    }
+    // The cleaned band of each image: flagged values replaced by the median of the others, on its own scale
+    const inner0 = (y0 - e0) * W, innerLen = (y1 - y0) * W;
+    for (let k = 0; k < n; k++) {
+      const out = bands[k].slice(inner0, inner0 + innerLen);
+      const mask = new Uint8Array(innerLen);
+      for (let j = 0; j < innerLen; j++) {
+        const i = inner0 + j;
+        if (!flag[k * len + i] || !(med[i] === med[i])) continue;
+        out[j] = (med[i] - b[k]) / a[k];
+        mask[j] = 1;
+        pixels[k]++;
+      }
+      await opts.onStrip(k, y0, out, mask);
+    }
+    bands.length = 0;
+    if (opts.onProgress) await opts.onProgress(y1 / H);
+  }
+  return { pixels, width: W, height: H };
+}
+
+/** A source for compareCosmic from data in memory. */
+export function arraySource(data, width, height) {
+  return { width, height, read: async (y0, y1) => data.subarray(y0 * width, y1 * width) };
+}

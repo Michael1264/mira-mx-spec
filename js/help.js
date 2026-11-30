@@ -26,25 +26,26 @@ export const HELP_TOPICS = {
   framePanel: 'The FRAME DISPLAY section',
   overlayPanel: '7. Comparing spectra',
   printPanel: 'Printing and exporting the plot',
-  batchPanel: '24. Batch processing and scripts',
+  batchPanel: '21. Batch processing and scripts',
   // Tools tab
   extractPanel: 'The EXTRACTION section',
   reducePanel: 'Frame calibration',
+  pmPanel: 'The pixel mask',
   crPanel: 'Removing cosmic rays',
   arithPanel: 'Frame arithmetic',
-  calPanel: '9. Wavelength calibration',
+  calPanel: '12. Wavelength calibration',
   smoothPanel: 'Smoothing',
   centroidPanel: 'Centroid',
   // Analyze tab
   linePanel: 'The LINE MEASUREMENT section',
-  contPanel: '11. The continuum',
+  contPanel: '14. The continuum',
   // Settings tab
   cursorReadoutPanel: 'The cursor readout',
   csvPanel: 'The CSV section',
   unsavedPanel: 'Unsaved changes',
-  settingsPanel: '14. Settings',
+  settingsPanel: '22. Settings',
   // Windows
-  onlineDialog: '12. Online data',
+  onlineDialog: '16. Online data',
   headerDialog: 'The FITS header',
   mergeDialog: 'Merging HDUs into one file',
   kwDialog: 'The keyword plot',
@@ -54,8 +55,10 @@ export const HELP_TOPICS = {
   listMakerDialog: 'Mira file lists',
   batchDialog: 'The Batch window',
   scriptDialog: 'The Script window',
-  sampDialog: '23. Working with other programs',
+  sampDialog: '20. Working with other programs',
   plannerDialog: 'The Airmass planner',
+  tkDialog: 'Missing time keywords',
+  saveAsDialog: 'Saving an image on its own',
 };
 
 /**

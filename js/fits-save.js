@@ -116,3 +116,81 @@ export function imageFile(cards, data, axes, { bitpix = -32, extra = [], history
   else { const view = new DataView(out.buffer); for (let i = 0; i < n; i++) view.setFloat32(i * 4, data[i], false); }
   return hduBytes(head, out);
 }
+
+// ------------------------------------------------------------ one image saved on its own, cropped (from Mira MX)
+
+const STRUCT_ONLY = /^(SIMPLE|XTENSION|BITPIX|NAXIS\d{0,3}|EXTEND|PCOUNT|GCOUNT|GROUPS|END|CHECKSUM|DATASUM|ZHECKSUM|ZDATASUM|INHERIT|EXTNAME_?)$/;
+const SCALING = /^(BSCALE|BZERO|BLANK)$/;
+/** WCS keywords of a third (or later) axis. */
+const AXIS3 = /^((CTYPE|CUNIT|CRVAL|CRPIX|CDELT|CROTA|CNAME|CRDER|CSYER)[3-9]|(PC|CD)([3-9]_\d|\d_[3-9])|P[VS][3-9]_\d+)[A-Z]?$/;
+
+/**
+ * The header cards of an image saved on its own: the axes of the data written,
+ * the reference pixels (CRPIXn, LTVn) moved by a crop, LTV1/LTV2 added after a
+ * crop so a pixel mask of the whole frame still finds its place, the 3rd-axis
+ * WCS dropped when one plane of a cube is saved, DATE, and HISTORY.
+ * @param {{keyword: string, value: any, raw: string}[]} cards
+ * @param {{bitpix: number, axes: number[], keepScaling: boolean, singlePlane?: boolean, crop?: {x0: number, y0: number}|null, history?: string[], now?: Date}} o
+ */
+export function imageCards(cards, { bitpix, axes, keepScaling, singlePlane = false, crop = null, history = [], now = new Date() }) {
+  let rest = cards.filter((c) => !STRUCT_ONLY.test(c.keyword) && !COMPRESSION.test(c.keyword) && (keepScaling || !SCALING.test(c.keyword)) && c.keyword !== 'DATE' && c.keyword !== 'EXTNAME');
+  if (singlePlane) rest = rest.filter((c) => !AXIS3.test(c.keyword)).map((c) => (c.keyword === 'WCSAXES' && Number(c.value) > 2 ? card('WCSAXES', 2, c.comment) : c));
+  if (crop && (crop.x0 || crop.y0)) {
+    rest = rest.map((c) => {
+      if (typeof c.value !== 'number') return c;
+      if (/^CRPIX1[A-Z]?$/.test(c.keyword) || c.keyword === 'LTV1') return card(c.keyword, c.value - crop.x0, c.comment);
+      if (/^CRPIX2[A-Z]?$/.test(c.keyword) || c.keyword === 'LTV2') return card(c.keyword, c.value - crop.y0, c.comment);
+      return c;
+    });
+    if (!rest.some((c) => c.keyword === 'LTV1' || c.keyword === 'LTV2')) {
+      rest.push(card('LTV1', -crop.x0, 'offset: physical = image - LTV'), card('LTV2', -crop.y0, 'offset: physical = image - LTV'));
+    }
+  }
+  return [
+    card('SIMPLE', true, 'conforms to the FITS standard'),
+    card('BITPIX', bitpix, 'bits per data value'),
+    card('NAXIS', axes.length, 'number of axes'),
+    ...axes.map((n, i) => card(`NAXIS${i + 1}`, n, `length of axis ${i + 1}`)),
+    card('DATE', fitsDate(now), 'UTC date and time the file was written'),
+    ...rest,
+    ...history.map((h) => card('HISTORY', undefined, String(h).slice(0, 72))),
+  ];
+}
+
+/**
+ * Save one image HDU as a FITS file of its own, optionally cropped: the stored
+ * bytes copied exactly (integer images keep their values and BSCALE/BZERO/BLANK),
+ * or, for a tile-compressed image, the pixels given written as 32-bit floating point.
+ * @param {{buffer: ArrayBuffer, hdu: any, plane: number|null, crop?: {x0: number, y0: number, width: number, height: number}|null,
+ *   pixels?: {data: ArrayLike<number>, width: number, height: number}|null, history?: string[], now?: Date}} o
+ *   plane: 0-based plane of a cube, or null for every plane; crop: 0-based, rows from the bottom
+ * @returns {Uint8Array}
+ */
+export function saveImage({ buffer, hdu, plane, crop = null, pixels = null, history = [], now = new Date() }) {
+  const [W = 0, H = 1, ...more] = hdu.axes;
+  const planes = more.reduce((a, b) => a * b, 1);
+  const c = crop ?? { x0: 0, y0: 0, width: pixels?.width ?? W, height: pixels?.height ?? H };
+  if (pixels) {
+    const out = new Uint8Array(c.width * c.height * 4);
+    const view = new DataView(out.buffer);
+    let o = 0;
+    for (let y = c.y0; y < c.y0 + c.height; y++) for (let x = c.x0; x < c.x0 + c.width; x++, o += 4) view.setFloat32(o, pixels.data[y * pixels.width + x], false);
+    return hduBytes(imageCards(hdu.header.cards, { bitpix: -32, axes: [c.width, c.height], keepScaling: false, singlePlane: true, crop: c, history, now }), out);
+  }
+  if (hdu.compressed) throw new Error('A compressed image is saved from its pixels (32-bit floating point).');
+  const bpp = Math.abs(hdu.bitpix) / 8;
+  const src = new Uint8Array(buffer);
+  const list = plane === null ? [...Array(planes).keys()] : [plane];
+  const rowBytes = c.width * bpp;
+  const out = new Uint8Array(list.length * c.height * rowBytes);
+  let o = 0;
+  for (const p of list) {
+    for (let y = c.y0; y < c.y0 + c.height; y++, o += rowBytes) {
+      const from = hdu.dataOffset + ((p * H + y) * W + c.x0) * bpp;
+      const avail = Math.max(0, Math.min(rowBytes, src.length - from)); // a truncated file leaves zeros
+      if (avail > 0) out.set(src.subarray(from, from + avail), o);
+    }
+  }
+  const axes = plane === null && more.length ? [c.width, c.height, ...more] : [c.width, c.height];
+  return hduBytes(imageCards(hdu.header.cards, { bitpix: hdu.bitpix, axes, keepScaling: true, singlePlane: plane !== null && more.length > 0, crop: c, history, now }), out);
+}
