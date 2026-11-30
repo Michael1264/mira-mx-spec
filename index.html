@@ -60,7 +60,7 @@
     <div class="tool-group">
       <button class="btn" id="headerBtn" type="button" title="Show the FITS header (H)" disabled>Header</button>
       <button class="btn" id="tableBtn" type="button" title="Show the file's tables (T): sort, filter, plot any column against another, copy or save them, and open any columns as a spectrum" disabled>Table</button>
-      <button class="btn" id="onlineBtn" type="button" title="Find spectra, redshifts, line lists, and standard stars in online archives (O)" aria-pressed="false">Online…</button>
+      <button class="btn" id="onlineBtn" type="button" title="Find spectra, redshifts, star facts, finding charts, line lists, and standard stars online (O)" aria-pressed="false">Online…</button>
       <button class="btn toggle" id="cursorBtn" type="button" aria-pressed="true" title="Show or hide the cursor readout on the plot (X)">Cursor</button>
     </div>
 
@@ -873,7 +873,7 @@
         </div>
         <div class="settings-buttons">
           <button class="btn small" id="timeKeysOpen" type="button" title="The keywords Mira MX Spec reads the time and exposure time of a file from: the FITS standard's, those of common software and observatories, and yours, added when a header gives none it knows">Time keywords…</button>
-          <button class="btn small" id="netTestBtn" type="button" title="Try each online service the program uses (names, SDSS, MAST, ESO, NIST, standards), timing the name lookup, the connection and a small request, to tell a problem on this computer or its network from a service that is down">Test connections…</button>
+          <button class="btn small" id="netTestBtn" type="button" title="Try each online service the program uses (names, SDSS, MAST, ESO, VizieR, sky images, NIST, standards), timing the name lookup, the connection and a small request, to tell a problem on this computer or its network from a service that is down">Test connections…</button>
         </div>
         <div class="license-row" id="licenseRow" hidden>
           <p class="license-line" id="licenseLine"></p>
@@ -1059,6 +1059,8 @@
       <div class="tabs" role="tablist" aria-label="Online tools">
         <button type="button" role="tab" id="tabSpectra" aria-controls="paneSpectra" aria-selected="true">Spectra</button>
         <button type="button" role="tab" id="tabRedshift" aria-controls="paneRedshift" aria-selected="false" tabindex="-1">Redshift</button>
+        <button type="button" role="tab" id="tabStar" aria-controls="paneStar" aria-selected="false" tabindex="-1">Star</button>
+        <button type="button" role="tab" id="tabSky" aria-controls="paneSky" aria-selected="false" tabindex="-1">Sky image</button>
         <button type="button" role="tab" id="tabLines" aria-controls="paneLines" aria-selected="false" tabindex="-1">Lines</button>
         <button type="button" role="tab" id="tabStandards" aria-controls="paneStandards" aria-selected="false" tabindex="-1">Standards</button>
         <button type="button" role="tab" id="tabSolar" aria-controls="paneSolar" aria-selected="false" tabindex="-1">Solar system</button>
@@ -1093,6 +1095,45 @@
             <tbody></tbody>
           </table>
         </div>
+      </section>
+
+      <section class="tab-pane" id="paneStar" role="tabpanel" aria-labelledby="tabStar" hidden>
+        <p class="panel-hint">The star's spectral type, magnitudes, temperature and distance from VizieR catalogs: Skiff's compilation of published spectral types, APASS, Tycho-2, Gaia DR3 and 2MASS. Use it to choose a telluric or flux standard, or to check the star you observed.</p>
+        <div class="field-row">
+          <label class="field" title="How far from the object's position a catalog star may be and still be taken as the object (the nearest is used)"><span>Radius (″)</span><input type="number" id="starRadius" value="5" min="0.5" max="60" step="any"></label>
+          <button class="btn primary small" id="starLookup" type="button" title="Ask VizieR for the nearest star in each catalog">Look up</button>
+          <button class="btn small" id="starCopy" type="button" disabled title="Copy the facts as tab-separated text">Copy</button>
+        </div>
+        <p class="star-summary" id="starSummary" hidden></p>
+        <div class="table-wrap online-results" id="starResultsWrap" hidden>
+          <table class="cal-table online-table" id="starResults">
+            <thead><tr><th scope="col">Catalog</th><th scope="col">Values</th><th scope="col" title="Distance from the object's position">Sep ″</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="tab-pane" id="paneSky" role="tabpanel" aria-labelledby="tabSky" hidden>
+        <p class="panel-hint">A finding chart of the object from a sky survey, through CDS hips2fits: north up, east left, with the slit drawn on it.</p>
+        <div class="field-row">
+          <label class="field grow" title="The survey: choose one, or type any HiPS survey's ID (such as CDS/P/PanSTARRS/DR1/g)"><span>Survey</span><input type="text" id="skySurvey" list="skySurveys" value="CDS/P/DSS2/color" spellcheck="false" autocomplete="off"></label>
+          <datalist id="skySurveys"></datalist>
+          <label class="field" title="The width of the chart"><span>Field</span><select id="skyField"></select></label>
+          <button class="btn primary small" id="skyGet" type="button" title="Get the image of the object from the survey">Get image</button>
+        </div>
+        <div class="field-row">
+          <label class="check" title="Draw the slit on the chart, centered on the object"><input type="checkbox" id="skySlitOn" checked><span>Slit</span></label>
+          <label class="field" title="Position angle of the slit, in degrees east of north (0: north–south)"><span>PA (°)</span><input type="number" id="skySlitPa" value="0" step="any"></label>
+          <label class="field" title="Width of the slit in arcseconds"><span>Width (″)</span><input type="number" id="skySlitWidth" value="2" min="0" step="any"></label>
+          <label class="field" title="Length of the slit in arcseconds"><span>Length (″)</span><input type="number" id="skySlitLength" value="120" min="0" step="any"></label>
+          <button class="btn small" id="skySlitFromSpec" type="button" title="The slit's position angle, width and length from the spectrum's header, where it gives them">From spectrum</button>
+        </div>
+        <div class="sky-chart-wrap" id="skyChartWrap" hidden><canvas class="sky-chart" id="skyChart" aria-label="Finding chart"></canvas></div>
+        <div class="field-row actions">
+          <button class="btn small" id="skySavePng" type="button" disabled title="Save the chart as drawn, with the slit and the labels, as a PNG file">Save PNG…</button>
+          <button class="btn small" id="skySaveFits" type="button" disabled title="Save the survey image itself, with its WCS, as a FITS file; for a color survey, its red band (J for 2MASS, W1 for AllWISE)">Save FITS…</button>
+        </div>
+        <p class="panel-note" id="skyCredit"></p>
       </section>
 
       <section class="tab-pane" id="paneLines" role="tabpanel" aria-labelledby="tabLines" hidden>
