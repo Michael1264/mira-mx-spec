@@ -757,3 +757,20 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 
 /* Pixel mask: its rows of buttons wrap */
 #pmPanel .field-row.actions { flex-wrap: wrap; }
+
+/* The gear button at the right of the sidebar tabs, and its Settings popover (from Mira MX) */
+.sidebar-tabs .gear-btn { flex: 0 0 auto; width: 26px; padding: 0; font-size: 14px; line-height: 1; }
+.sidebar-tabs .gear-btn[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
+.gear-popover {
+  position: fixed; z-index: 100;
+  width: min(340px, calc(100vw - 16px)); max-height: calc(100vh - 80px); overflow: auto;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.gear-popover > #settingsPanel { border: 0; }
+.settings-startup { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.settings-startup-label { font-size: 12px; color: var(--text-dim); margin-right: 2px; }
+.settings-startup-note { flex-basis: 100%; margin: 0; font-size: 12px; color: var(--text-dim); }
+.settings-group { margin: 10px 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); }
+.settings-group .panel-hint { margin-bottom: 0; }
+.settings-startup + .settings-field { margin-top: 10px; }

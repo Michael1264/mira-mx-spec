@@ -22,17 +22,25 @@ export const SETTINGS_APP = 'Mira MX Spec';
 export const STORAGE_KEY = 'miraMxSpec.settings';
 /** Where settings were kept before the program was renamed from Mira FITS Spec; read once if STORAGE_KEY is empty. */
 export const OLD_STORAGE_KEY = 'miraFitsSpec.settings';
+/**
+ * Startup settings (from Mira MX): a copy of the settings, kept apart from the
+ * ones remembered as you work, that Mira MX Spec opens with every time until
+ * they are forgotten (the Startup row of the gear button's Settings).
+ */
+export const STARTUP_KEY = 'miraMxSpec.startupSettings';
 /** Earlier names of this program, whose settings files are still accepted. */
 export const SETTINGS_APP_OLD = ['Mira FITS Spec'];
 
 /** Sidebar tabs, in order: key → label. */
-export const SIDEBAR_TABS = { data: 'Data', tools: 'Tools', analyze: 'Analyze', settings: 'Settings' };
+export const SIDEBAR_TABS = { data: 'Data', tools: 'Tools', analyze: 'Analyze', process: 'Process' };
+/** The Process tab's sections, folded to their titles at first, as in Mira MX; its "Show settings of all tools" unfolds them. */
+export const PROCESS_SECTIONS = ['reducePanel', 'pmPanel', 'combinePanel', 'crPanel', 'arithPanel', 'batchPanel'];
 /** Every sidebar section (each can be folded). */
 export const SIDEBAR_SECTIONS = [
-  'dataPanel', 'cubePanel', 'infoPanel', 'displayPanel', 'framePanel', 'overlayPanel', 'printPanel',
-  'extractPanel', 'reducePanel', 'crPanel', 'arithPanel', 'calPanel', 'smoothPanel', 'centroidPanel',
+  'dataPanel', 'cubePanel', 'infoPanel', 'displayPanel', 'framePanel', 'overlayPanel', 'printPanel', 'cursorReadoutPanel',
+  'extractPanel', 'calPanel', 'smoothPanel', 'centroidPanel',
   'contPanel', 'linePanel',
-  'cursorReadoutPanel', 'csvPanel', 'unsavedPanel', 'settingsPanel',
+  'reducePanel', 'pmPanel', 'combinePanel', 'crPanel', 'arithPanel', 'batchPanel',
 ];
 
 const bool = () => ({ check: (v) => (typeof v === 'boolean' ? v : undefined), describe: 'true or false' });
@@ -83,7 +91,7 @@ export const SCHEMA = {
   cursorColor: [color(), DEFAULT_CURSOR_COLOR],
   cursorReadout: [bool(), true],
   sidebarTab: [oneOf(Object.keys(SIDEBAR_TABS)), 'data'],
-  sidebarFolded: [sections(), []],
+  sidebarFolded: [sections(), PROCESS_SECTIONS],
   showAllTools: [bool(), false],
   showAllAnalyze: [bool(), false],
   csvHeading: [bool(), true],
@@ -163,6 +171,8 @@ export function validateSettings(raw) {
     if (k === 'smoothMethod' && typeof v === 'string' && v in SMOOTHERS && !('smoothOn' in raw)) settings.smoothOn = true;
     // Before November 2026 a Gaussian fit checkbox stood where Fitting Model is
     if (k === 'lineGauss') { if (typeof v === 'boolean' && !('lineModel' in raw)) settings.lineModel = v ? 'gaussian' : 'none'; continue; }
+    // Before December 2026 Settings was a sidebar tab; it is the gear button now
+    if (k === 'sidebarTab' && v === 'settings') { settings.sidebarTab = 'data'; continue; }
     const spec = SCHEMA[k];
     if (!spec) { rejected.push(`${k} (not a Mira MX Spec setting)`); continue; }
     const ok = spec[0].check(v);
@@ -197,4 +207,29 @@ export function parseSettingsFile(text) {
   }
   if (json.version > SETTINGS_VERSION) throw new Error('These settings come from a newer version of Mira MX Spec.');
   return validateSettings(json.settings);
+}
+
+/**
+ * The record kept for the startup settings.
+ * @param {object} settings  current settings (validated here)
+ * @param {Date} [when]
+ */
+export function startupRecord(settings, when = new Date()) {
+  return { saved: when.toISOString(), settings: validateSettings(settings).settings };
+}
+
+/**
+ * The settings the program opens with: the startup settings when there are
+ * any, otherwise those remembered from the last visit, otherwise the defaults.
+ * @param {any} startup  the stored startup record (or null)
+ * @param {any} last     the stored settings of the last visit (or null)
+ * @returns {{settings: object, source: 'startup'|'last'|'defaults', saved: string|null}}
+ */
+export function openingSettings(startup, last) {
+  if (startup && typeof startup === 'object' && startup.settings && typeof startup.settings === 'object') {
+    const saved = typeof startup.saved === 'string' && !Number.isNaN(Date.parse(startup.saved)) ? startup.saved : null;
+    return { settings: validateSettings(startup.settings).settings, source: 'startup', saved };
+  }
+  if (last) return { settings: validateSettings(last).settings, source: 'last', saved: null };
+  return { settings: defaultSettings(), source: 'defaults', saved: null };
 }

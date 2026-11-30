@@ -26,23 +26,23 @@ export const HELP_TOPICS = {
   framePanel: 'The FRAME DISPLAY section',
   overlayPanel: '7. Comparing spectra',
   printPanel: 'Printing and exporting the plot',
-  batchPanel: '21. Batch processing and scripts',
+  cursorReadoutPanel: 'The cursor readout',
   // Tools tab
   extractPanel: 'The EXTRACTION section',
-  reducePanel: 'Frame calibration',
-  pmPanel: 'The pixel mask',
-  crPanel: 'Removing cosmic rays',
-  arithPanel: 'Frame arithmetic',
   calPanel: '12. Wavelength calibration',
   smoothPanel: 'Smoothing',
   centroidPanel: 'Centroid',
   // Analyze tab
   linePanel: 'The LINE MEASUREMENT section',
   contPanel: '14. The continuum',
-  // Settings tab
-  cursorReadoutPanel: 'The cursor readout',
-  csvPanel: 'The CSV section',
-  unsavedPanel: 'Unsaved changes',
+  // Process tab
+  reducePanel: 'Frame calibration',
+  pmPanel: 'The pixel mask',
+  combinePanel: 'Combining frames',
+  crPanel: 'Removing cosmic rays',
+  arithPanel: 'Frame arithmetic',
+  batchPanel: '21. Batch processing and scripts',
+  // The gear button's Settings
   settingsPanel: '22. Settings',
   // Windows
   onlineDialog: '16. Online data',

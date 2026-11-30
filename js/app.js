@@ -73,7 +73,7 @@ import { solutionCards, readSolution, keptCards } from './wavehdr.js';
 import { imageHDU, writeFITSFile } from './fits-hdu-writer.js';
 import { canMerge, hduKind } from './fits-merge.js';
 import { CURSOR_PRESETS, DEFAULT_CURSOR_COLOR, cursorCss, normalizeColor } from './cursor.js';
-import { SCHEMA, STORAGE_KEY, OLD_STORAGE_KEY, defaultSettings, validateSettings, serializeSettings, settingsFileName, parseSettingsFile } from './settings.js';
+import { SCHEMA, STORAGE_KEY, OLD_STORAGE_KEY, STARTUP_KEY, startupRecord, openingSettings, defaultSettings, validateSettings, serializeSettings, settingsFileName, parseSettingsFile } from './settings.js';
 import { LICENSE_TEXT, PRIVACY_TEXT } from './legal.js';
 import { initBatchPanel } from './batch-panel.js';
 import { initScriptPanel } from './script-panel.js';
@@ -133,7 +133,11 @@ const OVERLAY_COLORS = ['#7fb4ff', '#5fe08a', '#ff7a7a', '#c792ff', '#5fe0c8', '
 // (js/settings.js lists them, with their defaults and allowed values)
 
 const settings = defaultSettings();
-try { Object.assign(settings, validateSettings(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(OLD_STORAGE_KEY) ?? '{}')).settings); } catch { /* none saved, or storage blocked */ }
+/** The stored startup settings ({saved, settings}), or null. */
+function readStartup() {
+  try { return JSON.parse(localStorage.getItem(STARTUP_KEY) ?? 'null'); } catch { return null; }
+}
+try { Object.assign(settings, openingSettings(readStartup(), JSON.parse(localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(OLD_STORAGE_KEY) ?? 'null')).settings); } catch { /* none saved, or storage blocked */ }
 function saveSettings() {
   if (sidebar) Object.assign(settings, sidebar.settings);
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(settings)); } catch { /* storage blocked: settings last this visit only */ }
@@ -5324,6 +5328,52 @@ $('settingsFile').addEventListener('change', async (e) => {
     settingsStatus(err.message, true);
   }
 });
+// ---- Startup settings: what the program opens with every time, until forgotten (from Mira MX)
+function showStartupNote() {
+  const rec = readStartup();
+  $('settingsStartupForget').hidden = !rec;
+  const when = rec?.saved && !Number.isNaN(Date.parse(rec.saved)) ? new Date(rec.saved).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+  $('settingsStartupNote').textContent = rec
+    ? `Mira MX Spec opens with the startup settings${when ? ` saved ${when}` : ''}. Changes you make are kept until it is closed.`
+    : 'Mira MX Spec opens with the settings as you last left them.';
+}
+$('settingsStartup').addEventListener('click', () => {
+  saveSettings();
+  try { localStorage.setItem(STARTUP_KEY, JSON.stringify(startupRecord(settings))); } catch {
+    settingsStatus('The browser would not store the startup settings (its storage is full or turned off). Use Save to keep them in a file.', true);
+    return;
+  }
+  showStartupNote();
+  settingsStatus('Mira MX Spec will open with these settings every time.');
+  setStatus('Startup settings saved');
+});
+$('settingsStartupForget').addEventListener('click', () => {
+  try { localStorage.removeItem(STARTUP_KEY); } catch { /* storage unavailable */ }
+  showStartupNote();
+  settingsStatus('Startup settings forgotten: Mira MX Spec opens with the settings as you last left them.');
+});
+showStartupNote();
+
+// The gear button at the right of the sidebar tabs opens the Settings popover, as in Mira MX
+{
+  const gearBtn = $('gearBtn'), pop = $('gearPopover');
+  const closeGear = () => { if (!pop.hidden) { pop.hidden = true; gearBtn.setAttribute('aria-expanded', 'false'); } };
+  gearBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = pop.hidden;
+    if (open) {
+      const r = gearBtn.getBoundingClientRect();
+      pop.style.top = `${Math.round(r.bottom + 4)}px`;
+      pop.style.right = `${Math.round(window.innerWidth - r.right)}px`;
+    }
+    pop.hidden = !open;
+    gearBtn.setAttribute('aria-expanded', String(open));
+  });
+  pop.addEventListener('click', (e) => e.stopPropagation());
+  document.addEventListener('click', closeGear);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) closeGear(); });
+}
+
 {
   const reset = $('settingsReset');
   let armed = 0;
@@ -5335,7 +5385,7 @@ $('settingsFile').addEventListener('change', async (e) => {
     }
     armed = 0;
     applySettings(defaultSettings());
-    settingsStatus('Every setting is back to its default.');
+    settingsStatus(readStartup() ? 'Every setting is back to its default. Mira MX Spec still opens with your startup settings; click Forget to stop that.' : 'Every setting is back to its default.');
   });
 }
 

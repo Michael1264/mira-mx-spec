@@ -143,7 +143,8 @@
           <button type="button" role="tab" data-tab="data" title="The spectrum, its details, display, and overlays">Data</button>
           <button type="button" role="tab" data-tab="tools" title="Settings of the tools that are on: extraction, wavelength calibration, and smoothing">Tools</button>
           <button type="button" role="tab" data-tab="analyze" title="The continuum and line measurement">Analyze</button>
-          <button type="button" role="tab" data-tab="settings" title="Cursor color and readout; save, copy, restore, or reset your settings">Settings</button>
+          <button type="button" role="tab" data-tab="process" title="Frame calibration, the pixel mask, combining frames, cosmic rays, frame arithmetic, and batch processing and scripts">Process</button>
+          <button type="button" class="gear-btn" id="gearBtn" title="Save, copy, restore or reset your settings; the theme, startup settings, and the program's options" aria-label="Settings" aria-expanded="false">⚙</button>
         </nav>
         <div class="card-dock" id="cardDock" aria-label="Cursor and centroid readouts"></div>
       </div>
@@ -268,130 +269,6 @@
         </div>
         <label class="check"><input type="checkbox" id="exShowSky"><span>Show the subtracted sky as an overlay</span></label>
         <p class="panel-note mono" id="exInfo"></p>
-      </section>
-      <section class="panel" id="reducePanel" data-tab="tools" hidden>
-        <h2>Frame calibration</h2>
-        <p class="panel-hint">Bias, dark and flat frames for the 2-D frame, the same size as it. Choose several of a kind to combine them into a master; each master is corrected by the ones before it.</p>
-        <div class="calib-sets">
-          <div class="calib-set"><span class="calib-kind">Bias</span><span class="calib-what" id="calibBiasWhat">none</span><button class="btn small" type="button" id="calibBias" title="Choose the bias (zero) frames: one master bias, or several to combine">Choose…</button><button class="btn small icon" type="button" id="calibBiasClear" aria-label="Clear the bias" title="Clear the bias" hidden>✕</button></div>
-          <div class="calib-set"><span class="calib-kind">Dark</span><span class="calib-what" id="calibDarkWhat">none</span><button class="btn small" type="button" id="calibDark" title="Choose the dark frames: the bias is taken off them, and the master dark is scaled to each frame's exposure (EXPTIME)">Choose…</button><button class="btn small icon" type="button" id="calibDarkClear" aria-label="Clear the dark" title="Clear the dark" hidden>✕</button></div>
-          <div class="calib-set"><span class="calib-kind">Flat</span><span class="calib-what" id="calibFlatWhat">none</span><button class="btn small" type="button" id="calibFlat" title="Choose the flat frames (lamp or twilight flats through the slit): corrected by the bias and dark, combined with their medians matched, and normalized">Choose…</button><button class="btn small icon" type="button" id="calibFlatClear" aria-label="Clear the flat" title="Clear the flat" hidden>✕</button></div>
-        </div>
-        <div class="field-row">
-          <label class="field" title="How the frames of each kind (and Combine frames…) are combined pixel by pixel. The rejecting methods leave out cosmic rays and other outliers; with fewer than about five frames, the median is safer."><span>Combine by</span><select id="calibCombine"></select></label>
-          <label class="field narrow-field" title="Values further than this many σ from the median are left out (the sigma-clipped and winsorized methods)"><span>Clip (σ)</span><input type="number" id="calibSigma" min="1" max="10" step="0.5" inputmode="decimal"></label>
-        </div>
-        <div class="field-row">
-          <label class="field" title="Along the dispersion: each wavelength is divided by a smooth fit to the flat's own spectrum, so the lamp's colour is not put into the spectrum and only the pixel response and the slit's illumination are corrected (as IRAF's response). By its median: the flat divided by one number, which keeps the lamp's spectrum in it."><span>Normalize the flat</span><select id="calibFlatNorm"><option value="dispersion">Along the dispersion</option><option value="median">By its median</option></select></label>
-        </div>
-        <label class="check" title="Take the bias and dark off the frame and divide it by the flat before cosmic rays are removed and the spectrum is extracted. Left alone when the header says the frame is already calibrated (CALSTAT, ZEROCOR, FLATCOR…)."><input type="checkbox" id="calibOn"><span>Calibrate the frame</span></label>
-        <p class="panel-hint" id="calibNote" aria-live="polite"></p>
-        <div class="field-row actions">
-          <button class="btn small" id="calibSave" type="button" title="Save the calibrated frame as FITS, with its whole header and CALSTAT and HISTORY saying what was done" disabled>Save calibrated frame…</button>
-          <button class="btn small" id="calibSaveMasters" type="button" title="Save each master frame (bias, dark, flat) as a FITS file of its own" disabled>Save masters…</button>
-        </div>
-        <h3 class="panel-sub">Combine frames</h3>
-        <div class="field-row">
-          <label class="field" title="Make the frames match before combining them: by their exposure times (EXPTIME), or by their medians (changing sky or lamp)"><span>Scale by</span><select id="calibScale"><option value="none">None</option><option value="exposure">Exposure time</option><option value="median">Median</option></select></label>
-          <label class="field" title="For the mean methods (Mean, Sigma-clipped mean, Winsorized, Generalized ESD): each frame counts in proportion to its exposure time, or to 1/σ² of its noise, so a short or noisy frame adds less noise. The medians are not weighted."><span>Weight by</span><select id="calibWeight"><option value="none">None</option><option value="exposure">Exposure time</option><option value="noise">Inverse noise variance</option></select></label>
-        </div>
-        <div class="field-row actions">
-          <button class="btn small" id="combineBtn" type="button" title="Choose frames of the same target to combine (calibrated first when Calibrate the frame is ticked and there are masters), with Combine by, Scale by and Weight by; the result opens as a new frame. Uncompressed FITS files are read a band of rows at a time, so a long series of large frames does not need to fit in memory.">Combine frames…</button>
-        </div>
-      </section>
-
-      <section class="panel" id="pmPanel" data-tab="tools" hidden>
-        <h2>Pixel mask</h2>
-        <p class="panel-hint" id="pmNote" aria-live="polite">No mask. Find the defects of a flat (or a dark or bias), or open a mask.</p>
-        <p class="panel-hint">A pixel mask marks the detector's known defects: hot, cold and dead pixels, bad columns and rows, charge traps. Each bad pixel is then replaced from the good pixels around it, after the frame is calibrated and before cosmic rays are removed and the spectrum is extracted.</p>
-        <div class="field-row">
-          <label class="field" title="What to look for: in a flat exposed to about half of saturation, hot pixels and columns stand out bright and dead ones dark against the even light; in a master dark or bias, hot and cold pixels stand out from the noise"><span>Find</span><select id="pmFind"><option value="flat">Hot and dead pixels (a flat)</option><option value="dark">Hot and cold pixels (a dark or bias)</option></select></label>
-        </div>
-        <div class="field-row">
-          <label class="field narrow-field" data-pm="dark" title="How far above or below the smooth level around it a pixel must be, in standard deviations of the frame's noise, to be bad. Lower finds more, and more noise."><span>Detection (σ)</span><input type="number" id="pmSigma" min="3" max="100" step="0.5" inputmode="decimal"></label>
-          <label class="field narrow-field" data-pm="flat" title="How far a pixel's sensitivity (its value over the smooth level around it) may be from 1, in percent, before it is bad"><span>Off by (%)</span><input type="number" id="pmPercent" min="2" max="90" step="1" inputmode="decimal"></label>
-          <label class="field narrow-field" title="Widen every defect by this many pixels in each direction, to cover the edges of a defect that bleed into their neighbors"><span>Grow (px)</span><input type="number" id="pmGrow" min="0" max="5" step="1" inputmode="numeric"></label>
-        </div>
-        <label class="check" title="A column or row in which at least half the pixels are bad is marked bad from end to end, as a defective column usually is"><input type="checkbox" id="pmLines"><span>Whole columns and rows when half bad</span></label>
-        <div class="field-row actions">
-          <button class="btn small" id="pmFindFile" type="button" title="Choose a flat (or a dark or bias) of this detector and add its defects to the mask">Find in a file…</button>
-          <button class="btn small" id="pmFindMaster" type="button" title="Add the defects of the master flat (or the master dark or bias) of Frame calibration to the mask" disabled>Find in the master</button>
-          <button class="btn small" id="pmFindShown" type="button" title="Add the defects of the frame open now, as read, to the mask: for when the frame open is itself a flat, dark or bias">Find in this frame</button>
-        </div>
-        <div class="field-row actions">
-          <button class="btn small" id="pmOpen" type="button" title="Open a mask: a FITS mask image (nonzero = bad) or a list of defects (x1 x2 y1 y2, or x y, 1-based, one per line, as IRAF's fixpix and ccdproc read them)">Open mask…</button>
-          <button class="btn small" id="pmSave" type="button" title="Save the mask as an 8-bit FITS image: 1 for a bad pixel, 0 for a good one" disabled>Save mask…</button>
-          <button class="btn small" id="pmSaveList" type="button" title="Save the mask as a list of defects (x1 x2 y1 y2, 1-based), as IRAF's fixpix and ccdproc read them" disabled>Save list…</button>
-          <button class="btn small" id="pmClear" type="button" title="Clear the mask" disabled>Clear</button>
-        </div>
-        <label class="check" title="For mask images in which 0 marks a bad pixel and 1 a good one (a weight or data-quality map of that kind). Applies when a mask image is opened."><input type="checkbox" id="pmZeroBad"><span>Zero marks a bad pixel</span></label>
-        <div class="field-row">
-          <label class="field" title="How each bad pixel is replaced: interpolated between the nearest good pixels across the narrower width of the defect (as IRAF's fixpix), so a bad column is bridged along the rows; the median of the good pixels around it; or blank (NaN), so extraction leaves it out"><span>Repair by</span><select id="pmRepair"><option value="interp">Interpolate across the defect</option><option value="median">Median of the good neighbors</option><option value="blank">Set to blank (NaN)</option></select></label>
-        </div>
-        <label class="check" title="Replace the bad pixels of the 2-D frame (and of 2-D frames added as overlays or combined) from the good pixels around them. The mask is placed through LTV1 and LTV2 when the frame was trimmed."><input type="checkbox" id="pmOn"><span>Repair the frame's bad pixels</span></label>
-        <label class="check" title="Draw the bad pixels on the frame in red, when the mask fits it"><input type="checkbox" id="pmShow"><span>Show the bad pixels</span></label>
-      </section>
-
-      <section class="panel" id="crPanel" data-tab="tools" hidden>
-        <h2>Cosmic rays</h2>
-        <label class="check" title="Find the cosmic rays in the 2-D frame and replace them by the median of the pixels around them, before the spectrum is extracted (L.A.Cosmic; van Dokkum 2001)"><input type="checkbox" id="crOn"><span>Remove cosmic rays from the frame</span></label>
-        <div class="field-row">
-          <label class="field" title="One frame: cosmic rays found by the sharpness of their edges in the frame alone (L.A.Cosmic). Compare frames: the frame compared pixel by pixel with other exposures of the same target taken the same way, a cosmic ray being a value well above the others (Newberry 2012); needs 3 frames or more, best 5 or more."><span>Method</span><select id="crMethod"><option value="single">One frame (L.A.Cosmic)</option><option value="compare">Compare frames (Newberry 2012)</option></select></label>
-        </div>
-        <div data-crm="single">
-        <p class="panel-hint">Finds cosmic rays by the sharpness of their edges, which nothing the seeing has blurred can have: the spectrum's trace and the sky and arc lines are left alone. Use a raw frame in ADU that still has its sky.</p>
-        <div class="field-row">
-          <label class="field" title="How sharp an edge must be, in units of the noise, to count as a cosmic ray: lower finds fainter ones, but also mistakes noise more often. 4.5 is usual."><span>Detection (σ)</span><input type="number" id="crSigClip" min="2" max="20" step="0.5" inputmode="decimal"></label>
-          <label class="field" title="How much sharper than the frame's own fine structure a cosmic ray must be. 2 for a well-sampled spectrum; about 5 when the trace or the lines are narrower than about 2 pixels, so they are not taken for cosmic rays."><span>Object contrast</span><input type="number" id="crObjLim" min="1" max="20" step="0.5" inputmode="decimal"></label>
-        </div>
-        <div class="field-row">
-          <label class="field" title="Pixels next to a cosmic ray are added at this fraction of the detection limit, catching its fainter edges"><span>Neighbors (× σ)</span><input type="number" id="crSigFrac" min="0.05" max="1" step="0.05" inputmode="decimal"></label>
-          <label class="field" title="The most times the frame is searched again after cleaning, for large cosmic rays; it stops early when nothing new is found"><span>Passes</span><input type="number" id="crIterations" min="1" max="10" step="1" inputmode="numeric"></label>
-        </div>
-        <div class="field-row">
-          <label class="field" title="Electrons per ADU, for the noise of each pixel. Blank: from the header (GAIN, EGAIN, CCDGAIN…), else 1"><span>Gain (e⁻/ADU)</span><input type="number" id="crGain" min="0" step="0.1" inputmode="decimal" placeholder="header"></label>
-          <label class="field" title="Read noise in electrons. Blank: from the header (RDNOISE, READNOIS, RON…), else 5"><span>Read noise (e⁻)</span><input type="number" id="crReadNoise" min="0" step="0.5" inputmode="decimal" placeholder="header"></label>
-        </div>
-        </div>
-        <div data-crm="compare" hidden>
-          <p class="panel-hint">Compares the frame with other exposures of the same target taken the same way, which must line up pixel for pixel: at each pixel, a value well above the median of the others is a cosmic ray, and it is replaced by that median, scaled to the frame. Nothing is taken for a cosmic ray that is in every frame, however sharp. The other frames are calibrated and repaired as the frame is.</p>
-          <ul class="arith-list" id="crCmpList"></ul>
-          <div class="field-row actions">
-            <button class="btn small" id="crCmpAdd" type="button" title="Choose other exposures of the same target, the same size as the frame (two or more; best four or more)">Other exposures…</button>
-            <button class="btn small" id="crCmpClear" type="button" title="Take the other exposures off the list" disabled>Clear</button>
-          </div>
-          <div class="field-row">
-            <label class="field narrow-field" title="How far above the median of the others, in units of their spread (never less than the noise expected), a value must be to be a cosmic ray. 4 is usual."><span>Detection (σ)</span><input type="number" id="crCmpSigma" min="2" max="20" step="0.5" inputmode="decimal"></label>
-            <label class="field narrow-field" title="Differences in brightness allowed between the frames in bright pixels, as a fraction of the signal, for changes in seeing and guiding that move light along the slit. 0.2 is usual; more if the trace is taken for cosmic rays."><span>Tolerance</span><input type="number" id="crTolerance" min="0" max="2" step="0.05" inputmode="decimal"></label>
-            <label class="field narrow-field" title="The most values removed at each pixel, for pixels hit in more than one frame"><span>Cycles</span><input type="number" id="crCycles" min="1" max="10" step="1" inputmode="numeric"></label>
-          </div>
-          <div class="field-row">
-            <label class="field" title="Electrons per ADU, for the noise of each pixel. Blank: from the header (GAIN, EGAIN, CCDGAIN…), else 1. The same as for One frame."><span>Gain (e⁻/ADU)</span><input type="number" id="crGain2" min="0" step="0.1" inputmode="decimal" placeholder="header"></label>
-          </div>
-        </div>
-        <label class="check" title="Circle each cosmic ray removed on the frame (each group of pixels replaced), so a line or the trace taken for a cosmic ray stands out"><input type="checkbox" id="crMarks"><span>Circle what is removed</span></label>
-        <p class="panel-hint" id="crNote" aria-live="polite"></p>
-        <div class="field-row actions">
-          <button class="btn small" id="crSave" type="button" title="Save the frame cleaned of cosmic rays as a FITS file, with its whole header and COSM keywords saying what was done" disabled>Save cleaned frame…</button>
-          <button class="btn small" id="crSaveMask" type="button" title="Save the pixels replaced as an 8-bit FITS mask (1 = replaced)" disabled>Save mask…</button>
-        </div>
-      </section>
-
-      <section class="panel" id="arithPanel" data-tab="tools" hidden>
-        <h2>Frame arithmetic</h2>
-        <p class="panel-hint">A new frame from an expression in frames of the same size: A is the frame open now (calibrated and cleaned when those are on), B, C… the frames added. For example A - B, (A - B) / C, A / A.EXPTIME, median(A, B, C), where(A > 60000, NaN, A).</p>
-        <ul class="arith-list" id="arithList"></ul>
-        <div class="field-row actions">
-          <button class="btn small" id="arithAdd" type="button" title="Add frames to use as B, C…">Add frames…</button>
-          <button class="btn small" id="arithClear" type="button" title="Take the frames added off the list" disabled>Clear</button>
-        </div>
-        <div class="field-row">
-          <label class="field wide-field" title="+ − * / % ^, comparisons and && || !, functions abs sqrt exp log log10 min max mean median clip where…, numbers, A.KEYWORD for a number from a frame's header, and A.median, A.mean, A.sigma, A.min, A.max"><span>Expression</span><input type="text" id="arithExpr" spellcheck="false" autocomplete="off" placeholder="A - B"></label>
-        </div>
-        <p class="panel-hint" id="arithNote" aria-live="polite"></p>
-        <div class="field-row actions">
-          <button class="btn small" id="arithRun" type="button" title="Work out the expression and open the result as a new frame (Save it with Save, File as FITS…)">Make frame</button>
-        </div>
       </section>
 
       <section class="panel" id="calPanel" data-tab="tools" hidden>
@@ -530,6 +407,148 @@
         <label class="check" title="Show the settings of Line measurement and Continuum even while Lines or Continuum is off"><input type="checkbox" id="showAllAnalyze"><span>Show settings of tools that are off</span></label>
         <p class="panel-hint tools-empty" id="analyzeEmpty" data-tab="analyze">No tools are on. Turn on <strong>Lines</strong> (M) or <strong>Continuum</strong> (R) in the toolbar, and its settings appear here.</p>
       </div>
+
+      <div class="tools-head" data-tab="process">
+        <label class="check" title="Unfold every section of this tab; clear it to fold them all to their titles"><input type="checkbox" id="showProcessSettings"><span>Show settings of all tools</span></label>
+        <p class="panel-hint">Calibrating, cleaning, combining and reducing 2-D frames, and running steps on many files. <strong>FRAME CALIBRATION</strong>, <strong>COMBINE FRAMES</strong> and <strong>BATCH AND SCRIPTS</strong> work without a frame open; the others appear when a 2-D frame is open.</p>
+      </div>
+
+      <section class="panel" id="reducePanel" data-tab="process" hidden>
+        <h2>Frame calibration</h2>
+        <p class="panel-hint">Bias, dark and flat frames for the 2-D frame, the same size as it. Choose several of a kind to combine them into a master; each master is corrected by the ones before it.</p>
+        <div class="calib-sets">
+          <div class="calib-set"><span class="calib-kind">Bias</span><span class="calib-what" id="calibBiasWhat">none</span><button class="btn small" type="button" id="calibBias" title="Choose the bias (zero) frames: one master bias, or several to combine">Choose…</button><button class="btn small icon" type="button" id="calibBiasClear" aria-label="Clear the bias" title="Clear the bias" hidden>✕</button></div>
+          <div class="calib-set"><span class="calib-kind">Dark</span><span class="calib-what" id="calibDarkWhat">none</span><button class="btn small" type="button" id="calibDark" title="Choose the dark frames: the bias is taken off them, and the master dark is scaled to each frame's exposure (EXPTIME)">Choose…</button><button class="btn small icon" type="button" id="calibDarkClear" aria-label="Clear the dark" title="Clear the dark" hidden>✕</button></div>
+          <div class="calib-set"><span class="calib-kind">Flat</span><span class="calib-what" id="calibFlatWhat">none</span><button class="btn small" type="button" id="calibFlat" title="Choose the flat frames (lamp or twilight flats through the slit): corrected by the bias and dark, combined with their medians matched, and normalized">Choose…</button><button class="btn small icon" type="button" id="calibFlatClear" aria-label="Clear the flat" title="Clear the flat" hidden>✕</button></div>
+        </div>
+        <div class="field-row">
+          <label class="field" title="How the frames of each kind (and Combine frames…) are combined pixel by pixel. The rejecting methods leave out cosmic rays and other outliers; with fewer than about five frames, the median is safer."><span>Combine by</span><select id="calibCombine"></select></label>
+          <label class="field narrow-field" title="Values further than this many σ from the median are left out (the sigma-clipped and winsorized methods)"><span>Clip (σ)</span><input type="number" id="calibSigma" min="1" max="10" step="0.5" inputmode="decimal"></label>
+        </div>
+        <div class="field-row">
+          <label class="field" title="Along the dispersion: each wavelength is divided by a smooth fit to the flat's own spectrum, so the lamp's colour is not put into the spectrum and only the pixel response and the slit's illumination are corrected (as IRAF's response). By its median: the flat divided by one number, which keeps the lamp's spectrum in it."><span>Normalize the flat</span><select id="calibFlatNorm"><option value="dispersion">Along the dispersion</option><option value="median">By its median</option></select></label>
+        </div>
+        <label class="check" title="Take the bias and dark off the frame and divide it by the flat before cosmic rays are removed and the spectrum is extracted. Left alone when the header says the frame is already calibrated (CALSTAT, ZEROCOR, FLATCOR…)."><input type="checkbox" id="calibOn"><span>Calibrate the frame</span></label>
+        <p class="panel-hint" id="calibNote" aria-live="polite"></p>
+        <div class="field-row actions">
+          <button class="btn small" id="calibSave" type="button" title="Save the calibrated frame as FITS, with its whole header and CALSTAT and HISTORY saying what was done" disabled>Save calibrated frame…</button>
+          <button class="btn small" id="calibSaveMasters" type="button" title="Save each master frame (bias, dark, flat) as a FITS file of its own" disabled>Save masters…</button>
+        </div>
+      </section>
+
+      <section class="panel" id="pmPanel" data-tab="process" hidden>
+        <h2>Pixel mask</h2>
+        <p class="panel-hint" id="pmNote" aria-live="polite">No mask. Find the defects of a flat (or a dark or bias), or open a mask.</p>
+        <p class="panel-hint">A pixel mask marks the detector's known defects: hot, cold and dead pixels, bad columns and rows, charge traps. Each bad pixel is then replaced from the good pixels around it, after the frame is calibrated and before cosmic rays are removed and the spectrum is extracted.</p>
+        <div class="field-row">
+          <label class="field" title="What to look for: in a flat exposed to about half of saturation, hot pixels and columns stand out bright and dead ones dark against the even light; in a master dark or bias, hot and cold pixels stand out from the noise"><span>Find</span><select id="pmFind"><option value="flat">Hot and dead pixels (a flat)</option><option value="dark">Hot and cold pixels (a dark or bias)</option></select></label>
+        </div>
+        <div class="field-row">
+          <label class="field narrow-field" data-pm="dark" title="How far above or below the smooth level around it a pixel must be, in standard deviations of the frame's noise, to be bad. Lower finds more, and more noise."><span>Detection (σ)</span><input type="number" id="pmSigma" min="3" max="100" step="0.5" inputmode="decimal"></label>
+          <label class="field narrow-field" data-pm="flat" title="How far a pixel's sensitivity (its value over the smooth level around it) may be from 1, in percent, before it is bad"><span>Off by (%)</span><input type="number" id="pmPercent" min="2" max="90" step="1" inputmode="decimal"></label>
+          <label class="field narrow-field" title="Widen every defect by this many pixels in each direction, to cover the edges of a defect that bleed into their neighbors"><span>Grow (px)</span><input type="number" id="pmGrow" min="0" max="5" step="1" inputmode="numeric"></label>
+        </div>
+        <label class="check" title="A column or row in which at least half the pixels are bad is marked bad from end to end, as a defective column usually is"><input type="checkbox" id="pmLines"><span>Whole columns and rows when half bad</span></label>
+        <div class="field-row actions">
+          <button class="btn small" id="pmFindFile" type="button" title="Choose a flat (or a dark or bias) of this detector and add its defects to the mask">Find in a file…</button>
+          <button class="btn small" id="pmFindMaster" type="button" title="Add the defects of the master flat (or the master dark or bias) of Frame calibration to the mask" disabled>Find in the master</button>
+          <button class="btn small" id="pmFindShown" type="button" title="Add the defects of the frame open now, as read, to the mask: for when the frame open is itself a flat, dark or bias">Find in this frame</button>
+        </div>
+        <div class="field-row actions">
+          <button class="btn small" id="pmOpen" type="button" title="Open a mask: a FITS mask image (nonzero = bad) or a list of defects (x1 x2 y1 y2, or x y, 1-based, one per line, as IRAF's fixpix and ccdproc read them)">Open mask…</button>
+          <button class="btn small" id="pmSave" type="button" title="Save the mask as an 8-bit FITS image: 1 for a bad pixel, 0 for a good one" disabled>Save mask…</button>
+          <button class="btn small" id="pmSaveList" type="button" title="Save the mask as a list of defects (x1 x2 y1 y2, 1-based), as IRAF's fixpix and ccdproc read them" disabled>Save list…</button>
+          <button class="btn small" id="pmClear" type="button" title="Clear the mask" disabled>Clear</button>
+        </div>
+        <label class="check" title="For mask images in which 0 marks a bad pixel and 1 a good one (a weight or data-quality map of that kind). Applies when a mask image is opened."><input type="checkbox" id="pmZeroBad"><span>Zero marks a bad pixel</span></label>
+        <div class="field-row">
+          <label class="field" title="How each bad pixel is replaced: interpolated between the nearest good pixels across the narrower width of the defect (as IRAF's fixpix), so a bad column is bridged along the rows; the median of the good pixels around it; or blank (NaN), so extraction leaves it out"><span>Repair by</span><select id="pmRepair"><option value="interp">Interpolate across the defect</option><option value="median">Median of the good neighbors</option><option value="blank">Set to blank (NaN)</option></select></label>
+        </div>
+        <label class="check" title="Replace the bad pixels of the 2-D frame (and of 2-D frames added as overlays or combined) from the good pixels around them. The mask is placed through LTV1 and LTV2 when the frame was trimmed."><input type="checkbox" id="pmOn"><span>Repair the frame's bad pixels</span></label>
+        <label class="check" title="Draw the bad pixels on the frame in red, when the mask fits it"><input type="checkbox" id="pmShow"><span>Show the bad pixels</span></label>
+      </section>
+
+      <section class="panel" id="combinePanel" data-tab="process">
+        <h2>Combine frames</h2>
+        <div class="field-row">
+          <label class="field" title="Make the frames match before combining them: by their exposure times (EXPTIME), or by their medians (changing sky or lamp)"><span>Scale by</span><select id="calibScale"><option value="none">None</option><option value="exposure">Exposure time</option><option value="median">Median</option></select></label>
+          <label class="field" title="For the mean methods (Mean, Sigma-clipped mean, Winsorized, Generalized ESD): each frame counts in proportion to its exposure time, or to 1/σ² of its noise, so a short or noisy frame adds less noise. The medians are not weighted."><span>Weight by</span><select id="calibWeight"><option value="none">None</option><option value="exposure">Exposure time</option><option value="noise">Inverse noise variance</option></select></label>
+        </div>
+        <div class="field-row actions">
+          <button class="btn small" id="combineBtn" type="button" title="Choose frames of the same target to combine (calibrated first when Calibrate the frame is ticked and there are masters), with Combine by, Scale by and Weight by; the result opens as a new frame. Uncompressed FITS files are read a band of rows at a time, so a long series of large frames does not need to fit in memory.">Combine frames…</button>
+        </div>
+      </section>
+
+      <section class="panel" id="crPanel" data-tab="process" hidden>
+        <h2>Cosmic rays</h2>
+        <label class="check" title="Find the cosmic rays in the 2-D frame and replace them by the median of the pixels around them, before the spectrum is extracted (L.A.Cosmic; van Dokkum 2001)"><input type="checkbox" id="crOn"><span>Remove cosmic rays from the frame</span></label>
+        <div class="field-row">
+          <label class="field" title="One frame: cosmic rays found by the sharpness of their edges in the frame alone (L.A.Cosmic). Compare frames: the frame compared pixel by pixel with other exposures of the same target taken the same way, a cosmic ray being a value well above the others (Newberry 2012); needs 3 frames or more, best 5 or more."><span>Method</span><select id="crMethod"><option value="single">One frame (L.A.Cosmic)</option><option value="compare">Compare frames (Newberry 2012)</option></select></label>
+        </div>
+        <div data-crm="single">
+        <p class="panel-hint">Finds cosmic rays by the sharpness of their edges, which nothing the seeing has blurred can have: the spectrum's trace and the sky and arc lines are left alone. Use a raw frame in ADU that still has its sky.</p>
+        <div class="field-row">
+          <label class="field" title="How sharp an edge must be, in units of the noise, to count as a cosmic ray: lower finds fainter ones, but also mistakes noise more often. 4.5 is usual."><span>Detection (σ)</span><input type="number" id="crSigClip" min="2" max="20" step="0.5" inputmode="decimal"></label>
+          <label class="field" title="How much sharper than the frame's own fine structure a cosmic ray must be. 2 for a well-sampled spectrum; about 5 when the trace or the lines are narrower than about 2 pixels, so they are not taken for cosmic rays."><span>Object contrast</span><input type="number" id="crObjLim" min="1" max="20" step="0.5" inputmode="decimal"></label>
+        </div>
+        <div class="field-row">
+          <label class="field" title="Pixels next to a cosmic ray are added at this fraction of the detection limit, catching its fainter edges"><span>Neighbors (× σ)</span><input type="number" id="crSigFrac" min="0.05" max="1" step="0.05" inputmode="decimal"></label>
+          <label class="field" title="The most times the frame is searched again after cleaning, for large cosmic rays; it stops early when nothing new is found"><span>Passes</span><input type="number" id="crIterations" min="1" max="10" step="1" inputmode="numeric"></label>
+        </div>
+        <div class="field-row">
+          <label class="field" title="Electrons per ADU, for the noise of each pixel. Blank: from the header (GAIN, EGAIN, CCDGAIN…), else 1"><span>Gain (e⁻/ADU)</span><input type="number" id="crGain" min="0" step="0.1" inputmode="decimal" placeholder="header"></label>
+          <label class="field" title="Read noise in electrons. Blank: from the header (RDNOISE, READNOIS, RON…), else 5"><span>Read noise (e⁻)</span><input type="number" id="crReadNoise" min="0" step="0.5" inputmode="decimal" placeholder="header"></label>
+        </div>
+        </div>
+        <div data-crm="compare" hidden>
+          <p class="panel-hint">Compares the frame with other exposures of the same target taken the same way, which must line up pixel for pixel: at each pixel, a value well above the median of the others is a cosmic ray, and it is replaced by that median, scaled to the frame. Nothing is taken for a cosmic ray that is in every frame, however sharp. The other frames are calibrated and repaired as the frame is.</p>
+          <ul class="arith-list" id="crCmpList"></ul>
+          <div class="field-row actions">
+            <button class="btn small" id="crCmpAdd" type="button" title="Choose other exposures of the same target, the same size as the frame (two or more; best four or more)">Other exposures…</button>
+            <button class="btn small" id="crCmpClear" type="button" title="Take the other exposures off the list" disabled>Clear</button>
+          </div>
+          <div class="field-row">
+            <label class="field narrow-field" title="How far above the median of the others, in units of their spread (never less than the noise expected), a value must be to be a cosmic ray. 4 is usual."><span>Detection (σ)</span><input type="number" id="crCmpSigma" min="2" max="20" step="0.5" inputmode="decimal"></label>
+            <label class="field narrow-field" title="Differences in brightness allowed between the frames in bright pixels, as a fraction of the signal, for changes in seeing and guiding that move light along the slit. 0.2 is usual; more if the trace is taken for cosmic rays."><span>Tolerance</span><input type="number" id="crTolerance" min="0" max="2" step="0.05" inputmode="decimal"></label>
+            <label class="field narrow-field" title="The most values removed at each pixel, for pixels hit in more than one frame"><span>Cycles</span><input type="number" id="crCycles" min="1" max="10" step="1" inputmode="numeric"></label>
+          </div>
+          <div class="field-row">
+            <label class="field" title="Electrons per ADU, for the noise of each pixel. Blank: from the header (GAIN, EGAIN, CCDGAIN…), else 1. The same as for One frame."><span>Gain (e⁻/ADU)</span><input type="number" id="crGain2" min="0" step="0.1" inputmode="decimal" placeholder="header"></label>
+          </div>
+        </div>
+        <label class="check" title="Circle each cosmic ray removed on the frame (each group of pixels replaced), so a line or the trace taken for a cosmic ray stands out"><input type="checkbox" id="crMarks"><span>Circle what is removed</span></label>
+        <p class="panel-hint" id="crNote" aria-live="polite"></p>
+        <div class="field-row actions">
+          <button class="btn small" id="crSave" type="button" title="Save the frame cleaned of cosmic rays as a FITS file, with its whole header and COSM keywords saying what was done" disabled>Save cleaned frame…</button>
+          <button class="btn small" id="crSaveMask" type="button" title="Save the pixels replaced as an 8-bit FITS mask (1 = replaced)" disabled>Save mask…</button>
+        </div>
+      </section>
+
+      <section class="panel" id="arithPanel" data-tab="process" hidden>
+        <h2>Frame arithmetic</h2>
+        <p class="panel-hint">A new frame from an expression in frames of the same size: A is the frame open now (calibrated and cleaned when those are on), B, C… the frames added. For example A - B, (A - B) / C, A / A.EXPTIME, median(A, B, C), where(A > 60000, NaN, A).</p>
+        <ul class="arith-list" id="arithList"></ul>
+        <div class="field-row actions">
+          <button class="btn small" id="arithAdd" type="button" title="Add frames to use as B, C…">Add frames…</button>
+          <button class="btn small" id="arithClear" type="button" title="Take the frames added off the list" disabled>Clear</button>
+        </div>
+        <div class="field-row">
+          <label class="field wide-field" title="+ − * / % ^, comparisons and && || !, functions abs sqrt exp log log10 min max mean median clip where…, numbers, A.KEYWORD for a number from a frame's header, and A.median, A.mean, A.sigma, A.min, A.max"><span>Expression</span><input type="text" id="arithExpr" spellcheck="false" autocomplete="off" placeholder="A - B"></label>
+        </div>
+        <p class="panel-hint" id="arithNote" aria-live="polite"></p>
+        <div class="field-row actions">
+          <button class="btn small" id="arithRun" type="button" title="Work out the expression and open the result as a new frame (Save it with Save, File as FITS…)">Make frame</button>
+        </div>
+      </section>
+
+      <section class="panel" id="batchPanel" data-tab="process">
+        <h2>Batch and scripts</h2>
+        <p class="panel-hint">Run the same steps on every file of a folder (calibrate, remove cosmic rays, extract, add wavelengths, correct to the barycenter, normalize, measure, save), or write a script in JavaScript that reads, reduces, measures and saves spectra through Mira MX Spec’s tools.</p>
+        <div class="field-row actions">
+          <button class="btn small" id="batchOpen" type="button" title="Open the Batch window: build a list of steps (calibrate, clean, extract, wavelengths, barycentric correction, normalize, measure, save) and run it on a folder of files or the spectra shown">Batch…</button>
+          <button class="btn small" id="scriptOpen" type="button" title="Open the Script window: write or open a JavaScript script that reads, reduces, measures and saves spectra through Mira MX Spec">Script…</button>
+        </div>
+      </section>
 
       <section class="panel" id="linePanel" data-tab="analyze" hidden>
         <h2>Line measurement</h2>
@@ -687,16 +706,7 @@
         <p class="panel-hint">Print draws the plot on a white background. Plot as PNG and Copy plot keep the colors on the screen.</p>
       </section>
 
-      <section class="panel" id="batchPanel" data-tab="data">
-        <h2>Batch and scripts</h2>
-        <p class="panel-hint">Run the same steps on every file of a folder (calibrate, remove cosmic rays, extract, add wavelengths, correct to the barycenter, normalize, measure, save), or write a script in JavaScript that reads, reduces, measures and saves spectra through Mira MX Spec’s tools.</p>
-        <div class="field-row actions">
-          <button class="btn small" id="batchOpen" type="button" title="Open the Batch window: build a list of steps (calibrate, clean, extract, wavelengths, barycentric correction, normalize, measure, save) and run it on a folder of files or the spectra shown">Batch…</button>
-          <button class="btn small" id="scriptOpen" type="button" title="Open the Script window: write or open a JavaScript script that reads, reduces, measures and saves spectra through Mira MX Spec">Script…</button>
-        </div>
-      </section>
-
-      <section class="panel" id="cursorReadoutPanel" data-tab="settings">
+      <section class="panel" id="cursorReadoutPanel" data-tab="data">
         <h2>Cursor</h2>
         <label class="check"><input type="checkbox" id="cursorReadoutShow" checked><span>Show cursor readout</span></label>
         <label class="check" title="Show the cursor readout at the top of the sidebar, under its tabs, where it stays in view on every tab, instead of over the plot"><input type="checkbox" id="cursorInSidebar"><span>Show output in the sidebar</span></label>
@@ -710,19 +720,8 @@
         <p class="panel-hint">The readout shows the wavelength, flux, and pixel under the cursor. Keys: X shows or hides it; C changes the color.</p>
       </section>
 
-      <section class="panel" id="csvPanel" data-tab="settings">
-        <h2>CSV</h2>
-        <label class="check" title="Start each CSV file, saved or copied, with lines that describe it: the spectrum's name, the units, and the column names. Untick for the numbers only."><input type="checkbox" id="csvHeading" checked><span>Include heading information in CSV</span></label>
-        <p class="panel-hint">Applies to the spectrum (Save › Spectrum as CSV, and Copy as CSV) and to the line measurements (Copy CSV and Save CSV).</p>
-      </section>
-
-      <section class="panel" id="unsavedPanel" data-tab="settings">
-        <h2>Unsaved changes</h2>
-        <label class="check" title="Before a spectrum that was extracted, calibrated, smoothed or normalized, and not saved as shown since, is closed or replaced, or the page is left, ask first"><input type="checkbox" id="askUnsaved" checked><span>Ask before closing a changed spectrum</span></label>
-        <p class="panel-hint">A changed spectrum is marked ● in the OVERLAYS list until it is saved as shown.</p>
-      </section>
-
-      <section class="panel" id="settingsPanel" data-tab="settings">
+      <div class="gear-popover" id="gearPopover" hidden>
+      <section class="panel" id="settingsPanel">
         <h2>Settings</h2>
         <details class="settings-included">
           <summary>What is saved</summary>
@@ -739,6 +738,12 @@
           <button class="btn" id="settingsReset" type="button" title="Return every setting to its default (click twice)">Defaults</button>
         </div>
         <p class="settings-status" id="settingsStatus" role="status" aria-live="polite"></p>
+        <div class="settings-startup">
+          <span class="settings-startup-label">Startup</span>
+          <button class="btn small" id="settingsStartup" type="button" title="Open Mira MX Spec with the current settings every time, whatever is changed later">Use these at startup</button>
+          <button class="btn small" id="settingsStartupForget" type="button" title="Open Mira MX Spec with the settings as last left, as before" hidden>Forget</button>
+          <p class="settings-startup-note" id="settingsStartupNote"></p>
+        </div>
         <label class="field settings-field" title="The colors of the window: Dark (the default, easy on the eyes at night), Light (for daylight and classroom projectors), or as your computer is set. In Light, the spectra are drawn in darker colors so they read on white."><span>Theme</span>
           <select id="themeSelect"><option value="dark" selected>Dark</option><option value="light">Light</option><option value="system">As the computer is set</option></select>
         </label>
@@ -752,6 +757,14 @@
             <label class="btn small" title="Add the answers in a file saved with Save…">Restore…<input type="file" id="cacheFile" accept=".json,application/json" hidden></label>
             <button class="btn small" id="cacheClear" type="button" title="Forget every kept answer (click twice)">Clear</button>
           </div>
+        </div>
+        <div class="settings-group"><span class="cache-title">CSV</span>
+        <label class="check" title="Start each CSV file, saved or copied, with lines that describe it: the spectrum's name, the units, and the column names. Untick for the numbers only."><input type="checkbox" id="csvHeading" checked><span>Include heading information in CSV</span></label>
+        <p class="panel-hint">Applies to the spectrum (Save › Spectrum as CSV, and Copy as CSV) and to the line measurements (Copy CSV and Save CSV).</p>
+        </div>
+        <div class="settings-group"><span class="cache-title">Unsaved changes</span>
+        <label class="check" title="Before a spectrum that was extracted, calibrated, smoothed or normalized, and not saved as shown since, is closed or replaced, or the page is left, ask first"><input type="checkbox" id="askUnsaved" checked><span>Ask before closing a changed spectrum</span></label>
+        <p class="panel-hint">A changed spectrum is marked ● in the OVERLAYS list until it is saved as shown.</p>
         </div>
         <div class="settings-buttons">
           <button class="btn small" id="timeKeysOpen" type="button" title="The keywords Mira MX Spec reads the time and exposure time of a file from: the FITS standard's, those of common software and observatories, and yours, added when a header gives none it knows">Time keywords…</button>
@@ -770,6 +783,7 @@
         </div>
         <p class="copyright">Mira MX Spec is a trademark of Mirametrics, Inc.<br>Copyright © 2026 Mirametrics, Inc.</p>
       </section>
+      </div>
     </aside>
   </main>
 
