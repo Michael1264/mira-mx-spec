@@ -101,7 +101,22 @@ test('Image calibration: frame roles, folders and master names', async () => {
   assert.equal(guessRole(''), 'light');
   const buf = writeFITS({ data: new Float32Array(12), axes: [4, 3], cards: [['CCDSUM', '2 2'], ['FILTER', 'V '], ['EXPOSURE', 30], ['CCD-TEMP', -20]] });
   const hdu = parseFITS(buf).hdus[0];
-  assert.deepEqual(frameInfo(hdu.header, hdu), { width: 4, height: 3, xbin: 2, ybin: 2, filter: 'V', exptime: 30, temp: -20, master: null, biasSubtracted: false });
+  assert.deepEqual(frameInfo(hdu.header, hdu), { width: 4, height: 3, xbin: 2, ybin: 2, filter: 'V', exptime: 30, temp: -20, master: null, typeKind: null, mask: false, biasSubtracted: false });
+  // Masters: MASTTYPE first (FLATMETH tells a two-step flat), then MIRAMAST (before MASTTYPE), an IMAGETYP naming a master (other programs), or a calibration IMAGETYP with NCOMBINE over 1
+  const { masterOf, masterKindOf } = await import('../js/calibration.js');
+  const hdr = (cards) => parseFITS(writeFITS({ data: new Float32Array(4), axes: [2, 2], cards })).hdus[0].header;
+  assert.deepEqual(masterOf(hdr([['IMAGETYP', 'Flat Field'], ['MASTTYPE', 'Flat'], ['FLATMETH', 'one-step']])), { master: 'flat', typeKind: 'flat' });
+  assert.equal(masterOf(hdr([['IMAGETYP', 'DOMEFLAT'], ['MASTTYPE', 'Flat'], ['FLATMETH', 'two-step']])).master, 'flat2');
+  assert.equal(masterOf(hdr([['IMAGETYP', 'Flat Field'], ['MASTTYPE', 'Shutter Map']])).master, 'shutter');
+  assert.equal(masterOf(hdr([['IMAGETYP', 'Light Frame'], ['MASTTYPE', 'Fringe Map']])).master, 'fringe');
+  assert.equal(masterOf(hdr([['IMAGETYP', 'Master Fringe'], ['MIRAMAST', 'fringe']])).master, 'fringe');
+  assert.equal(masterOf(hdr([['IMAGETYP', 'Master Dark']])).master, 'dark');
+  assert.equal(masterOf(hdr([['IMAGETYP', 'Master Illumination Flat']])).master, 'illum');
+  assert.equal(masterOf(hdr([['IMAGETYP', 'Bias Frame'], ['NCOMBINE', 20]])).master, 'bias');
+  assert.deepEqual(masterOf(hdr([['IMAGETYP', 'Bias Frame'], ['NCOMBINE', 1]])), { master: null, typeKind: 'bias' });
+  assert.equal(masterOf(hdr([['IMAGETYP', 'Light Frame'], ['NCOMBINE', 12]])).master, null); // a stack of lights is not a master
+  assert.equal(masterKindOf('master pixel flat'), 'pixel');
+  assert.equal(masterKindOf('Pixel Mask'), null);
   assert.equal(commonDir('Night/Cal', 'Night/M51/late'), 'Night');
   assert.equal(commonDir('A', 'B'), '');
   assert.ok(isAncestorOrSelf('', 'x/y') && isAncestorOrSelf('x', 'x/y') && !isAncestorOrSelf('x/y', 'x') && !isAncestorOrSelf('x', 'xy'));
@@ -137,7 +152,9 @@ test('Image calibration: a simulated night, one-step flats, nearest masters, sca
   assert.equal(h.get('BITPIX'), -32);
   assert.match(h.toString(), /dark subtracted x 0.5000: Masters\/dark_60s/);
   const m = parseFITS(files.get('Masters/dark_60s_1x1_48x36.fits').buffer.slice(0)).hdus[0].header;
-  assert.equal(m.get('MIRAMAST'), 'dark');
+  assert.equal(m.get('MASTTYPE'), 'Dark');
+  assert.equal(m.get('IMAGETYP'), parseFITS(files.get(plan.masters[1].frames[0].path).buffer.slice(0)).hdus[0].header.get('IMAGETYP')); // the frames' own
+  assert.equal(m.get('MIRAMAST'), undefined);
   assert.equal(m.get('MIRABSUB'), true);
   assert.equal(m.get('NCOMBINE'), 7);
   // Again: the masters made are found and reused; existing results are not replaced
@@ -618,4 +635,68 @@ test('Mira MX Spec: a master flat of a long slit is normalized along the dispers
       assert.ok(right / left > 2, `the lamp colour stays: ${right / left}`);
     }
   }
+});
+test('Image calibration: each master holds a table of its frames (FRAMES), and frames that stand out are flagged', async () => {
+  const { plan, files } = await calibrateNight('one');
+  const { readFramesTable, flagFrames, frameTableText, frameColumnKeys } = await import('../js/calibration.js');
+  const blobOf = (p) => new Blob([files.get(p).buffer]);
+  const bias = await readFramesTable(blobOf('Masters/bias_1x1_48x36.fits'));
+  assert.equal(bias.kind, 'bias');
+  assert.equal(bias.rows.length, plan.masters[0].frames.length);
+  assert.ok(!frameColumnKeys('bias', bias.rows).includes('date')); // no DATE-OBS in the simulated frames: no date column
+  assert.deepEqual(frameColumnKeys('bias', [{ date: '2026-11-30T03:00:00' }]).slice(0, 2), ['file', 'date']);
+  for (const r of bias.rows) {
+    assert.ok(Number.isFinite(r.median) && Number.isFinite(r.offset), 'bias frames: median and offset');
+    assert.ok(Math.abs(r.resid) < 2, `bias frame - master ${r.resid}`); // noise only
+    assert.equal(r.flagged, false);
+  }
+  const flat = await readFramesTable(blobOf('Masters/flat_V_1x1_48x36.fits'));
+  assert.equal(flat.kind, 'flat');
+  for (const r of flat.rows) {
+    assert.ok(r.median > 0 && Math.abs(r.scale * r.median - 1) < 1e-6, 'flat frames: scaled by 1/median');
+    assert.ok(Math.abs(r.resid - 1) < 0.02, `flat frame / master ${r.resid}`);
+    assert.equal(r.filter, 'V');
+  }
+  assert.ok(Math.abs(flat.masterMedian - 1) < 1e-3);
+  // The master's header says what it is; IMAGETYP is left as the frames had it
+  const h = parseFITS(files.get('Masters/flat_V_1x1_48x36.fits').buffer.slice(0)).hdus[0].header;
+  assert.equal(h.get('MASTTYPE'), 'Flat'); assert.equal(h.get('FLATMETH'), 'one-step'); assert.equal(h.get('EXTEND'), true);
+  // Flagging: a frame far from the others, not frames that differ by noise
+  const rows = [0.01, -0.02, 0.03, 0.0, 6.5, -0.01].map((resid, i) => ({ file: `b${i}`, resid }));
+  assert.equal(flagFrames(rows, 'bias', 400), 1);
+  assert.deepEqual(rows.filter((r) => r.flagged).map((r) => r.file), ['b4']);
+  const flats = [1.0005, 0.9998, 1.0002, 1.0001].map((resid, i) => ({ file: `f${i}`, resid }));
+  assert.equal(flagFrames(flats, 'flat', 1), 0); // under the 0.3% floor
+  assert.match(frameTableText({ kind: 'bias', rows, masterMedian: 400 })[0], /^Frame\s+.*Frame − master\s+Stands out$/);
+});
+
+test('Image calibration: masters made elsewhere are found and never taken for raw frames; a pixel mask in Masters is left out of the frames', async () => {
+  const { scanFrames, assignRoles, planCalibration } = await import('../js/calibration.js');
+  const { files } = makeCalNight();
+  const W = CAL_W, H = CAL_H;
+  const put = (path, cards, bitpix = -32) => files.set(path, new Uint8Array(writeFITS({ data: bitpix === 8 ? new Uint8Array(W * H) : new Float32Array(W * H).fill(500), axes: [W, H], bitpix, cards })));
+  // A master bias from another program in the night's top folder (not in a Masters folder): IMAGETYP names a master
+  put('MasterBias_PI.fits', [['IMAGETYP', 'Master Bias'], ['XBINNING', 1], ['YBINNING', 1]]);
+  // A single dark frame placed in a Masters folder: used as the master dark of its exposure
+  put('Masters/dark_single.fits', [['IMAGETYP', 'Dark Frame'], ['EXPTIME', 30], ['XBINNING', 1], ['YBINNING', 1]]);
+  // A pixel mask saved by Mira (MASTTYPE Pixel Mask) in a Masters folder
+  put('Masters/detector-bpm.fits', [['EXTNAME', 'BPM'], ['MASTTYPE', 'Pixel Mask'], ['BPMNBAD', 0]], 8);
+  const scanned = (await scanFrames([...files.keys()].map((p) => ({ path: p, file: new Blob([files.get(p)]) })))).frames;
+  const byPath = (p) => scanned.find((f) => f.path === p);
+  assert.equal(byPath('MasterBias_PI.fits').info.master, 'bias');
+  assert.equal(byPath('Masters/dark_single.fits').info.master, null);
+  assert.equal(byPath('Masters/dark_single.fits').info.typeKind, 'dark');
+  assert.equal(byPath('Masters/detector-bpm.fits').info.mask, true);
+  const plan = planCalibration(assignRoles(scanned, {}), { flatMethod: 'one' });
+  // The other program's master bias is used rather than made from the bias frames, and is not a raw frame
+  // (the short light's dark, a single raw frame, still holds the bias, so it takes the bias out with it: no bias is subtracted there)
+  for (const l of plan.lights.filter((x) => !/short/.test(x.frame.path))) { assert.equal(l.bias?.existing, true); assert.equal(l.bias.path, 'MasterBias_PI.fits'); }
+  assert.ok(!plan.masters.some((m) => m.kind === 'bias'), 'no master bias to make');
+  // The short light (30 s) uses the single dark in Masters, not the 60 s dark scaled
+  const short = plan.lights.find((l) => l.frame.path === 'M51/m51_short.fits');
+  assert.equal(short.dark.master.path, 'Masters/dark_single.fits');
+  assert.equal(short.dark.factor, 1);
+  assert.equal(short.bias, null);
+  // Neither the masters nor the mask are lights
+  for (const l of plan.lights) assert.ok(!/MasterBias|dark_single|bpm/.test(l.frame.path), l.frame.path);
 });

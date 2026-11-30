@@ -159,6 +159,7 @@ export const SCHEMA = {
   pmRepair: [oneOf(Object.keys(MASK_REPAIR)), 'interp'],
   pmShow: [bool(), true],
   pmZeroBad: [bool(), false],
+  pmShape: [oneOf(['box', 'column', 'row']), 'box'],
   calibOn: [bool(), true],
   calibCombine: [oneOf(Object.keys(COMBINE_METHODS)), 'median'],
   calibSigma: [number(1, 10), 3],

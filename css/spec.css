@@ -848,11 +848,28 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .cal-line.cal-warn { color: var(--warn, #ffbe50); }
 .cal-line.cal-error { color: var(--error); }
 .red-note.cal-warn { color: var(--warn, #ffbe50); }
-.cal-mask, .cal-shutter, .cal-fringe { align-items: flex-end; }
-.cal-mask .check, .cal-shutter .check, .cal-fringe .check { padding-bottom: 0; }
+.cal-mask { align-items: flex-end; }
+.cal-mask .check { padding-bottom: 0; }
 .cal-mask .field, .cal-debayer .field { min-width: 150px; }
-.cal-shutter .check, .cal-fringe .check { min-width: 170px; }
-.cal-shutter .field.narrow, .cal-fringe .field.narrow { flex: 0 0 120px; }
+/* Correct for the shutter and Subtract fringes, on the Full calibration page (their settings are on their own pages) */
+.cal-extra { align-items: center; }
+.cal-extra-note { margin: 0 0 10px; }
+.cal-shutter-set, .cal-fringe-set { align-items: flex-end; }
+.cal-shutter-set .field, .cal-fringe-set .field { flex: 0 1 260px; }
+.cal-shutter-set .field.narrow, .cal-fringe-set .field.narrow { flex: 0 0 120px; }
+/* A master clicked in its page's list, and the table of its frames below it (and folded in the log) */
+.cal-pickable { cursor: pointer; }
+.cal-pickable:hover td { background: var(--hover, rgba(255, 255, 255, 0.04)); }
+.cal-picked td { background: var(--selected, rgba(255, 190, 80, 0.10)); }
+.cal-frames { max-height: 220px; overflow: auto; margin-top: 6px; }
+.cal-frames .red-note { margin: 0 0 4px; }
+.cal-frames-table { width: 100%; font-size: 11px; }
+.cal-frames-table th, .cal-frames-table td { white-space: nowrap; padding: 2px 6px; }
+.cal-frames-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.cal-frames-table caption { caption-side: bottom; text-align: left; font-size: 11px; color: var(--text-dim); padding-top: 3px; }
+.cal-flagged td { color: var(--warn, #ffbe50); }
+.cal-frames-log summary { cursor: pointer; color: var(--text-dim); }
+.cal-frames-log .cal-frames-table { margin: 4px 0 6px 12px; width: auto; }
 .cal-log-tools { margin-left: auto; display: inline-flex; gap: 6px; }
 @media (max-width: 760px) { .red-body { grid-template-columns: 1fr; overflow: auto; } }
 /* The Frame calibration window's fields: the label over its control, as in Mira MX */
@@ -911,3 +928,8 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .slit-keys-table td.order .btn { min-width: 26px; padding: 2px 4px; }
 .sky-pa-from { margin: 2px 0 6px; }
 .sky-pa-from.from-header { color: var(--ok); }
+/* PIXEL MASK: Mark on the frame, with the Mark defects toggle on its line */
+#pmPanel .pm-mark-row { align-items: flex-end; gap: 8px; }
+#pmPanel .pm-mark-row .field { flex: 1 1 160px; }
+#pmPanel .pm-mark-row > .btn { margin-bottom: 10px; }
+#pmMark[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink, #fff); }

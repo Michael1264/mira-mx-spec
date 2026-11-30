@@ -10,6 +10,7 @@
 import {
   FRAME_ROLES, MASTER_KINDS, DEFAULT_CALIBRATION, SHUTTER_SOURCES, scanFrames, typeValues, assignRoles, planCalibration, runCalibration,
   isMastersDir, inCalibratedDir, MASTERS_FOLDER, OVERSCAN_MODES, withOverscan, parseSection, lightMaskPlacement, CAL_MASK_REPAIR, calibrationLogText, calibrationLogName,
+  frameColumnKeys, frameColumnLabel, frameCellText, readFramesTable,
 } from './calibration.js';
 import { FOLDER_IMAGE_NAME } from './io.js';
 import { countBad, headerLtv } from './pixmask.js';
@@ -71,11 +72,20 @@ export function initCalibrationDialog(ctx) {
     overscan: $('calOverscan'), osOrder: $('calOsOrder'), osOrderField: $('calOsOrderField'), osPieces: $('calOsPieces'), osPiecesField: $('calOsPiecesField'), osSections: $('calOsSections'),
     biassec: $('calBiassec'), trimsec: $('calTrimsec'), osNote: $('calOsNote'),
     progress: $('calProgress'), cancel: $('calCancel'), log: $('calLog'), notes: $('calNotes'),
-    buttons: { bias: $('calMakeBias'), dark: $('calMakeDark'), flat: $('calMakeFlat'), lights: $('calRun') },
-    tables: { bias: $('calBiasTable'), dark: $('calDarkTable'), flat: $('calFlatTable'), lights: $('calLights') },
+    buttons: { bias: $('calMakeBias'), dark: $('calMakeDark'), flat: $('calMakeFlat'), shutter: $('calMakeShutter'), fringe: $('calMakeFringe'), lights: $('calRun') },
+    tables: { bias: $('calBiasTable'), dark: $('calDarkTable'), flat: $('calFlatTable'), shutter: $('calShutterTable'), fringe: $('calFringeTable'), lights: $('calLights') },
+    frames: {},
   };
-  const tabs = { bias: 'calTabBias', dark: 'calTabDark', flat: 'calTabFlat', full: 'calTabFull' };
-  const panes = { bias: 'calPaneBias', dark: 'calPaneDark', flat: 'calPaneFlat', full: 'calPaneFull' };
+  // Under each page's list of masters, the frames of the one clicked
+  for (const step of ['bias', 'dark', 'flat', 'shutter', 'fringe']) {
+    const box = document.createElement('div');
+    box.className = 'cal-frames';
+    box.hidden = true;
+    el.tables[step].closest('.red-scroll').after(box);
+    el.frames[step] = box;
+  }
+  const tabs = { bias: 'calTabBias', dark: 'calTabDark', flat: 'calTabFlat', shutter: 'calTabShutter', fringe: 'calTabFringe', full: 'calTabFull' };
+  const panes = { bias: 'calPaneBias', dark: 'calPaneDark', flat: 'calPaneFlat', shutter: 'calPaneShutter', fringe: 'calPaneFringe', full: 'calPaneFull' };
 
   const settings = { ...DEFAULT_CALIBRATION, roles: {}, use: { bias: true, dark: true, flat: true, shutter: false, fringe: false }, overscan: { mode: 'none', order: 3, pieces: 4, biassec: '', trimsec: '' }, mask: { use: false, method: 'interp' }, debayer: { ...DEFAULT_DEBAYER } };
   /** The images: mode 'folder' (a directory handle) or 'list' (paths through the server). */
@@ -88,10 +98,22 @@ export function initCalibrationDialog(ctx) {
   /** The processing log: shown in the window, and kept with each line's time so it can be saved as text. */
   const logLines = [];
   const logButtons = () => { $('calLogSave').disabled = $('calLogClear').disabled = !logLines.length; };
-  const log = (msg, kind = '') => {
+  const log = (msg, kind = '', data = null) => {
     logLines.push({ time: new Date(), kind, msg: String(msg) });
     logButtons();
     if (kind === 'detail') return;   // the HISTORY of each image: in the saved log only
+    if (kind === 'frames' && data) {
+      // A master's table of frames: folded, under the line that saved it
+      const d = document.createElement('details');
+      d.className = 'cal-line cal-frames-log';
+      const s = document.createElement('summary');
+      const n = data.rows.filter((r) => r.flagged).length;
+      s.textContent = `Frames of ${data.path} (${data.rows.length}${n ? `; ${n} stand${n === 1 ? 's' : ''} out` : ''})`;
+      d.append(s, frameTableElement(data));
+      el.log.append(d);
+      el.log.scrollTop = el.log.scrollHeight;
+      return;
+    }
     const line = document.createElement('div');
     line.className = `cal-line${kind ? ` cal-${kind}` : ''}`;
     line.textContent = msg;
@@ -188,7 +210,7 @@ export function initCalibrationDialog(ctx) {
 
   /** What the headers say about the overscan, for the note under the choice. */
   function renderOverscanNote() {
-    const raw = state.frames.filter((f) => !f.info.master && !isMastersDir(f.dir) && !inCalibratedDir(f.dir));
+    const raw = state.frames.filter((f) => !f.info.master && !f.info.mask && !isMastersDir(f.dir) && !inCalibratedDir(f.dir));
     if (!raw.length) { el.osNote.textContent = ''; return; }
     const count = (k) => { const m = new Map(); for (const f of raw) { const v = String(f.header.get(k) ?? '').trim(); if (v) m.set(v, (m.get(v) ?? 0) + 1); } return m; };
     const say = (k) => { const m = count(k); return m.size ? `${k} ${[...m].map(([v, c]) => `${v}${m.size > 1 || c < raw.length ? ` (${c})` : ''}`).join(', ')}` : null; };
@@ -214,8 +236,6 @@ export function initCalibrationDialog(ctx) {
   }
   /** The shutter and fringe settings, shown only while they are used. */
   function showOptionalFields() {
-    el.shutterFromField.hidden = el.shutterSmoothField.hidden = !settings.use.shutter;
-    el.fringeLightsField.hidden = el.fringeSmoothField.hidden = !settings.use.fringe;
     el.debayerMethodField.hidden = el.debayerPatternField.hidden = settings.debayer.make === 'off';
   }
   el.debayerMethod.replaceChildren(...Object.entries(DEBAYER_METHODS).map(([v, label]) => new Option(label, v)));
@@ -506,27 +526,84 @@ export function initCalibrationDialog(ctx) {
   const statusOf = (m) => (m.existing ? 'found' : m.made ? 'made' : m.kind === 'flat2' ? 'to make' : `to make from ${m.frames.length}`);
   function describeMaster(m) {
     const i = m.info;
-    if (m.kind === 'shutter') return `${MASTER_KINDS.shutter.label}${m.existing ? '' : m.method === 'lamp' ? ', from shutter flats' : ', from flats of several exposures'}, ${i.xbin}×${i.ybin}, ${i.width}×${i.height}`;
+    if (m.kind === 'shutter') return `${MASTER_KINDS.shutter.label}${m.existing ? '' : m.method === 'lamp' ? ', from shutter frames' : ', from flats of several exposures'}, ${i.xbin}×${i.ybin}, ${i.width}×${i.height}`;
     const what = m.kind === 'dark' ? `${Number((i.exptime ?? 0).toFixed(3))} s` : m.kind === 'bias' ? '' : (i.filter || 'no filter');
     return `${MASTER_KINDS[m.kind].label}${what ? `, ${what}` : ''}, ${i.xbin}×${i.ybin}, ${i.width}×${i.height}`;
+  }
+
+  /** A master's table of frames as an HTML table (the columns that fit its kind; frames that stand out marked). */
+  function frameTableElement(table) {
+    const keys = frameColumnKeys(table.kind, table.rows);
+    const t = document.createElement('table');
+    t.className = 'red-table cal-frames-table';
+    const hr = t.createTHead().insertRow();
+    for (const k of keys) { const th = document.createElement('th'); th.textContent = frameColumnLabel(k, table.kind); if (k !== 'file' && k !== 'date' && k !== 'filter') th.className = 'num'; hr.append(th); }
+    const body = t.createTBody();
+    for (const r of table.rows) {
+      const tr = body.insertRow();
+      if (r.flagged) { tr.classList.add('cal-flagged'); tr.title = 'This frame differs from the master more than the others do: check it (a light leak, a wrong frame, a changing bias…)'; }
+      for (const k of keys) { const c = tr.insertCell(); c.textContent = frameCellText(k, r[k]); if (k !== 'file' && k !== 'date' && k !== 'filter') c.className = 'num'; }
+    }
+    if (Number.isFinite(table.masterMedian)) {
+      const cap = t.createCaption();
+      cap.textContent = `The master's central median: ${frameCellText('median', table.masterMedian)}`;
+    }
+    return t;
+  }
+
+  /** Below a page's list of masters: the frames of the master clicked (made, found in its file, or to be made). */
+  async function showMasterFrames(step, m, tr) {
+    const box = el.frames[step];
+    for (const row of el.tables[step].tBodies[0].rows) row.classList.toggle('cal-picked', row === tr);
+    box.hidden = false;
+    box.textContent = '';
+    const head = document.createElement('p');
+    head.className = 'red-note';
+    box.append(head);
+    if (m.frameTable) { head.textContent = `The frames of ${m.path}:`; box.append(frameTableElement(m.frameTable)); return; }
+    if (m.existing) {
+      head.textContent = `Reading the table of frames in ${m.path}…`;
+      try {
+        const opened = await makeIo().open(m.frame);
+        const table = await readFramesTable(opened.blob);
+        if (!table) { head.textContent = `${m.path} has no table of its frames (made by another program, or by Mira MX Spec before it wrote one): its HISTORY cards list the frames.`; return; }
+        m.frameTable = table;
+        head.textContent = `The frames of ${m.path}:`;
+        box.append(frameTableElement(table));
+      } catch (err) { head.textContent = `Could not read ${m.path}: ${err.message ?? err}`; }
+      return;
+    }
+    // To be made: the frames it will be made from
+    const rows = m.kind === 'flat2' ? [{ file: m.pixel.path }, { file: m.illum.path }]
+      : m.frames.map((f) => ({ file: f.path, date: '', filter: f.info.filter, exptime: f.info.exptime, temp: f.info.temp }));
+    head.textContent = `${m.path} is to be made from ${m.kind === 'flat2' ? 'these two masters' : `these ${rows.length} frame${rows.length === 1 ? '' : 's'}`}; their statistics are listed once it is made:`;
+    box.append(frameTableElement({ kind: m.kind === 'flat2' ? 'flat2' : 'shutter', rows, masterMedian: NaN }));
   }
 
   function renderPlan() {
     const plan = state.plan;
     const all = plan ? [...plan.existing, ...plan.masters] : [];
-    const kinds = { bias: ['bias'], dark: ['dark'], flat: ['shutter', 'flat', 'pixel', 'illum', 'flat2', 'fringe'] };
+    const kinds = { bias: ['bias'], dark: ['dark'], flat: ['flat', 'pixel', 'illum', 'flat2'], shutter: ['shutter'], fringe: ['fringe'] };
     for (const [step, ks] of Object.entries(kinds)) {
       const body = el.tables[step].tBodies[0];
       body.textContent = '';
       const rows = all.filter((m) => ks.includes(m.kind));
+      el.frames[step].hidden = true;
       for (const m of rows) {
         const tr = body.insertRow();
+        tr.classList.add('cal-pickable');
+        tr.title = 'Click to list the frames of this master';
+        tr.addEventListener('click', () => showMasterFrames(step, m, tr));
         tr.insertCell().textContent = describeMaster(m);
         const c = tr.insertCell(); c.textContent = m.path; c.className = 'cal-path'; c.title = m.path;
         tr.insertCell().textContent = statusOf(m);
         if (m.existing) tr.classList.add('cal-found');
       }
-      if (!rows.length) { const tr = body.insertRow(); const c = tr.insertCell(); c.colSpan = 3; c.className = 'cal-empty'; c.textContent = plan ? 'None needed by the lights, or no frames of this kind.' : 'Choose a folder or a File List.'; }
+      if (!rows.length) {
+        const off = (step === 'shutter' && !settings.use.shutter) ? 'Check Correct for the shutter on the Full calibration page to make and use a shutter map.'
+          : (step === 'fringe' && !settings.use.fringe) ? 'Check Subtract fringes on the Full calibration page to make and use fringe maps.' : null;
+        const tr = body.insertRow(); const c = tr.insertCell(); c.colSpan = 3; c.className = 'cal-empty'; c.textContent = off ?? (plan ? 'None needed by the lights, or no frames of this kind.' : 'Choose a folder or a File List.');
+      }
       el.buttons[step].disabled = state.running || !plan || !plan.masters.some((m) => ks.includes(m.kind));
     }
     const body = el.tables.lights.tBodies[0];
@@ -543,8 +620,8 @@ export function initCalibrationDialog(ctx) {
       const where = (m) => (m ? (m.level ?? '') || 'top folder' : null);
       const notes = [...l.notes];
       if (settings.overscan.mode !== 'none') notes.unshift(l.frame.overscan ? (l.frame.overscan.trim ? `trimmed to ${l.frame.info.width}×${l.frame.info.height}` : 'overscan; not trimmed (no TRIMSEC or DATASEC)') : 'no overscan region');
-      if (l.shutter) notes.push(`shutter map${l.shutter.existing ? '' : l.shutter.method === 'lamp' ? ' (shutter flats)' : ' (from the flats)'}`);
-      if (l.fringe) notes.push(`fringes (${l.fringe.existing ? 'fringe frame' : l.fringe.role === 'light' ? 'from the lights' : 'fringe frames'})`);
+      if (l.shutter) notes.push(`shutter map${l.shutter.existing ? '' : l.shutter.method === 'lamp' ? ' (shutter frames)' : ' (from the flats)'}`);
+      if (l.fringe) notes.push(`fringes (${l.fringe.existing ? 'fringe map' : l.fringe.role === 'light' ? 'from the lights' : 'fringe frames'})`);
       const folders = [...new Set([l.bias, l.dark?.master, l.flat, l.shutter, l.fringe].map(where).filter((x) => x !== null))];
       if (folders.length) notes.push(`masters of ${folders.join(', ')}`);
       tr.insertCell().textContent = notes.join('; ');
@@ -620,15 +697,30 @@ export function initCalibrationDialog(ctx) {
         }
       } catch { /* older browsers: try anyway */ }
     }
+    if (steps.includes('lights') && settings.mask.use && !ctx.getMask?.()) {
+      // No mask open: a pixel mask in a Masters folder (MASTTYPE 'Pixel Mask'), the nearest to the lights first, one that fits them
+      const masks = state.frames.filter((f) => f.info.mask && isMastersDir(f.dir)).sort((a, b) => b.dir.split('/').length - a.dir.split('/').length);
+      const light = state.plan?.lights[0]?.frame;
+      for (const f of masks) {
+        try {
+          const opened = await makeIo().open(f);
+          const h = light?.header ?? null;
+          const hint = h && Number(h.get('NAXIS1')) > 0 ? { width: Number(h.get('NAXIS1')), height: Number(h.get('NAXIS2')), ltv: headerLtv(h), section: parseSection(h.get('TRIMSEC') || h.get('DATASEC')) } : null;
+          await ctx.openMask?.(new File([opened.blob], f.name), hint);
+          const m = ctx.getMask?.();
+          if (m && (!light || lightMaskPlacement(m, light, light.header ?? { get: () => undefined }))) { log(`Using the pixel mask found in ${f.path}.`, 'ok'); showMaskNote(); break; }
+        } catch (err) { log(`  ${f.path} could not be read as a pixel mask: ${err.message ?? err}`, 'warn'); }
+      }
+    }
     const mask = steps.includes('lights') && settings.mask.use ? ctx.getMask?.() ?? null : null;
     if (steps.includes('lights') && settings.mask.use && !mask) {
-      log('Repair bad pixels with the pixel mask is checked, but there is no mask: open one with Open mask…, make one in the PIXEL MASK section on the Process tab, or clear the box.', 'error');
+      log('Repair bad pixels with the pixel mask is checked, but there is no mask: open one with Open mask…, make one in the PIXEL MASK section on the Process tab, put one (MASTTYPE Pixel Mask) in a Masters folder, or clear the box.', 'error');
       return;
     }
     state.cancel = false;
     setBusy(true);
     const t0 = performance.now();
-    log(`${new Date().toLocaleString('en-US')}: ${steps.includes('lights') ? 'calibrating' : `making the master ${steps.join(', ')}`} (${state.name}).`);
+    log(`${new Date().toLocaleString('en-US')}: ${steps.includes('lights') ? 'calibrating' : `making the ${steps.map((s) => ({ bias: 'master bias', dark: 'master dark', flat: 'master flat', shutter: 'shutter map', fringe: 'fringe map' })[s] ?? s).join(', ')}`} (${state.name}).`);
     for (const line of settingsLines(mask)) log(line);
     if (mask) log(`Bad pixels will be ${settings.mask.method === 'blank' ? 'blanked' : 'repaired'} with ${mask.name} (${countBad(mask.data).toLocaleString('en-US')} bad pixels) after the bias, dark and flat.`);
     const r = await runCalibration(state.plan, makeIo(), {
@@ -668,7 +760,9 @@ export function initCalibrationDialog(ctx) {
   el.buttons.bias.addEventListener('click', () => run(['bias']));
   el.buttons.dark.addEventListener('click', () => run(['dark']));
   el.buttons.flat.addEventListener('click', () => run(['flat']));
-  el.buttons.lights.addEventListener('click', () => run(['bias', 'dark', 'flat', 'lights']));
+  el.buttons.shutter.addEventListener('click', () => run(['shutter']));
+  el.buttons.fringe.addEventListener('click', () => run(['fringe']));
+  el.buttons.lights.addEventListener('click', () => run(['bias', 'dark', 'flat', 'shutter', 'fringe', 'lights']));
   el.cancel.addEventListener('click', () => { state.cancel = true; el.cancel.disabled = true; setTimeout(() => { el.cancel.disabled = false; }, 500); });
   dlg.addEventListener('cancel', (e) => { if (state.running) e.preventDefault(); });
 

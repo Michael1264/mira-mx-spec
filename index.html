@@ -489,6 +489,13 @@
           <button class="btn small" id="pmFindShown" type="button" title="Add the defects of the frame open now, as read, to the mask: for when the frame open is itself a flat, dark or bias">Find in this frame</button>
         </div>
         <div class="field-row actions">
+          <button class="btn small" id="pmUseShown" type="button" title="Make the mask from the frame open now when it is a mask image itself, such as a mask from another program or the mask Cosmic rays saves: nonzero pixels are bad (or zero ones, with Zero marks a bad pixel)">Use this frame as the mask</button>
+        </div>
+        <div class="field-row pm-mark-row">
+          <label class="field" title="What a click on the frame marks while Mark defects is on: a pixel (a drag marks a box), a whole column, or a whole row, in the frame's own FITS columns and rows"><span>Mark on the frame</span><select id="pmShape"><option value="box">Pixels and boxes (drag)</option><option value="column">Whole columns</option><option value="row">Whole rows</option></select></label>
+          <button class="btn small" id="pmMark" type="button" aria-pressed="false" title="Mark defects by hand: click the frame to mark the pixel (or column, or row) under the pointer, or drag to mark a box; Shift+click or Shift+drag clears instead. While marking, the crosshair carries the letter M. Esc, or this button again, stops">Mark defects</button>
+        </div>
+        <div class="field-row actions">
           <button class="btn small" id="pmOpen" type="button" title="Open a mask: a FITS mask image (nonzero = bad) or a list of defects (x1 x2 y1 y2, or x y, 1-based, one per line, as IRAF's fixpix and ccdproc read them)">Open mask…</button>
           <button class="btn small" id="pmSave" type="button" title="Save the mask as an 8-bit FITS image: 1 for a bad pixel, 0 for a good one" disabled>Save mask…</button>
           <button class="btn small" id="pmSaveList" type="button" title="Save the mask as a list of defects (x1 x2 y1 y2, 1-based), as IRAF's fixpix and ccdproc read them" disabled>Save list…</button>
@@ -970,6 +977,8 @@
           <button type="button" role="tab" id="calTabBias" aria-selected="false" aria-controls="calPaneBias" tabindex="-1">Master bias</button>
           <button type="button" role="tab" id="calTabDark" aria-selected="false" aria-controls="calPaneDark" tabindex="-1">Master dark</button>
           <button type="button" role="tab" id="calTabFlat" aria-selected="false" aria-controls="calPaneFlat" tabindex="-1">Master flat</button>
+          <button type="button" role="tab" id="calTabShutter" aria-selected="false" aria-controls="calPaneShutter" tabindex="-1">Shutter map</button>
+          <button type="button" role="tab" id="calTabFringe" aria-selected="false" aria-controls="calPaneFringe" tabindex="-1">Fringe map</button>
           <button type="button" role="tab" id="calTabFull" aria-selected="true" aria-controls="calPaneFull">Full calibration</button>
         </div>
         <div class="cal-pane" role="tabpanel" id="calPaneBias" aria-labelledby="calTabBias" hidden>
@@ -984,7 +993,7 @@
           <div class="red-row"><button class="btn small primary" id="calMakeDark" type="button" title="Make the master darks listed as to make (and the master bias they need)">Make master dark</button></div>
         </div>
         <div class="cal-pane" role="tabpanel" id="calPaneFlat" aria-labelledby="calTabFlat" hidden>
-          <p class="red-note">A master flat for each filter. Each flat frame has its bias and dark removed (and the shutter map applied, when the shutter is corrected) and is divided by its central median before the frames are combined. The shutter map and fringe frames, when used, are listed here too.</p>
+          <p class="red-note">A master flat for each filter. Each flat frame has its bias and dark removed (and the shutter map applied, when the shutter is corrected) and is divided by its central median before the frames are combined. The shutter map, when used, is listed on its own page and made first too.</p>
           <div class="cal-radio" role="radiogroup" aria-label="Flat-field method">
             <label class="check" title="One master flat from the flat frames of each filter (Flat; or twilight or dome flats when there are no others)"><input type="radio" name="calFlatMethod" id="calFlatOne" checked><span>One step: flat frames</span></label>
             <label class="check" title="A pixel flat from dome or lamp frames (high signal, the pixel-to-pixel sensitivity and dust) times an illumination correction from twilight frames (their ratio to the pixel flat, smoothed so only the large-scale pattern is kept)"><input type="radio" name="calFlatMethod" id="calFlatTwo"><span>Two steps: pixel flat × illumination flat</span></label>
@@ -996,7 +1005,25 @@
             <label class="field narrow" title="The illumination correction is smoothed by the median of blocks this many pixels across, keeping only patterns larger than this">Smoothing (px)<input id="calSmooth" type="number" min="4" max="1024" step="4" value="64" inputmode="numeric"></label>
           </div>
           <div class="red-scroll cal-list"><table class="red-table" id="calFlatTable"><thead><tr><th>Master</th><th>File</th><th>Status</th></tr></thead><tbody></tbody></table></div>
-          <div class="red-row"><button class="btn small primary" id="calMakeFlat" type="button" title="Make the master flats listed as to make (and the bias, darks and shutter map they need), and the shutter map and fringe frames">Make master flat</button></div>
+          <div class="red-row"><button class="btn small primary" id="calMakeFlat" type="button" title="Make the master flats listed as to make (and the bias, darks and shutter map they need), and the shutter map they need">Make master flat</button></div>
+        </div>
+        <div class="cal-pane" role="tabpanel" id="calPaneShutter" aria-labelledby="calTabShutter" hidden>
+          <p class="red-note">A shutter map for each image size and binning: the extra exposure δt of each pixel, in seconds, from a mechanical shutter that takes time to open and close. Flat frames and lights are multiplied by t/(t + δt) after the bias and dark. It is made and used when <b>Correct for the shutter</b> is checked on the Full calibration page.</p>
+          <div class="red-row cal-shutter-set">
+            <label class="field" id="calShutterFromField" title="Where the shutter map comes from: shutter frames (frames of a steady lamp or screen at two or more exposure times, such as 0.3 s and 3 s, alternated; the map is absolute), or the flats themselves when they span two or more exposure times (twilight flats; the map is relative to the center), or the first of these there is">Shutter map from<select id="calShutterFrom"></select></label>
+            <label class="field narrow" id="calShutterSmoothField" title="The fitted map is smoothed by the median of blocks this many pixels across: a shutter's pattern is smooth, and this takes out the noise of the fit">Smoothing (px)<input id="calShutterSmooth" type="number" min="4" max="1024" step="4" value="32" inputmode="numeric"></label>
+          </div>
+          <div class="red-scroll cal-list"><table class="red-table" id="calShutterTable"><thead><tr><th>Master</th><th>File</th><th>Status</th></tr></thead><tbody></tbody></table></div>
+          <div class="red-row"><button class="btn small primary" id="calMakeShutter" type="button" title="Make the shutter maps the lights need (with the master bias and darks they need)">Make shutter map</button></div>
+        </div>
+        <div class="cal-pane" role="tabpanel" id="calPaneFringe" aria-labelledby="calTabFringe" hidden>
+          <p class="red-note">A fringe map for each red or near-infrared filter: the pattern of interference fringes, as a fraction of the sky level, from dithered night-sky frames or from the lights themselves. Each light has it subtracted, scaled to its own fringes. It is made and used when <b>Subtract fringes</b> is checked on the Full calibration page.</p>
+          <div class="red-row cal-fringe-set">
+            <label class="field" id="calFringeLightsField" title="Filters (separated by commas or spaces) whose fringe map may be made from the lights themselves when there are no fringe frames: at least 3 dithered lights in the filter">From the lights in filters<input id="calFringeLights" type="text" placeholder="such as I, z" spellcheck="false" autocomplete="off"></label>
+            <label class="field narrow" id="calFringeSmoothField" title="The sky's smooth background is taken out with the median of blocks this many pixels across before the fringes are measured: make it several times the spacing of the fringes">Background (px)<input id="calFringeSmooth" type="number" min="16" max="1024" step="8" value="128" inputmode="numeric"></label>
+          </div>
+          <div class="red-scroll cal-list"><table class="red-table" id="calFringeTable"><thead><tr><th>Master</th><th>File</th><th>Status</th></tr></thead><tbody></tbody></table></div>
+          <div class="red-row"><button class="btn small primary" id="calMakeFringe" type="button" title="Make the fringe maps the lights need (with the masters their frames need)">Make fringe map</button></div>
         </div>
         <div class="cal-pane" role="tabpanel" id="calPaneFull" aria-labelledby="calTabFull">
           <div class="red-row cal-use">
@@ -1010,15 +1037,10 @@
           <div class="red-row cal-dopt">
             <label class="check" title="Scale the master dark for each image by the factor that best removes the dark's pixel-to-pixel pattern (hot pixels, warm columns, amplifier glow) from it, instead of by the ratio of exposure times alone. Use it when the darks were taken at another temperature, or the dark current drifts. Needs a master bias."><input type="checkbox" id="calDarkOpt"><span>Optimize the dark for each image</span></label>
           </div>
-          <div class="red-row cal-shutter">
+          <div class="red-row cal-extra">
             <label class="check" title="Correct for the shutter: a mechanical shutter takes time to open and close, so each pixel is exposed a little longer or shorter than the exposure time (an iris shutter exposes the center longest). That matters in short exposures, above all short flats, whose pattern then spoils every image. Mira MX Spec fits a shutter map and multiplies the flat frames and the lights by the exposure each pixel really had."><input type="checkbox" id="calUseShutter"><span>Correct for the shutter</span></label>
-            <label class="field" id="calShutterFromField" title="Where the shutter map comes from: shutter flats (frames of a steady lamp or screen at two or more exposure times, such as 0.3 s and 3 s, alternated; the map is absolute), or the flats themselves when they span two or more exposure times (twilight flats; the map is relative to the center), or the first of these there is">Shutter map from<select id="calShutterFrom"></select></label>
-            <label class="field narrow" id="calShutterSmoothField" title="The fitted map is smoothed by the median of blocks this many pixels across: a shutter's pattern is smooth, and this takes out the noise of the fit">Smoothing (px)<input id="calShutterSmooth" type="number" min="4" max="1024" step="4" value="32" inputmode="numeric"></label>
-          </div>
-          <div class="red-row cal-fringe">
-            <label class="check" title="Subtract fringes: in red and near-infrared filters, the night sky’s emission lines interfere in thin CCDs and add a pattern of fringes. A master fringe frame is made for each filter from frames given the role Fringe frames (dithered night-sky frames), or from the lights in the filters named here, and subtracted from each light, scaled to its own fringes"><input type="checkbox" id="calUseFringe"><span>Subtract fringes</span></label>
-            <label class="field" id="calFringeLightsField" title="Filters (separated by commas or spaces) whose fringe frame may be made from the lights themselves when there are no fringe frames: at least 3 dithered lights in the filter">From the lights in filters<input id="calFringeLights" type="text" placeholder="such as I, z" spellcheck="false" autocomplete="off"></label>
-            <label class="field narrow" id="calFringeSmoothField" title="The sky's smooth background is taken out with the median of blocks this many pixels across before the fringes are measured: make it several times the spacing of the fringes">Background (px)<input id="calFringeSmooth" type="number" min="16" max="1024" step="8" value="128" inputmode="numeric"></label>
+            <label class="check" title="Subtract fringes: in red and near-infrared filters, the night sky’s emission lines interfere in thin CCDs and add a pattern of fringes. A fringe map is made for each filter from frames given the role Fringe frames (dithered night-sky frames), or from the lights in the filters named here, and subtracted from each light, scaled to its own fringes"><input type="checkbox" id="calUseFringe"><span>Subtract fringes</span></label>
+            <span class="red-note cal-extra-note">(settings on their own pages)</span>
           </div>
           <div class="red-row cal-mask">
             <label class="check" title="As a last step, repair each calibrated light’s bad pixels with the mask of the PIXEL MASK section (on the Process tab), or a mask opened here. A mask of the untrimmed detector is placed in the trimmed images by their offset."><input type="checkbox" id="calUseMask"><span>Repair bad pixels with the pixel mask</span></label>
