@@ -46,8 +46,9 @@ export class FrameView {
     this.limits = null;
     new ResizeObserver(() => this.draw()).observe(canvas);
     canvas.addEventListener('mousemove', (e) => {
-      // While the mouse adjusts the contrast and brightness (a drag, or Mouse adjust on), the pixel tools wait
-      if (this._drag || this.mouseAdjust) { this.onPointer?.(null); return; }
+      // While a drag adjusts the contrast and brightness, the pixel tools hold still (as in Mira MX: with Mouse
+      // adjust on they follow the mouse until the button is pressed)
+      if (this._drag) { this.onPointer?.(null); return; }
       this._hover(e);
       this.onPointer?.(this.frame ? e : null);
     });

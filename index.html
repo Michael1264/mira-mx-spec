@@ -750,11 +750,10 @@
         <canvas class="frame-profile" id="frameProfile" aria-label="Values across the slit"></canvas>
         <div class="frame-turns" role="group" aria-label="Rotate and mirror the frame">
           <span class="frame-turns-label" title="Turn or mirror the frame in its file: the pixels move as stored, the wavelength keywords and DISPAXIS follow, and Save writes the file">Rotate and mirror</span>
-          <button class="btn small" type="button" data-turn="rot90" title="Rotate 90° left (counterclockwise)">⟲ 90°</button>
-          <button class="btn small" type="button" data-turn="rot270" title="Rotate 90° right (clockwise)">⟳ 90°</button>
           <button class="btn small" type="button" data-turn="rot180" title="Rotate 180°">180°</button>
           <button class="btn small" type="button" data-turn="flipH" title="Mirror left to right (red to the right when the frame has it on the left)">⇆</button>
           <button class="btn small" type="button" data-turn="flipV" title="Mirror top to bottom">⇅</button>
+          <button class="btn small" type="button" id="frameTurnReset" title="Back to the orientation the frame had when it was opened">Reset</button>
         </div>
       </section>
 
