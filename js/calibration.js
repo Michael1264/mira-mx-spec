@@ -1100,6 +1100,8 @@ export function floatBytes(data) {
 }
 
 const card = (k, v, c = '') => parseCard(formatCard(k, v, c));
+/** The COMMENT after CALSTAT that spells out its letters. */
+const CALSTAT_COMMENT = card('COMMENT', undefined, 'CALSTAT: O overscan, B bias, D dark, S shutter, F flat, R fringe, M mask');
 const SET_BY_MIRA = /^(MASTTYPE|FLATMETH|MIRAMAST|MIRABSUB|NCOMBINE|CALSTAT)$/;
 const SECTIONS = /^(BIASSEC|TRIMSEC|DATASEC)$/;
 
@@ -1109,7 +1111,7 @@ const SECTIONS = /^(BIASSEC|TRIMSEC|DATASEC)$/;
  * data now) and the WCS reference pixel moves with the trim.
  */
 function newCards(header, info, extra, history, os = null) {
-  const cards = header.cards.filter((c) => !SET_BY_MIRA.test(c.keyword) && !(os && SECTIONS.test(c.keyword)));
+  const cards = header.cards.filter((c) => !SET_BY_MIRA.test(c.keyword) && !(c.keyword === 'COMMENT' && /^CALSTAT:/.test(c.comment ?? '')) && !(os && SECTIONS.test(c.keyword)));
   const crop = os?.trim ? { x0: os.trim.x0, y0: os.trim.y0 } : null;
   const base = imageCards(cards, { bitpix: -32, axes: [info.width, info.height], keepScaling: false, singlePlane: true, crop, history });
   const at = base.findIndex((c) => c.keyword === 'DATE') + 1;
@@ -1765,7 +1767,7 @@ export async function runCalibration(plan, io, opts = {}) {
             card('BPMMETH', o.mask.method, { interp: 'interpolated across the defect', median: 'median of good neighbors', blank: 'set to blank (NaN)' }[o.mask.method] ?? ''),
           );
         }
-        extra.unshift(card('CALSTAT', applied.join(''), place ? 'Mira MX Spec: Overscan Bias Dark Shutter Flat fRinge Mask' : 'Mira MX Spec: Overscan Bias Dark Shutter Flat fRinge'));
+        extra.unshift(card('CALSTAT', applied.join(''), 'calibration by Mira MX Spec (letters in COMMENT)'), CALSTAT_COMMENT);
         let cards = newCards(hdu.header, info, extra, history.flatMap((hh) => (hh.length > 72 ? [hh.slice(0, 72), `  ${hh.slice(72)}`] : [hh])), l.frame.overscan);
         const repairedNote = res ? `; ${res.repaired.toLocaleString('en-US')} bad pixels ${o.mask.method === 'blank' ? 'blanked' : 'repaired'}` : '';
         if (!bayer) {
@@ -1811,7 +1813,7 @@ export async function runCalibration(plan, io, opts = {}) {
         tick();
         continue;
       }
-      let cards = newCards(hdu.header, info, [card('CALSTAT', applied.join(''), 'Mira MX Spec: Overscan Bias Dark Shutter Flat fRinge')], history.flatMap((h) => (h.length > 72 ? [h.slice(0, 72), `  ${h.slice(72)}`] : [h])), l.frame.overscan);
+      let cards = newCards(hdu.header, info, [card('CALSTAT', applied.join(''), 'calibration by Mira MX Spec (letters in COMMENT)'), CALSTAT_COMMENT], history.flatMap((h) => (h.length > 72 ? [h.slice(0, 72), `  ${h.slice(72)}`] : [h])), l.frame.overscan);
       if (nz) cards = withExtend(cards);
       const writer = await io.create(l.out);
       let failedWrite = null;

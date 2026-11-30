@@ -149,6 +149,11 @@ test('Image calibration: a simulated night, one-step flats, nearest masters, sca
   }
   const h = stats('M51/Calibrated/m51_short.fits').header;
   assert.equal(h.get('CALSTAT'), 'BDF');
+  // its letters spelled out in one COMMENT after it, as Mira MX writes it
+  const ci = h.cards.findIndex((c) => c.keyword === 'CALSTAT');
+  assert.equal(h.cards[ci + 1].keyword, 'COMMENT');
+  assert.match(h.cards[ci + 1].comment, /^CALSTAT: O overscan, B bias, D dark, S shutter, F flat, R fringe, M mask$/);
+  assert.equal(h.cards.filter((c) => /^CALSTAT:/.test(c.comment ?? '')).length, 1);
   assert.equal(h.get('BITPIX'), -32);
   assert.match(h.toString(), /dark subtracted x 0.5000: Masters\/dark_60s/);
   const m = parseFITS(files.get('Masters/dark_60s_1x1_48x36.fits').buffer.slice(0)).hdus[0].header;
