@@ -1,5 +1,5 @@
 /**
- * The Batch window (BATCH section, Data tab; from Mira MX): build a pipeline
+ * The Batch window (BATCH PROCESSING section, Process tab; from Mira MX): build a pipeline
  * of steps, choose the files (a folder, or the spectra shown), and run it,
  * writing the results into a folder whose name begins with Batch. The steps
  * themselves are in batch.js; this file is the window and the files.

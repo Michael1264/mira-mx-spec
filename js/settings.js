@@ -34,13 +34,13 @@ export const SETTINGS_APP_OLD = ['Mira FITS Spec'];
 /** Sidebar tabs, in order: key → label. */
 export const SIDEBAR_TABS = { data: 'Data', tools: 'Tools', analyze: 'Analyze', process: 'Process' };
 /** The Process tab's sections, folded to their titles at first, as in Mira MX; its "Show settings of all tools" unfolds them. */
-export const PROCESS_SECTIONS = ['reducePanel', 'pmPanel', 'combinePanel', 'crPanel', 'arithPanel', 'batchPanel'];
+export const PROCESS_SECTIONS = ['reducePanel', 'pmPanel', 'combinePanel', 'crPanel', 'arithPanel', 'batchPanel', 'scriptPanel', 'plannerPanel'];
 /** Every sidebar section (each can be folded). */
 export const SIDEBAR_SECTIONS = [
   'dataPanel', 'cubePanel', 'infoPanel', 'displayPanel', 'framePanel', 'inspectPanel', 'overlayPanel', 'printPanel', 'cursorReadoutPanel',
   'extractPanel', 'calPanel', 'smoothPanel', 'centroidPanel',
   'contPanel', 'linePanel', 'kwplotPanel',
-  'reducePanel', 'pmPanel', 'combinePanel', 'crPanel', 'arithPanel', 'batchPanel',
+  'reducePanel', 'pmPanel', 'combinePanel', 'crPanel', 'arithPanel', 'batchPanel', 'scriptPanel', 'plannerPanel',
 ];
 
 const bool = () => ({ check: (v) => (typeof v === 'boolean' ? v : undefined), describe: 'true or false' });

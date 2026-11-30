@@ -43,7 +43,9 @@ export const HELP_TOPICS = {
   combinePanel: 'Combining frames',
   crPanel: 'Removing cosmic rays',
   arithPanel: 'Frame arithmetic',
-  batchPanel: '21. Batch processing and scripts',
+  batchPanel: 'Batch processing',
+  scriptPanel: 'Scripting',
+  plannerPanel: 'The Airmass planner',
   // The gear button's Settings
   settingsPanel: '22. Settings',
   // Windows
