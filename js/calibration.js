@@ -52,7 +52,7 @@
  * so each pixel is exposed for t + δt(x, y), not the exposure time t; an
  * iris shutter exposes the center longest. That matters in short exposures,
  * above all the flats, whose pattern then spoils every image. The map δt is
- * fitted per pixel from shutter flats (a steady lamp at several exposure
+ * fitted per pixel from shutter frames (a steady lamp at several exposure
  * times: S = a·t + c, δt = c/a; Zissell 2000), or from ordinary flats of
  * several exposure times (twilight flats, each normalized by its central
  * median: N = N∞·(1 + δt/t), fitted against 1/t; Pollacco et al. 2006), which
@@ -60,10 +60,10 @@
  * map smoothed, since a shutter's pattern is smooth. Flat frames and lights
  * are then multiplied by t/(t + δt) after the bias and dark.
  *
- * Fringe frame (optional): in red and near-infrared filters, the night sky's
+ * Fringe map (optional): in red and near-infrared filters, the night sky's
  * emission lines interfere in thin CCDs and add a pattern of fringes, which
- * is light added to the image, so it is subtracted, not divided out. A master
- * fringe frame is made for each filter from fringe frames (night-sky frames,
+ * is light added to the image, so it is subtracted, not divided out. A
+ * fringe map is made for each filter from fringe frames (night-sky frames,
  * dithered), or from the lights themselves in the filters named: each frame
  * fully calibrated, its smooth background subtracted, stars masked, divided
  * by its sky level, and the frames combined. Each light then has the fringe
@@ -85,7 +85,8 @@
  * No DOM: the reading and writing of files is passed in (`io`).
  */
 
-import { imageShape } from './fits-parser.js';
+import { imageShape, scanFITSHeaders } from './fits-parser.js';
+import { FITSTable } from './fits-table.js';
 import { normalizeFlat } from './frames.js';
 import { dispersionAxis } from './spectrum.js';
 import { combineFrames, frameStatistic, openImageFile, fileSource, arraySource, correctedSource, COMBINE_METHODS } from './image-combine.js';
@@ -103,23 +104,48 @@ export const FRAME_ROLES = {
   flat: 'Flat',
   pixel: 'Pixel flat (dome, lamp)',
   illum: 'Illumination flat (twilight)',
-  shutter: 'Shutter flats (lamp, several exposures)',
+  shutter: 'Shutter frames (lamp, several exposures)',
   fringe: 'Fringe frames (night sky)',
   light: 'Light (science)',
   skip: 'Ignore',
 };
 
-/** The kinds of master frame, with their file-name prefixes and IMAGETYP values. */
+/**
+ * The kinds of master frame: their file-name prefixes, MASTTYPE values (the
+ * keyword that marks a master; IMAGETYP keeps the frames' own value, for
+ * other programs and archives), and the IMAGETYP values masters had before
+ * MASTTYPE (still recognized).
+ */
 export const MASTER_KINDS = {
-  bias: { prefix: 'bias', type: 'Master Bias', label: 'master bias' },
-  dark: { prefix: 'dark', type: 'Master Dark', label: 'master dark' },
-  flat: { prefix: 'flat', type: 'Master Flat', label: 'master flat' },
-  pixel: { prefix: 'pixflat', type: 'Master Pixel Flat', label: 'master pixel flat' },
-  illum: { prefix: 'illum', type: 'Master Illumination Flat', label: 'master illumination flat' },
-  flat2: { prefix: 'flat2', type: 'Master Flat', label: 'two-step master flat' },
-  shutter: { prefix: 'shutter', type: 'Master Shutter Map', label: 'shutter map' },
-  fringe: { prefix: 'fringe', type: 'Master Fringe', label: 'master fringe frame' },
+  bias: { prefix: 'bias', masttype: 'Bias', oldType: 'Master Bias', label: 'master bias' },
+  dark: { prefix: 'dark', masttype: 'Dark', oldType: 'Master Dark', label: 'master dark' },
+  flat: { prefix: 'flat', masttype: 'Flat', oldType: 'Master Flat', label: 'master flat' },
+  pixel: { prefix: 'pixflat', masttype: 'Pixel Flat', oldType: 'Master Pixel Flat', label: 'master pixel flat' },
+  illum: { prefix: 'illum', masttype: 'Illumination Flat', oldType: 'Master Illumination Flat', label: 'master illumination flat' },
+  flat2: { prefix: 'flat2', masttype: 'Flat', oldType: 'Master Flat', label: 'two-step master flat' },
+  shutter: { prefix: 'shutter', masttype: 'Shutter Map', oldType: 'Master Shutter Map', label: 'shutter map' },
+  fringe: { prefix: 'fringe', masttype: 'Fringe Map', oldType: 'Master Fringe', label: 'fringe map' },
 };
+
+/** The MASTTYPE of a pixel mask (pixmask.js), which calibration finds in a Masters folder. */
+export const MASK_MASTTYPE = 'Pixel Mask';
+
+/**
+ * The master kind a MASTTYPE or IMAGETYP value names (case and a leading
+ * "Master" ignored): 'Flat', 'Master Dark', 'Shutter Map', 'Master Fringe'…,
+ * or null. A two-step flat is told by FLATMETH, not by this.
+ */
+export function masterKindOf(value) {
+  const v = String(value ?? '').trim().toLowerCase().replace(/^master\s+/, '').replace(/\s+/g, ' ');
+  if (!v) return null;
+  for (const [k, m] of Object.entries(MASTER_KINDS)) {
+    if (k === 'flat2') continue;
+    if (v === m.masttype.toLowerCase() || v === m.oldType.toLowerCase().replace(/^master\s+/, '')) return k;
+  }
+  if (/illum/.test(v)) return 'illum';
+  const role = guessRole(v);
+  return ['bias', 'dark', 'flat', 'pixel', 'illum', 'shutter', 'fringe'].includes(role) ? role : null;
+}
 
 /** Header keywords holding the kind of frame, in the order they are looked for. */
 export const TYPE_KEYWORDS = ['IMAGETYP', 'OBSTYPE', 'FRAMETYP', 'IMAGETYPE', 'FRAME', 'EXPTYPE'];
@@ -154,7 +180,7 @@ export const DEFAULT_CALIBRATION = {
 };
 
 /** Where the shutter map comes from. */
-export const SHUTTER_SOURCES = { auto: 'Shutter flats, else the flats', lamp: 'Shutter flats (lamp)', flats: 'Flats of several exposure times' };
+export const SHUTTER_SOURCES = { auto: 'Shutter frames, else the flats', lamp: 'Shutter frames (lamp)', flats: 'Flats of several exposure times' };
 
 /** The frame-type keyword and value of a header ({keyword: null, value: ''} when there is none). */
 export function frameType(header) {
@@ -205,7 +231,6 @@ export function frameInfo(header, hdu) {
   if (xbin === undefined && Number.isFinite(ccdsum[0])) xbin = ccdsum[0];
   if (ybin === undefined && Number.isFinite(ccdsum[1])) ybin = ccdsum[1];
   const filter = String(header.get('FILTER') ?? header.get('FILTER1') ?? header.get('FILTNAME') ?? header.get('FILTERS') ?? '').trim();
-  const master = String(header.get('MIRAMAST') ?? '').trim().toLowerCase();
   return {
     width,
     height,
@@ -214,9 +239,39 @@ export function frameInfo(header, hdu) {
     filter,
     exptime: num(header, 'EXPTIME', 'EXPOSURE', 'EXP_TIME', 'ITIME'),
     temp: num(header, 'CCD-TEMP', 'CCDTEMP', 'CCD_TEMP', 'DET-TEMP', 'DETTEMP', 'TEMPERAT'),
-    master: MASTER_KINDS[master] ? master : null,
+    ...masterOf(header),
+    // A pixel mask (MASTTYPE 'Pixel Mask', or saved by Mira before MASTTYPE: EXTNAME 'BPM'): found in a Masters folder, never calibrated
+    mask: masterKindOfMask(header),
     biasSubtracted: header.get('MIRABSUB') === true,
   };
+}
+
+/** Whether a header is a pixel mask's. */
+function masterKindOfMask(header) {
+  const mt = String(header.get('MASTTYPE') ?? '').trim().toLowerCase();
+  if (mt) return mt === MASK_MASTTYPE.toLowerCase();
+  return String(header.get('EXTNAME') ?? '').trim().toUpperCase() === 'BPM';
+}
+
+/**
+ * Whether a header is a master's, and of what kind: {master, typeKind}.
+ * master, in this order: MASTTYPE (written by Mira); MIRAMAST (masters made
+ * before MASTTYPE); an IMAGETYP naming a master, as other programs write
+ * ('Master Flat'); an IMAGETYP of a calibration frame with NCOMBINE over 1 (a
+ * combined frame). typeKind: the calibration kind its IMAGETYP names, which
+ * makes a frame in a Masters folder a master even when it is a single frame.
+ */
+export function masterOf(header) {
+  const str = (k) => { const v = header.get(k); return typeof v === 'string' ? v.trim() : ''; };
+  const imagetyp = frameType(header).value;
+  const typeKind = masterKindOf(imagetyp);
+  const twoStep = (k) => (k === 'flat' && /two/i.test(str('FLATMETH')) ? 'flat2' : k);
+  let master = null;
+  if (str('MASTTYPE')) master = twoStep(masterKindOf(str('MASTTYPE')));
+  else if (MASTER_KINDS[str('MIRAMAST').toLowerCase()]) master = str('MIRAMAST').toLowerCase();
+  else if (/master/i.test(imagetyp)) master = typeKind;
+  else if (typeKind && ['bias', 'dark', 'flat', 'pixel', 'illum'].includes(typeKind) && Number(header.get('NCOMBINE')) > 1) master = typeKind;
+  return { master: master ?? null, typeKind: typeKind ?? null };
 }
 
 // ---------------------------------------------------------------- folders
@@ -299,17 +354,20 @@ function matches(kind, a, b, { anyExposure = false } = {}) {
  * @param {boolean} [opts.dark=true]  use dark frames
  * @param {boolean} [opts.flat=true]  use flat frames
  * @param {boolean} [opts.shutter=false]  correct for the shutter (a shutter map)
- * @param {'auto'|'lamp'|'flats'} [opts.shutterFrom='auto']  the map from shutter flats, from flats of several exposure times, or the first there is
+ * @param {'auto'|'lamp'|'flats'} [opts.shutterFrom='auto']  the map from shutter frames, from flats of several exposure times, or the first there is
  * @param {boolean} [opts.fringe=false]  subtract fringe frames
  * @param {string} [opts.fringeLights='']  filters (comma or space separated) whose fringe frames may be made from the lights
  * @returns {{masters: Object[], lights: Object[], notes: string[]}}
  */
+/** The master kind of a frame found: a master anywhere, or, in a Masters folder, a frame whose IMAGETYP names a calibration kind. */
+const existingKind = (f) => f.info.master ?? (isMastersDir(f.dir) && f.info.typeKind && f.info.typeKind !== 'shutter' && f.info.typeKind !== 'fringe' ? f.info.typeKind : null);
+
 export function planCalibration(frames, opts = {}) {
   const o = { flatMethod: 'one', scaleDarks: true, bias: true, dark: true, flat: true, shutter: false, shutterFrom: 'auto', fringe: false, fringeLights: '', ...opts };
   const fringeFilters = new Set(String(o.fringeLights ?? '').split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean));
-  const raw = frames.filter((f) => !inCalibratedDir(f.dir) && !isMastersDir(f.dir) && f.role !== 'skip');
-  const existing = frames.filter((f) => isMastersDir(f.dir) && f.info.master && !inCalibratedDir(f.dir))
-    .map((f) => ({ kind: f.info.master, level: parentDir(f.dir), path: f.path, info: f.info, frame: f, existing: true, biasSubtracted: f.info.biasSubtracted }));
+  const raw = frames.filter((f) => !inCalibratedDir(f.dir) && !isMastersDir(f.dir) && !f.info.master && !f.info.mask && f.role !== 'skip');
+  const existing = frames.filter((f) => !inCalibratedDir(f.dir) && existingKind(f))
+    .map((f) => ({ kind: existingKind(f), level: isMastersDir(f.dir) ? parentDir(f.dir) : f.dir, path: f.path, info: f.info, frame: f, existing: true, biasSubtracted: f.info.biasSubtracted }));
   const masters = [];
   const notes = new Set();
 
@@ -396,7 +454,7 @@ export function planCalibration(frames, opts = {}) {
 
   /**
    * The shutter map for a frame's geometry seen from dir: found, or planned
-   * from shutter flats or from flats of several exposure times (at least
+   * from shutter frames or from flats of several exposure times (at least
    * two exposure times in one filter, with at least three frames).
    */
   const shutterFor = (info, dir) => {
@@ -426,7 +484,7 @@ export function planCalibration(frames, opts = {}) {
     return job;
   };
 
-  /** The fringe frame for a light seen from dir: found, or planned from fringe frames, or from the lights in the filters named. */
+  /** The fringe map for a light seen from dir: found, or planned from fringe frames, or from the lights in the filters named. */
   const fringeFor = (info, dir) => {
     if (!o.fringe) return null;
     const m = nearestMaster('fringe', info, dir);
@@ -492,9 +550,9 @@ export function planCalibration(frames, opts = {}) {
     if (o.dark && !c.dark) light.notes.push(Number.isFinite(f.info.exptime) ? `no dark for ${exposureText(f.info.exptime)}` : 'no exposure time for a dark');
     if (c.dark && c.dark.factor !== 1) light.notes.push(`dark scaled ×${c.dark.factor.toFixed(3)}`);
     if (o.flat && !flat) light.notes.push(`no flat for ${f.info.filter || 'no filter'}`);
-    if (o.shutter && !shutter) light.notes.push('no shutter map (no shutter flats, nor flats of several exposure times)');
+    if (o.shutter && !shutter) light.notes.push('no shutter map (no shutter frames, nor flats of several exposure times)');
     if (o.shutter && shutter && !Number.isFinite(f.info.exptime)) light.notes.push('no exposure time for the shutter map');
-    if (o.fringe && !fringe && fringeFilters.has(f.info.filter.toLowerCase())) light.notes.push(`no fringe frame for ${f.info.filter} (fringe frames, or at least 3 lights)`);
+    if (o.fringe && !fringe && fringeFilters.has(f.info.filter.toLowerCase())) light.notes.push(`no fringe map for ${f.info.filter} (fringe frames, or at least 3 lights)`);
     const dt = c.dark?.master.info.temp;
     if (Number.isFinite(dt) && Number.isFinite(f.info.temp) && Math.abs(dt - f.info.temp) > 2) light.notes.push(`dark ${dt.toFixed(1)} °C, light ${f.info.temp.toFixed(1)} °C`);
     lights.push(light);
@@ -883,7 +941,7 @@ export function unbin(data, w, h, factor, width, height) {
 /**
  * Fit a shutter map to frames of a uniform source at several exposure
  * times, pixel by pixel, by weighted least squares.
- *  - method 'lamp' (shutter flats of a steady lamp): S = a·t + c, so
+ *  - method 'lamp' (shutter frames of a steady lamp): S = a·t + c, so
  *    δt = c/a, in seconds (Zissell 2000; with two exposure times this is his
  *    formula); weights 1/S, the counts' Poisson noise.
  *  - method 'flats' (flats whose level differs from frame to frame, such as
@@ -981,7 +1039,7 @@ export function fitShutterMap(frames, width, height, method = 'flats') {
 }
 
 /**
- * A light's fringe amplitude: the factor a by which the fringe frame F best
+ * A light's fringe amplitude: the factor a by which the fringe map F best
  * matches the light's rows L (calibrated, before the fringes), by least
  * squares, after the light's smooth background (block medians) is taken
  * away; stars and other pixels more than 3σ above the background are left
@@ -1042,7 +1100,7 @@ export function floatBytes(data) {
 }
 
 const card = (k, v, c = '') => parseCard(formatCard(k, v, c));
-const SET_BY_MIRA = /^(IMAGETYP|MIRAMAST|MIRABSUB|NCOMBINE|CALSTAT)$/;
+const SET_BY_MIRA = /^(MASTTYPE|FLATMETH|MIRAMAST|MIRABSUB|NCOMBINE|CALSTAT)$/;
 const SECTIONS = /^(BIASSEC|TRIMSEC|DATASEC)$/;
 
 /**
@@ -1067,12 +1125,168 @@ async function writeStrips(writer, strips) {
   if (pad) await writer.write(new Uint8Array(pad));
 }
 
-/** Write an image's header and then its rows, and, when given, a VARIANCE extension after it. */
-async function writeImage(writer, cards, strips, variance = null) {
+/** Write an image's header and then its rows, and, when given, a VARIANCE extension after it, then any more extensions' bytes (the FRAMES table). */
+async function writeImage(writer, cards, strips, variance = null, more = []) {
   await writer.write(headerBytes(cards));
   await writeStrips(writer, strips);
   if (variance) { await writer.write(headerBytes(variance.cards)); await writeStrips(writer, variance.strips); }
+  for (const b of more) await writer.write(b);
   await writer.close();
+}
+
+// ---------------------------------------------------------------- the frames of a master
+
+/**
+ * The columns of a master's table of frames, in the FRAMES extension (all of
+ * them) and as shown (those that fit the kind of master): the frame, when it
+ * was taken, its filter, exposure time and detector temperature, the median
+ * of its central area before it was combined (after the bias and dark, for a
+ * flat), how it was normalized (an offset added, for bias and dark frames; a
+ * factor, for flats), and its difference from the master over the central
+ * area (frame − master, or frame ÷ master for flats, each after its
+ * normalization), which shows a frame unlike the others.
+ */
+export const FRAME_COLUMNS = [
+  { key: 'file', ttype: 'FILE', label: 'Frame', unit: '' },
+  { key: 'date', ttype: 'DATE-OBS', label: 'Date (DATE-OBS)', unit: '' },
+  { key: 'filter', ttype: 'FILTER', label: 'Filter', unit: '' },
+  { key: 'exptime', ttype: 'EXPTIME', label: 'Exposure (s)', unit: 's' },
+  { key: 'temp', ttype: 'CCD-TEMP', label: 'Temp (°C)', unit: 'C' },
+  { key: 'median', ttype: 'MEDIAN', label: 'Median', unit: 'adu' },
+  { key: 'offset', ttype: 'OFFSET', label: 'Offset', unit: 'adu' },
+  { key: 'scale', ttype: 'SCALE', label: 'Scale', unit: '' },
+  { key: 'resid', ttype: 'RESIDUAL', label: 'Frame − master', unit: '' },
+  { key: 'flagged', ttype: 'FLAGGED', label: 'Stands out', unit: '' },
+];
+
+/** The keys of the columns shown for a kind of master. */
+export function frameColumnKeys(kind, rows = []) {
+  const has = (k) => rows.some((r) => r[k] != null && r[k] === r[k] && r[k] !== '');
+  return frameKeysFor(kind, has).filter((k) => k !== 'date' || has('date'));
+}
+
+function frameKeysFor(kind, has) {
+  if (kind === 'bias') return ['file', 'date', 'temp', 'median', 'offset', 'resid', 'flagged'].filter((k) => k !== 'temp' || has('temp'));
+  if (kind === 'dark') return ['file', 'date', 'exptime', 'temp', 'median', 'offset', 'resid', 'flagged'].filter((k) => (k !== 'temp' || has('temp')) && (k !== 'offset' || has('offset')));
+  if (kind === 'flat' || kind === 'pixel' || kind === 'illum') return ['file', 'date', 'filter', 'exptime', 'median', 'scale', 'resid', 'flagged'];
+  if (kind === 'flat2') return ['file'];
+  return ['file', 'date', 'filter', 'exptime'];
+}
+
+/** A column's heading for a kind of master. */
+export function frameColumnLabel(key, kind) {
+  const isFlat = kind === 'flat' || kind === 'pixel' || kind === 'illum';
+  if (key === 'resid') return isFlat ? 'Frame ÷ master' : 'Frame − master';
+  if (key === 'median') return isFlat ? 'Median (after bias, dark)' : 'Median';
+  if (key === 'file' && kind === 'flat2') return 'Masters multiplied';
+  return FRAME_COLUMNS.find((c) => c.key === key)?.label ?? key;
+}
+
+/** A value of the table as text. */
+export function frameCellText(key, v) {
+  if (v == null || v !== v) return '';
+  if (key === 'flagged') return v ? 'yes' : '';
+  if (typeof v === 'string') return v;
+  if (key === 'scale') return v.toPrecision(5);
+  if (key === 'resid') return Math.abs(v) < 5e-5 ? '0.0000' : Math.abs(v) < 10 ? v.toFixed(4) : v.toFixed(2);
+  if (key === 'exptime') return String(Number(v.toFixed(4)));
+  if (key === 'temp') return v.toFixed(1);
+  return Math.abs(v) < 0.005 ? '0.00' : v.toFixed(2);
+}
+
+/**
+ * Mark the frames that stand out from the master: a difference (or a ratio
+ * less 1) further from the frames' median than 5 robust standard deviations
+ * of their differences and than a floor (0.5 adu or 0.1% of the master's
+ * level for bias and dark frames, 0.3% for flats), so that frames which differ
+ * only by noise are not marked. Needs 3 frames or more.
+ */
+export function flagFrames(rows, kind, masterMedian) {
+  const isFlat = kind === 'flat' || kind === 'pixel' || kind === 'illum';
+  const v = rows.map((r) => (r.resid == null || r.resid !== r.resid ? NaN : isFlat ? r.resid - 1 : r.resid));
+  const ok = v.filter((x) => x === x);
+  for (const r of rows) r.flagged = false;
+  if (ok.length < 3) return 0;
+  const med = (a) => { const s = Float64Array.from(a).sort(); const n = s.length; return n % 2 ? s[n >> 1] : (s[n / 2 - 1] + s[n / 2]) / 2; };
+  const c = med(ok), s = 1.4826 * med(ok.map((x) => Math.abs(x - c)));
+  const floor = isFlat ? 0.003 : Math.max(0.5, 0.001 * Math.abs(masterMedian || 0));
+  const thr = Math.max(5 * s, floor);
+  let n = 0;
+  rows.forEach((r, i) => { if (v[i] === v[i] && Math.abs(v[i] - c) > thr) { r.flagged = true; n++; } });
+  return n;
+}
+
+/** The table of frames as lines of text, columns aligned (for the log). */
+export function frameTableText(table) {
+  const keys = frameColumnKeys(table.kind, table.rows);
+  const cells = [keys.map((k) => frameColumnLabel(k, table.kind)), ...table.rows.map((r) => keys.map((k) => frameCellText(k, r[k])))];
+  const w = keys.map((_, j) => Math.max(...cells.map((row) => row[j].length)));
+  return cells.map((row) => row.map((c, j) => (j === 0 ? c.padEnd(w[j]) : c.padStart(w[j]))).join('  ').trimEnd());
+}
+
+/** The FRAMES binary table extension of a master (header and data, padded to whole blocks). */
+export function framesTableBytes(table) {
+  const rows = table.rows;
+  const strLen = (k) => Math.max(1, ...rows.map((r) => new TextEncoder().encode(String(r[k] ?? '')).length));
+  const cols = FRAME_COLUMNS.map((c) => {
+    if (c.key === 'flagged') return { ...c, form: 'L', width: 1 };
+    if (['file', 'date', 'filter'].includes(c.key)) { const n = strLen(c.key); return { ...c, form: `${n}A`, width: n }; }
+    return { ...c, form: 'D', width: 8 };
+  });
+  const rowBytes = cols.reduce((t, c) => t + c.width, 0);
+  const isFlat = table.kind === 'flat' || table.kind === 'pixel' || table.kind === 'illum';
+  const cards = [
+    card('XTENSION', 'BINTABLE', 'binary table extension'), card('BITPIX', 8), card('NAXIS', 2),
+    card('NAXIS1', rowBytes, 'bytes per row'), card('NAXIS2', rows.length, 'frames'), card('PCOUNT', 0), card('GCOUNT', 1),
+    card('TFIELDS', cols.length),
+  ];
+  cols.forEach((c, i) => {
+    cards.push(card(`TTYPE${i + 1}`, c.ttype, c.key === 'resid' ? (isFlat ? 'frame / master, central median' : 'frame - master, central median') : c.key === 'median' ? (isFlat ? 'central median after bias and dark' : 'central median') : c.key === 'scale' ? 'flat frames: factor applied' : c.key === 'offset' ? 'bias and dark frames: offset added' : ''));
+    cards.push(card(`TFORM${i + 1}`, c.form));
+    if (c.unit && !(c.key === 'resid' && isFlat)) cards.push(card(`TUNIT${i + 1}`, c.unit));
+  });
+  cards.push(card('EXTNAME', 'FRAMES', 'the frames this master was made from'));
+  cards.push(card('MASTTYPE', MASTER_KINDS[table.kind]?.masttype ?? '', 'the master'));
+  if (Number.isFinite(table.masterMedian)) cards.push(card('MASTMED', +table.masterMedian.toPrecision(8), "master's central median"));
+  const head = headerBytes(cards);
+  const data = new Uint8Array(Math.ceil((rowBytes * rows.length) / BLOCK_SIZE) * BLOCK_SIZE);
+  const view = new DataView(data.buffer);
+  let at = 0;
+  for (const r of rows) {
+    for (const c of cols) {
+      const v = r[c.key];
+      if (c.form === 'L') data[at] = v ? 84 : 70; // 'T' / 'F'
+      else if (c.form === 'D') view.setFloat64(at, v == null ? NaN : Number(v), false);
+      else { data.fill(32, at, at + c.width); data.set(new TextEncoder().encode(String(v ?? '')).subarray(0, c.width), at); }
+      at += c.width;
+    }
+  }
+  const out = new Uint8Array(head.length + data.length);
+  out.set(head, 0); out.set(data, head.length);
+  return out;
+}
+
+/** A frame's row of its master's table, from its header (the statistics are filled in as the master is made). */
+function frameMeta(f, header) {
+  const date = header.get('DATE-OBS');
+  return { file: f.name ?? f.path, date: typeof date === 'string' ? date.trim() : '', filter: f.info.filter ?? '', exptime: f.info.exptime ?? NaN, temp: f.info.temp ?? NaN, median: NaN, offset: NaN, scale: NaN, resid: NaN, flagged: false };
+}
+
+/** The FRAMES table of a master file, or null: {kind, rows, masterMedian}. */
+export async function readFramesTable(blob) {
+  const hdus = await scanFITSHeaders(blob);
+  const h = hdus.find((x) => x.type === 'BINTABLE' && String(x.header.get('EXTNAME') ?? '').trim().toUpperCase() === 'FRAMES');
+  if (!h) return null;
+  const ab = await blob.slice(h.headerOffset, h.dataOffset + h.dataBytes).arrayBuffer();
+  const t = new FITSTable(ab, { ...h, headerOffset: 0, dataOffset: h.dataOffset - h.headerOffset });
+  const byTtype = Object.fromEntries(FRAME_COLUMNS.map((c) => [c.ttype, c.key]));
+  const rows = [];
+  for (let i = 0; i < t.nrows; i++) {
+    const r = {};
+    for (const c of t.columns) { const k = byTtype[c.name.toUpperCase()]; if (!k) continue; let v = t.cell(i, c.index); if (typeof v === 'string') v = v.trim(); r[k] = v; }
+    rows.push(r);
+  }
+  return { kind: masterKindOf(h.header.get('MASTTYPE')) ?? 'flat', rows, masterMedian: Number(h.header.get('MASTMED')) };
 }
 
 /** Strips of 256 rows of a whole image. */
@@ -1100,7 +1314,7 @@ export function assignRoles(frames, roles) {
  * @param {(path: string) => Promise<{write(bytes: Uint8Array): Promise<void>, close(): Promise<void>, abort?(): Promise<void>}>} io.create
  *   a new file (rejects when it can't be made, such as when it is already there)
  * @param {Object} [opts]
- * @param {Set<string>|string[]} [opts.steps]  which to do: 'bias', 'dark', 'flat' (all flat kinds), 'lights' (default all)
+ * @param {Set<string>|string[]} [opts.steps]  which to do: 'bias', 'dark', 'flat' (master, pixel, illumination and two-step flats), 'shutter', 'fringe', 'lights' (default all); the masters a step needs are made too
  * @param {string} [opts.method]  combine method of the masters
  * @param {number} [opts.sigma]
  * @param {number} [opts.smooth]  block size of the illumination correction, pixels
@@ -1119,12 +1333,12 @@ export function assignRoles(frames, roles) {
  */
 export async function runCalibration(plan, io, opts = {}) {
   const o = { ...DEFAULT_CALIBRATION, ...opts };
-  const steps = new Set(o.steps ?? ['bias', 'dark', 'flat', 'lights']);
+  const steps = new Set(o.steps ?? ['bias', 'dark', 'flat', 'shutter', 'fringe', 'lights']);
   const log = o.log ?? (() => {});
   // The HISTORY of each master and calibrated image, as 'detail' lines: kept in the saved log, not shown in the window
   const logDetails = (history) => { for (const h of history) log(`    ${h.replace(/^Mira MX Spec:? ?/, '').trim()}`, 'detail'); };
   const made = [], calibrated = [], failed = [];
-  const stepOf = (kind) => (kind === 'bias' ? 'bias' : kind === 'dark' ? 'dark' : 'flat');
+  const stepOf = (kind) => (kind === 'bias' || kind === 'dark' || kind === 'shutter' || kind === 'fringe' ? kind : 'flat');
   // The masters asked for, and those they (or the lights) need that aren't made yet
   const wanted = new Set(plan.masters.filter((m) => steps.has(stepOf(m.kind))));
   const addNeeds = (m) => {
@@ -1192,7 +1406,7 @@ export async function runCalibration(plan, io, opts = {}) {
       const raw = fileSource(blob, vh), kind = uncertaintyKind(vh.header.get('EXTNAME'));
       res = kind === 'var' ? raw : { width: raw.width, height: raw.height, read: async (a, b) => toVariance(await raw.read(a, b), kind) };
     } else {
-      const kind = String(hdu.header.get('MIRAMAST') ?? m.kind ?? '');
+      const kind = String(m.kind ?? '');
       const k = kind === 'bias' ? 'bias' : kind === 'dark' ? 'dark' : 'flat';
       const nz = noiseFor(hdu.header) ?? fallbackNoise;
       if (k !== 'flat' && nz) {
@@ -1235,17 +1449,20 @@ export async function runCalibration(plan, io, opts = {}) {
         combined = F;
         // The pixel flat's variance, scaled the same way (the smoothed illumination adds little noise)
         if (flat2Var) { for (let i = 0; i < F.length; i++) flat2Var[i] *= (smooth[i] / med) ** 2; combinedVar = flat2Var; }
+        m.frameTable = { kind: 'flat2', rows: [{ file: m.pixel.path }, { file: m.illum.path }], masterMedian: NaN };
         history.push(`Mira MX Spec two-step flat: pixel flat ${m.pixel.path}`, `  x illumination ${m.illum.path} / pixel flat,`, `  smoothed in ${o.smooth}-pixel blocks; normalized to 1`);
         tick();
       } else if (m.kind === 'shutter') {
-        log(`Making the ${label} from ${m.frames.length} ${m.method === 'lamp' ? 'shutter flats' : 'flats of several exposure times'} (${m.path})…`);
+        log(`Making the ${label} from ${m.frames.length} ${m.method === 'lamp' ? 'shutter frames' : 'flats of several exposure times'} (${m.path})…`);
         const W = m.info.width, H = m.info.height;
         // Fitted on binned frames (the map is smooth), at most 512 binned pixels across
         const F = Math.max(1, Math.ceil(Math.max(W, H) / 512));
         const binned = [];
         let noBias = false;
+        const metas = [];
         for (const [i, f] of m.frames.entries()) {
-          const { source } = await sourceOf(f);
+          const { source, hdu: fh } = await sourceOf(f);
+          metas.push(frameMeta(f, fh.header));
           const fr = { source, subtract: [] };
           const c = m.perFrame[i];
           const b = await masterSource(c.bias);
@@ -1268,13 +1485,14 @@ export async function runCalibration(plan, io, opts = {}) {
         const sorted = Float32Array.from(smooth).filter((v) => v === v).sort();
         const lo = sorted[Math.floor(0.02 * (sorted.length - 1))], hi = sorted[Math.floor(0.98 * (sorted.length - 1))];
         combined = unbin(smooth, wb, hb, F, W, H);
+        m.frameTable = { kind: 'shutter', rows: metas, masterMedian: NaN };
         m.shutterInfo = { relative: fit.relative, lo, hi, method: m.method, center: fit.center };
         const ms = (v) => `${(v * 1000).toFixed(1)} ms`;
         for (const g of fit.groups) log(`  ${g.filter || 'no filter'}: ${g.n} frames, ${Number(g.tmin.toFixed(3))} to ${Number(g.tmax.toFixed(3))} s`);
         log(`  δt ${ms(lo)} to ${ms(hi)}${fit.relative ? ` relative to the center (whose own extra exposure is about ${ms(fit.center)})` : ''} (2% to 98% of the image); scatter of the unsmoothed fit ${ms(scatter)} per ${F > 1 ? `${F} × ${F}-pixel bin` : 'pixel'}`);
         const tmin = Math.min(...plan.lights.filter((l) => l.shutter === m && l.frame.info.exptime > 0).map((l) => l.frame.info.exptime));
         if (Number.isFinite(tmin)) { const e = Math.max(Math.abs(lo), Math.abs(hi)) / tmin; log(`  in the shortest light (${Number(tmin.toFixed(3))} s) it changes the exposure by up to ${(100 * e).toFixed(2)}% (${(2.5 * Math.log10(1 + e)).toFixed(3)} mag)`); }
-        history.push(`Mira MX Spec shutter map (seconds): ${m.method === 'lamp' ? 'S = a t + c per pixel, dt = c/a (shutter flats; Zissell 2000)' : 'N = N0 (1 + dt/t) per pixel from flats (Pollacco et al. 2006); relative to the center'}`);
+        history.push(`Mira MX Spec shutter map (seconds): ${m.method === 'lamp' ? 'S = a t + c per pixel, dt = c/a (shutter frames; Zissell 2000)' : 'N = N0 (1 + dt/t) per pixel from flats (Pollacco et al. 2006); relative to the center'}`);
         history.push(`  fitted in ${F} x ${F} bins, smoothed in ${o.shutterSmooth}-pixel blocks; dt ${ms(lo)} to ${ms(hi)}`);
         for (const g of fit.groups) history.push(`  ${g.filter || 'no filter'}: ${g.n} frames, ${Number(g.tmin.toFixed(3))} to ${Number(g.tmax.toFixed(3))} s`);
         const usedB = new Set(m.perFrame.flatMap((c) => [c.bias?.path, c.dark?.master.path]).filter(Boolean));
@@ -1288,8 +1506,10 @@ export async function runCalibration(plan, io, opts = {}) {
         log(`Making the ${label} for ${m.info.filter || 'no filter'} from ${use.length} ${m.role === 'light' ? 'lights' : 'fringe frames'} (${m.path})…`);
         if (use.length < m.frames.length) log(`  only the first ${use.length} of ${m.frames.length} frames are used (memory)`, 'warn');
         const resids = [];
+        const metas = [];
         for (const [i, f] of use.entries()) {
-          const { source } = await sourceOf(f);
+          const { source, hdu: fh } = await sourceOf(f);
+          metas.push(frameMeta(f, fh.header));
           const fr = { source, subtract: [] };
           const c = m.perFrame[i];
           const b = await masterSource(c.bias);
@@ -1298,7 +1518,7 @@ export async function runCalibration(plan, io, opts = {}) {
           if (d) fr.subtract.push({ source: d, factor: c.dark.factor });
           if (c.shutter && f.info.exptime > 0) fr.shutter = await shutterFix(c.shutter, f.info.exptime);
           if (c.flat) fr.divide = await masterSource(c.flat);
-          else if (i === 0) log(`  ${m.path}: no flat for ${m.info.filter || 'no filter'}, so its frames are not flat-fielded and the fringe frame holds their flat-field pattern too`, 'warn');
+          else if (i === 0) log(`  ${m.path}: no flat for ${m.info.filter || 'no filter'}, so its frames are not flat-fielded and the fringe map holds their flat-field pattern too`, 'warn');
           const full = await correctedSource(fr, { ...copts, minDivisor: o.minFlat }).read(0, H);
           const r = fringeResidual(full, W, H, o.fringeSmooth);
           if (r) resids.push(r.data); else log(`  ${f.name} left out: no sky level above 0`, 'warn');
@@ -1310,9 +1530,10 @@ export async function runCalibration(plan, io, opts = {}) {
         const sm = smoothByBlocks(Fm, W, H, o.fringeSmooth);
         for (let i = 0; i < Fm.length; i++) { const v = Fm[i] - sm[i]; Fm[i] = v === v ? v : 0; }
         combined = Fm;
+        m.frameTable = { kind: 'fringe', rows: metas, masterMedian: NaN };
         const rms = madOf(Fm, 0);
         log(`  fringes ±${(100 * rms).toFixed(2)}% of the sky (robust rms over the image)`);
-        history.push(`Mira MX Spec fringe frame (fraction of the sky): ${COMBINE_METHODS[o.method].toLowerCase()} of ${resids.length} frames,`, `  each calibrated, less its background (${o.fringeSmooth}-pixel blocks), stars blank, / its sky`);
+        history.push(`Mira MX Spec fringe map (fraction of the sky): ${COMBINE_METHODS[o.method].toLowerCase()} of ${resids.length} frames,`, `  each calibrated, less its background (${o.fringeSmooth}-pixel blocks), stars blank, / its sky`);
         for (const f of use) history.push(`  ${f.path}`);
       } else {
         log(`Making the ${label} from ${m.frames.length} frame${m.frames.length === 1 ? '' : 's'} (${m.path})…`);
@@ -1320,7 +1541,7 @@ export async function runCalibration(plan, io, opts = {}) {
         let withVar = o.variance;
         for (const [i, f] of m.frames.entries()) {
           const { source, hdu: fh } = await sourceOf(f);
-          const fr = { source, subtract: [] };
+          const fr = { source, subtract: [], meta: frameMeta(f, fh.header) };
           if (m.shutter && f.info.exptime > 0) fr.shutter = await shutterFix(m.shutter, f.info.exptime);
           const nz = withVar ? noiseFor(fh.header) : null;
           if (withVar && !nz) { withVar = false; log(`  ${f.name} has no gain or read noise in its header: no variance image for this master (type them in the window)`, 'warn'); }
@@ -1337,18 +1558,20 @@ export async function runCalibration(plan, io, opts = {}) {
             const med = await frameStatistic(fr, null, 'median', copts);
             if (!(med > 0)) { log(`  ${f.name} left out: its median is ${Number.isFinite(med) ? med.toFixed(1) : 'blank'} after the corrections`, 'warn'); continue; }
             fr.scale = 1 / med;
+            fr.meta.median = med; fr.meta.scale = 1 / med;
           }
           frames.push(fr);
         }
         if (!frames.length) throw new Error('none of its frames could be used');
         // Bias and dark frames: offset to the frames' average level (their central medians), so a drift in the bias level is taken out
         let normNote = '';
+        // Each bias or dark frame's central median, for the table of frames (and the offsets)
+        if (!m.perFrame) for (const fr of frames) fr.meta.median = await frameStatistic(fr, null, 'median', copts);
         if (!m.perFrame && frames.length > 1 && (m.kind === 'bias' ? o.normBias !== false : m.kind === 'dark' ? !!o.normDark : false)) {
-          const meds = [];
-          for (const fr of frames) meds.push(await frameStatistic(fr, null, 'median', copts));
+          const meds = frames.map((fr) => fr.meta.median);
           if (meds.every(Number.isFinite)) {
             const ref = meds.reduce((a, b) => a + b, 0) / meds.length;
-            frames.forEach((fr, k) => { fr.offset = ref - meds[k]; });
+            frames.forEach((fr, k) => { fr.offset = ref - meds[k]; fr.meta.offset = fr.offset; });
             const offs = meds.map((v) => ref - v), lo = Math.min(...offs), hi = Math.max(...offs);
             normNote = `  each frame offset to the frames' mean level ${ref.toFixed(2)} (${lo >= 0 ? '+' : ''}${lo.toFixed(2)} to ${hi >= 0 ? '+' : ''}${hi.toFixed(2)})`;
             log(`  frames offset to their mean level, ${ref.toFixed(2)}: offsets ${lo.toFixed(2)} to ${hi.toFixed(2)}`);
@@ -1362,6 +1585,16 @@ export async function runCalibration(plan, io, opts = {}) {
           const med = await frameStatistic({ source: { width: r.width, height: r.height, read: async (a, b) => combined.slice(a * r.width, b * r.width) } });
           for (let i = 0; i < combined.length; i++) combined[i] /= med;
           if (combinedVar) { const m2 = med * med; for (let i = 0; i < combinedVar.length; i++) combinedVar[i] /= m2; }
+        }
+        // Each frame against the master, over the central area: frame − master (bias, dark), or frame ÷ master (flats), after its normalization
+        {
+          const msrc = arraySource(combined, r.width, r.height);
+          const masterMedian = await frameStatistic({ source: msrc }, null, 'median', copts);
+          for (const fr of frames) {
+            const vs = m.perFrame ? { ...fr, divide: msrc } : { ...fr, subtract: [...fr.subtract, { source: msrc }] };
+            fr.meta.resid = await frameStatistic(vs, null, 'median', copts);
+          }
+          m.frameTable = { kind: m.kind, rows: frames.map((fr) => fr.meta), masterMedian };
         }
         history.push(`Mira MX Spec ${label}: ${COMBINE_METHODS[o.method].toLowerCase()} of ${frames.length} frames${o.method.startsWith('clipped') || o.method === 'winsorized' ? ` (${o.sigma} sigma)` : o.method === 'esd' ? ' (alpha 0.05)' : ''}`);
         if (normNote) history.push(normNote);
@@ -1392,24 +1625,30 @@ export async function runCalibration(plan, io, opts = {}) {
         log(`  normalized along the dispersion (axis ${axis}); ${nf.lit} of ${nf.nSpat} positions along the slit lit`);
       }
       const extra = [
-        card('IMAGETYP', MASTER_KINDS[m.kind].type, 'made by Mira MX Spec'),
-        card('MIRAMAST', m.kind, 'Mira MX Spec master frame kind'),
+        card('MASTTYPE', MASTER_KINDS[m.kind].masttype, 'master frame made by Mira MX Spec'),
         card('NCOMBINE', m.kind === 'flat2' ? 2 : m.kind === 'shutter' || m.kind === 'fringe' ? m.frames.length : frames.length, 'frames used'),
       ];
-      if (m.kind === 'shutter') extra.push(card('BUNIT', 's', 'extra exposure of each pixel (seconds)'), card('SHUTMETH', m.method === 'lamp' ? 'lamp' : 'flats', 'shutter flats (lamp) or flats'), card('SHUTREL', !!m.shutterInfo?.relative, 'relative to the center of the image'), card('SHUTCEN', +(m.shutterInfo?.center ?? 0).toPrecision(6), '[s] the center\'s own extra exposure'));
+      if (m.kind === 'flat' || m.kind === 'flat2') extra.push(card('FLATMETH', m.kind === 'flat2' ? 'two-step' : 'one-step', m.kind === 'flat2' ? 'pixel flat x illumination correction' : 'flat frames combined'));
+      if (m.kind === 'shutter') extra.push(card('BUNIT', 's', 'extra exposure of each pixel (seconds)'), card('SHUTMETH', m.method === 'lamp' ? 'lamp' : 'flats', 'shutter frames (lamp) or flats'), card('SHUTREL', !!m.shutterInfo?.relative, 'relative to the center of the image'), card('SHUTCEN', +(m.shutterInfo?.center ?? 0).toPrecision(6), '[s] the center\'s own extra exposure'));
       if (m.kind === 'fringe') extra.push(card('BUNIT', '', 'fraction of the sky level'), card('FRNGSMTH', o.fringeSmooth, 'background block size (pixels)'));
       if (m.kind === 'dark') extra.push(card('MIRABSUB', !!m.bias, 'bias subtracted from this dark'), card('EXPTIME', m.info.exptime, 'exposure time of the dark frames (s)'));
       if (m.kind === 'bias') extra.push(card('EXPTIME', 0, 'bias'));
       if (combinedVar) history.push(masterNoise ? varianceNote(masterNoise) : 'Mira MX Spec: VARIANCE extension (from the pixel flat)');
       let cards = newCards(header, m.info, extra, history.flatMap((h) => (h.length > 72 ? [h.slice(0, 72), `  ${h.slice(72)}`] : [h])), first.overscan ?? null);
-      if (combinedVar) cards = withExtend(cards);
+      const table = m.frameTable ?? null;
+      const flagged = table ? flagFrames(table.rows, table.kind, table.masterMedian) : 0;
+      if (combinedVar || table) cards = withExtend(cards);
       const writer = await io.create(m.path);
       const w = m.info.width, h = m.info.height;
-      await writeImage(writer, cards, stripsOf(combined, w, h), combinedVar ? { cards: varianceCards(cards, w, h, { comment: `variance of each pixel of the ${label}` }), strips: stripsOf(combinedVar, w, h) } : null);
+      await writeImage(writer, cards, stripsOf(combined, w, h), combinedVar ? { cards: varianceCards(cards, w, h, { comment: `variance of each pixel of the ${label}` }), strips: stripsOf(combinedVar, w, h) } : null, table ? [framesTableBytes(table)] : []);
       m.made = true;
       m.header = { cards };
       made.push(m.path);
       log(`  saved ${m.path}`, 'ok');
+      if (table) {
+        log(frameTableText(table).map((l) => `    ${l}`).join('\n'), 'frames', { ...table, path: m.path, label });
+        if (flagged) log(`  ${flagged} frame${flagged === 1 ? '' : 's'} of ${m.path} stand${flagged === 1 ? 's' : ''} out from the master: ${table.rows.filter((r) => r.flagged).map((r) => r.file).join(', ')} (see its table of frames)`, 'warn');
+      }
       logDetails(history);
     } catch (err) {
       failed.push(m.path);
@@ -1470,7 +1709,7 @@ export async function runCalibration(plan, io, opts = {}) {
         } else log(`  ${l.path}: no exposure time, so no shutter correction`, 'warn');
       }
       if (l.fringe) {
-        const fs = await masterSource(l.fringe).catch(() => { throw new Error(`its fringe frame (${l.fringe.path}) could not be made`); });
+        const fs = await masterSource(l.fringe).catch(() => { throw new Error(`its fringe map (${l.fringe.path}) could not be made`); });
         const w = source.width, h = source.height;
         const rows = Math.min(h, Math.max(4 * o.fringeSmooth, Math.floor(4e6 / w)));
         const y0 = Math.max(0, Math.floor((h - rows) / 2)), y1 = Math.min(h, y0 + rows);
@@ -1688,7 +1927,10 @@ export async function scanFrames(files, progress) {
   for (const [i, f] of files.entries()) {
     try {
       const { hdus } = await openImageFile(f.file);
-      const hdu = hdus.find((h) => !/^(BPM|MASK|DQ|ERR|ERROR|SIGMA|UNC|VAR|VARIANCE|WHT|WEIGHT|RMS|EXPMAP|FLAGS?)$/i.test(String(h.header.get('EXTNAME') ?? '').trim()));
+      // The image itself, not a mask, variance or weight extension beside it; a pixel mask saved on its own (EXTNAME BPM
+      // and MASTTYPE Pixel Mask in its primary HDU) is kept, so it can be found in a Masters folder
+      const hdu = hdus.find((h) => !/^(BPM|MASK|DQ|ERR|ERROR|SIGMA|UNC|VAR|VARIANCE|WHT|WEIGHT|RMS|EXPMAP|FLAGS?)$/i.test(String(h.header.get('EXTNAME') ?? '').trim()))
+        ?? (hdus.length && masterKindOfMask(hdus[0].header) ? hdus[0] : null);
       if (!hdu) { problems.push(`${f.path}: no image`); continue; }
       const type = frameType(hdu.header);
       const name = f.path.slice(f.path.lastIndexOf('/') + 1);

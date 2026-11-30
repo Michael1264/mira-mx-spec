@@ -31,6 +31,8 @@ import { polyfit, polyFrom } from './polyfit.js';
  * @property {number} [gain=1]        e-/ADU
  * @property {number} [readNoise=0]   e-
  * @property {number} [bias=0]        ADU, subtracted only for the noise model
+ * @property {Float32Array|Float64Array|null} [variance]  the frame's variance image (a VARIANCE extension, as Frame calibration
+ *   writes), laid out as frame.data: when given, each pixel's noise is taken from it instead of from the gain and read noise
  */
 
 /** The value at (s, d). */
@@ -147,7 +149,8 @@ function skyFit(frame, d, c, opts) {
  * @param {Frame2D} frame
  * @param {Float64Array} center  trace c(d)
  * @param {ExtractOptions} options
- * @returns {{flux: Float64Array, error: Float64Array, sky: Float64Array, rejected: number}}
+ * @returns {{flux: Float64Array, error: Float64Array, sky: Float64Array, rejected: number, fromVariance: boolean}}
+ *   fromVariance: the errors came from the variance image
  *   sky: the sky that was subtracted, summed over the aperture
  */
 export function extractSpectrum(frame, center, options) {
@@ -156,6 +159,10 @@ export function extractSpectrum(frame, center, options) {
   const g = o.gain > 0 ? o.gain : 1;
   const rn2 = (o.readNoise / g) ** 2; // read noise² in ADU²
   const variance = (v) => Math.max(v - o.bias, 0) / g + rn2;
+  // The variance image, as Mira MX's photometry uses it: each pixel's own variance (photon noise, read noise and the
+  // noise the master bias, dark and flat added), which after the division by a flat is better than gain and read noise
+  const vimg = o.variance && o.variance.length === frame.data.length ? o.variance : null;
+  const pixVar = (s, d) => { const v = frame.dispAxis === 1 ? vimg[s * frame.width + d] : vimg[d * frame.width + s]; return Number.isFinite(v) && v >= 0 ? v : NaN; };
   const flux = new Float64Array(nD), error = new Float64Array(nD), sky = new Float64Array(nD);
 
   // Aperture pixels of each column, with the fraction of each inside it
@@ -187,8 +194,10 @@ export function extractSpectrum(frame, center, options) {
       for (const [s, w] of pix) {
         const D = pixel(frame, s, d);
         if (!Number.isFinite(D)) continue;
+        const vp = vimg ? pixVar(s, d) : variance(D);
+        if (!Number.isFinite(vp)) continue;
         f += w * (D - sk.at(s));
-        v += w * w * variance(D);
+        v += w * w * vp;
         good += w;
       }
       // Blank pixels: scale up from the good part of the aperture
@@ -201,20 +210,24 @@ export function extractSpectrum(frame, center, options) {
 
     // Optimal extraction: whole pixels whose centers are in the aperture
     const P = profile(d); // Map s → weight, sums to 1 over the aperture
-    const S = [], Dv = [], Pv = [];
+    const S = [], Dv = [], Pv = [], Vi = [];
     for (const [s] of pix) {
       const p = P.get(s);
       const D = pixel(frame, s, d);
       if (p === undefined || !Number.isFinite(D)) continue;
-      S.push(sk.at(s)); Dv.push(D); Pv.push(p);
+      const vp = vimg ? pixVar(s, d) : 0;
+      if (!Number.isFinite(vp)) continue;
+      S.push(sk.at(s)); Dv.push(D); Pv.push(p); Vi.push(vp);
     }
+    // Each pixel's variance: from the variance image, or from the model (Horne 1986) and the gain and read noise
+    const varAt = (k) => (vimg ? Vi[k] : variance(f * Pv[k] + S[k]));
     const use = Pv.map(() => true);
     let f = 0, varF = NaN;
     for (let it = 0; it < 4; it++) {
       // First pass: a plain sum as the starting estimate
       if (it === 0) { f = 0; for (let k = 0; k < Dv.length; k++) f += Dv[k] - S[k]; }
       let num = 0, den = 0;
-      const V = Dv.map((_, k) => variance(f * Pv[k] + S[k]));
+      const V = Dv.map((_, k) => varAt(k));
       for (let k = 0; k < Dv.length; k++) if (use[k] && V[k] > 0) { num += (Pv[k] * (Dv[k] - S[k])) / V[k]; den += (Pv[k] * Pv[k]) / V[k]; }
       if (!(den > 0)) { f = NaN; break; }
       f = num / den;
@@ -223,7 +236,7 @@ export function extractSpectrum(frame, center, options) {
       let worst = -1, worstZ = 25;
       for (let k = 0; k < Dv.length; k++) {
         if (!use[k]) continue;
-        const z = (Dv[k] - S[k] - f * Pv[k]) ** 2 / variance(f * Pv[k] + S[k]);
+        const z = (Dv[k] - S[k] - f * Pv[k]) ** 2 / varAt(k);
         if (z > worstZ) { worstZ = z; worst = k; }
       }
       if (worst < 0) break;
@@ -233,7 +246,7 @@ export function extractSpectrum(frame, center, options) {
     flux[d] = f;
     error[d] = Math.sqrt(varF + width * width * sk.varMean);
   }
-  return { flux, error, sky, rejected };
+  return { flux, error, sky, rejected, fromVariance: !!vimg };
 }
 
 /**

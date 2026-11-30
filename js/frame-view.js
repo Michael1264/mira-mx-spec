@@ -44,6 +44,14 @@ export class FrameView {
     this.regionBox = null;
     /** The limits used for the frame shown: {min, max}. */
     this.limits = null;
+    /**
+     * Marking defects for the pixel mask (as Mira MX): while true, a left click or drag on the frame goes to
+     * onMark(a, b, clear) instead of onClick, with a and b the two corners {disp, spat} (whole pixels) and clear
+     * true when Shift is held. The box being dragged is outlined.
+     */
+    this.marking = false;
+    this.onMark = null;
+    this._markDrag = null;
     new ResizeObserver(() => this.draw()).observe(canvas);
     canvas.addEventListener('mousemove', (e) => {
       // While a drag adjusts the contrast and brightness, the pixel tools hold still (as in Mira MX: with Mouse
@@ -55,12 +63,14 @@ export class FrameView {
     canvas.addEventListener('mouseleave', () => { this.onHover?.(null); this.onPointer?.(null); });
     canvas.addEventListener('click', (e) => {
       if (this._dragged) { this._dragged = false; return; } // the end of a contrast drag, not a click
+      if (this.marking) return; // marking takes its clicks in mousedown and mouseup
       const p = this._at(e);
       if (p) this.onClick?.(p);
     });
     // Contrast and brightness by mouse (as Mira MX): up and down for the contrast, left and right for the brightness
     canvas.addEventListener('contextmenu', (e) => { if (this.frame) e.preventDefault(); });
     canvas.addEventListener('mousedown', (e) => {
+      if (this.frame && this.marking && e.button === 0) { this._startMark(e); return; }
       if (!this.frame || !(e.button === 2 || (e.button === 0 && this.mouseAdjust))) return;
       e.preventDefault();
       this._drag = { x: e.clientX, y: e.clientY, c0: this.display.contrast, b0: this.display.brightness, moved: false };
@@ -158,6 +168,34 @@ export class FrameView {
     if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return null;
     const { from, to } = this.cols ?? { from: 0, to: this.nDisp };
     return { disp: from + fx * (to - from) - 0.5, spat: (1 - fy) * this.nSpat - 0.5 };
+  }
+
+  /** A pixel mask mark: from the pixel pressed to the pixel released, the box outlined while it is dragged. */
+  _startMark(e) {
+    const p = this._at(e);
+    if (!p) return;
+    e.preventDefault();
+    const px = (q) => ({ disp: Math.min(this.nDisp - 1, Math.max(0, Math.round(q.disp))), spat: Math.min(this.nSpat - 1, Math.max(0, Math.round(q.spat))) });
+    const a = px(p);
+    this._markDrag = { a, b: a, clear: e.shiftKey };
+    this.draw();
+    const move = (ev) => {
+      const q = this._at(ev);
+      if (!q || !this._markDrag) return;
+      this._markDrag.b = px(q);
+      this.draw();
+    };
+    const up = (ev) => {
+      window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up);
+      const d = this._markDrag;
+      this._markDrag = null;
+      if (!d) return;
+      const q = this._at(ev);
+      if (q) d.b = px(q);
+      this.draw();
+      this.onMark?.(d.a, d.b, d.clear);
+    };
+    window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
   }
 
   get nDisp() { return this.frame ? (this.frame.dispAxis === 1 ? this.frame.width : this.frame.height) : 0; }
@@ -258,6 +296,7 @@ export class FrameView {
     if (this.badPixels?.length) this._drawBadPixels(a, from, to);
     if (this.cosmicMarks?.length) this._drawCosmicMarks(a, from, to);
     if (this.regionBox) this._drawRegionBox(a, from, to);
+    if (this._markDrag) this._drawMarkBox(a, from, to);
   }
 
   /** Circle the cosmic rays removed: [{d, s, r}] in dispersion and spatial pixels; null for none. */
@@ -272,6 +311,25 @@ export class FrameView {
     this.draw();
   }
 }
+
+/** The box being dragged while marking defects: red to mark, green to clear (as Mira MX). */
+FrameView.prototype._drawMarkBox = function (a, from, to) {
+  const { ctx } = this;
+  const d = this._markDrag, nS = this.nSpat;
+  const sx = a.w / (to - from), sy = a.h / nS;
+  const d0 = Math.min(d.a.disp, d.b.disp), d1 = Math.max(d.a.disp, d.b.disp) + 1;
+  const s0 = Math.min(d.a.spat, d.b.spat), s1 = Math.max(d.a.spat, d.b.spat) + 1;
+  const x0 = a.x + (d0 - from) * sx, x1 = a.x + (d1 - from) * sx;
+  const y0 = a.y + a.h - s1 * sy, y1 = a.y + a.h - s0 * sy;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(a.x, a.y, a.w, a.h); ctx.clip();
+  ctx.setLineDash([4, 3]);
+  for (const [w, c] of [[3, 'rgba(0,0,0,0.6)'], [1.5, d.clear ? '#7fd49a' : '#ff6b6b']]) {
+    ctx.lineWidth = w; ctx.strokeStyle = c;
+    ctx.strokeRect(Math.round(x0) + 0.5, Math.round(y0) + 0.5, Math.max(1, Math.round(x1 - x0)), Math.max(1, Math.round(y1 - y0)));
+  }
+  ctx.restore();
+};
 
 /** The square of the region histogram, outlined. */
 FrameView.prototype._drawRegionBox = function (a, from, to) {

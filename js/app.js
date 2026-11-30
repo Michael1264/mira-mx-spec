@@ -47,7 +47,8 @@ import { laCosmic, headerNoise, saturationLevel, groupCenters, countGroups, comp
 import { combineBands, openFitsSource, readRows, combinedCards, groupFrames, stackName, COMBINE_FRAME_METHODS, NORMALIZE, WEIGHTS, WEIGHTED } from './combine-files.js';
 import { chooseFolder } from './folder-io.js';
 import { varianceCards, floatHduBytes, uncertaintyKind, toVariance } from './variance.js';
-import { MASK_REPAIR, newMask, maskSummary, findDefects, parseDefectList, maskFromBoxes, defectList, maskFromImage, headerLtv, maskPlacement, maskForImage, repairImage, badIndices } from './pixmask.js';
+import { MASK_MASTTYPE, sectionText, parseSection } from './calibration.js';
+import { MASK_REPAIR, newMask, setBox, maskSummary, findDefects, parseDefectList, maskFromBoxes, defectList, maskFromImage, headerLtv, maskPlacement, maskForImage, repairImage, badIndices } from './pixmask.js';
 import { COMBINE_METHODS, isRejecting, combineFrames, buildMasters, calibrateFrame, checkSizes, exposureOf } from './frames.js';
 import { compileImageExpression, letterIndex, imageLetter, IMAGE_MATH_FUNCTIONS } from './image-math.js';
 import { dispersionAxis, tableSource, pickSpectrumColumns } from './spectrum.js';
@@ -470,7 +471,9 @@ async function addOverlayFiles(files) {
         let s;
         if (src.kind === '2d') {
           // Extract with the current settings, centred on the brightest spectrum
-          const f = cleanFrame(repairFrame(calibrateOther(read2DFrame(fits, src))));
+          const f0 = read2DFrame(fits, src);
+          f0.variance = frameVarianceOf(fits, f0.width, f0.height);
+          const f = cleanFrame(repairFrame(calibrateOther(f0)));
           const o = { ...ex, ...detectorFromHeader(f.header), whole: false, center: quickAperture(spatialProfile(f)).peak };
           s = extractFrame(f, src, o, file.name).spectrum;
         } else s = readSpectrum(fits, src, file.name);
@@ -743,6 +746,8 @@ function selectSource(src, keepView = false) {
   try {
     if (src.kind === '2d') {
       state.frameRaw = read2DFrame(state.fits, src);
+      // Its variance image (a VARIANCE, ERR or IVAR extension the frame's size, as Frame calibration writes), for the extraction's errors
+      state.frameRaw.variance = frameVarianceOf(state.fits, state.frameRaw.width, state.frameRaw.height);
       state.frame = frameForView();
       els.exRectSave.disabled = !state.frame.rectified;
       els.stage.classList.add('with-frame');
@@ -1580,6 +1585,7 @@ function plotClickTool() {
 }
 /** The tool a click on the frame goes to: Extract (A) puts the aperture where you click. */
 function frameClickTool() {
+  if (bpm?.marking && state.frame) return { tag: 'M', name: 'Pixel mask: mark defects', button: $('pmMark') };
   return settings.extractOn && state.frame ? { tag: 'A', name: 'Extract: put the aperture here', button: els.extractBtn } : null;
 }
 /**
@@ -1607,7 +1613,7 @@ function updateToolCursor() {
     adjustLabel.classList.toggle('adjust-on', adjusting);
     if (adjusting) adjustLabel.setAttribute('aria-description', 'Drags on the frame go to Mouse adjust'); else adjustLabel.removeAttribute('aria-description');
   }
-  for (const b of [els.linesBtn, els.regionsBtn, els.calBtn, els.extractBtn]) {
+  for (const b of [els.linesBtn, els.regionsBtn, els.calBtn, els.extractBtn, $('pmMark')]) {
     const t = p?.button === b ? p : f?.button === b ? f : null;
     if (t) { b.dataset.clickTag = t.tag; b.setAttribute('aria-description', `Clicks on the ${t === f ? 'frame' : 'plot'} go to ${t.name}`); }
     else { delete b.dataset.clickTag; b.removeAttribute('aria-description'); }
@@ -2316,6 +2322,8 @@ function extractFrame(f, src, o, fileName) {
       : flatTrace(f, o.center);
     opts = { lower: o.lower, upper: o.upper, sky: o.sky, skyInner: o.skyInner, skyOuter: o.skyOuter, method: o.method, gain: o.gain, readNoise: o.readNoise, bias: o.bias };
   }
+  // The errors from the frame's variance image when it has one (not after rectifying, which resamples the pixels)
+  if (f.variance && !f.rectified) opts.variance = f.variance;
   const r = extractSpectrum(f, trace.center, opts);
   const object = String(f.header?.get('OBJECT') ?? '').trim() || fileName;
   const c0 = trace.center[Math.floor(trace.center.length / 2)];
@@ -2328,10 +2336,11 @@ function extractFrame(f, src, o, fileName) {
     header: f.header, source: src,
     // Where it lies along the slit, column by column (for a long-slit wavelength solution)
     slitCenter: o.whole ? null : trace.center, nSpat: nS,
-    description: `${f.wave.description}; ${o.whole ? 'sum of the whole slit' : `${opts.method === 'optimal' ? 'optimal' : 'summed'}, sky ${opts.sky}`}`,
+    description: `${f.wave.description}; ${o.whole ? 'sum of the whole slit' : `${opts.method === 'optimal' ? 'optimal' : 'summed'}, sky ${opts.sky}`}${r.fromVariance ? '; errors from the variance image' : ''}`,
+    errorsFromVariance: r.fromVariance,
   };
   const sky = opts.sky === 'none' ? null : { ...spectrum, name: `${object} [sky]`, flux: r.sky, error: null };
-  return { spectrum, trace, sky, rejected: r.rejected, opts };
+  return { spectrum, trace, sky, rejected: r.rejected, opts, fromVariance: r.fromVariance };
 }
 
 /** Put the extraction settings into the panel. */
@@ -2660,7 +2669,7 @@ function calibrateOther(raw) {
   const m = calibMasters(raw.dispAxis);
   if (!m) return raw;
   const r = calibrateFrame(raw, m);
-  return { ...raw, data: r.data, calibrated: r.steps };
+  return { ...raw, data: r.data, calibrated: r.steps, variance: null /* the file's variance no longer fits the calibrated values */ };
 }
 
 let calCache = null;
@@ -2672,7 +2681,7 @@ function calibratedFrame(raw) {
   if (calCache?.raw !== raw || calCache.key !== calib.key) {
     try {
       const r = calibrateFrame(raw, m);
-      calCache = { raw, key: calib.key, steps: r.steps, darkFactor: r.darkFactor, frame: { ...raw, data: r.data, calibrated: r.steps } };
+      calCache = { raw, key: calib.key, steps: r.steps, darkFactor: r.darkFactor, frame: { ...raw, data: r.data, calibrated: r.steps, variance: null /* the file's variance no longer fits the calibrated values */ } };
     } catch (err) { calCache = { raw, key: calib.key, error: err.message, frame: raw }; }
   }
   return calCache.frame;
@@ -2691,6 +2700,7 @@ const bpm = { mask: null, name: '', version: 0 };
     if (j?.width > 0 && j.height > 0 && typeof j.list === 'string') {
       bpm.mask = maskFromBoxes(parseDefectList(j.list).boxes, j.width, j.height, j.ltv);
       bpm.name = String(j.name ?? 'pixel mask');
+      if (j.section && Number.isInteger(j.section.x0)) bpm.mask.section = j.section;
     }
   } catch { /* none kept */ }
 })();
@@ -2699,12 +2709,12 @@ function savePixelMask() {
     if (!bpm.mask) { localStorage.removeItem(PM_STORE); return; }
     const list = defectList(bpm.mask);
     if (list.length > 2e6) { localStorage.removeItem(PM_STORE); return; } // too many defects to keep: it lasts until the page is closed
-    localStorage.setItem(PM_STORE, JSON.stringify({ width: bpm.mask.width, height: bpm.mask.height, ltv: bpm.mask.ltv, name: bpm.name, list }));
+    localStorage.setItem(PM_STORE, JSON.stringify({ width: bpm.mask.width, height: bpm.mask.height, ltv: bpm.mask.ltv, ...(bpm.mask.section ? { section: bpm.mask.section } : {}), name: bpm.name, list }));
   } catch { /* storage full: the mask lasts until the page is closed */ }
 }
 
 /** Where the mask falls in a frame (null when it does not cover it). */
-const pmPlace = (raw) => (bpm.mask && raw ? maskPlacement(bpm.mask, raw.width, raw.height, headerLtv(raw.header)) : null);
+const pmPlace = (raw) => (bpm.mask && raw ? maskPlacement(bpm.mask, raw.width, raw.height, headerLtv(raw.header), bpm.mask.section ?? null) : null);
 
 /** A frame with its bad pixels repaired (not kept), or the frame itself when repair is off or the mask does not fit. */
 function repairFrame(raw) {
@@ -2729,7 +2739,7 @@ function repairCards(f) {
   const r = f?.repaired;
   if (!r) return { extra: [], history: [] };
   return {
-    extra: [['BPM', String(r.name || 'pixel mask').slice(0, 68), 'bad pixel mask used'], ['BPMPIX', r.repaired, 'bad pixels repaired'], ['BPMMETH', r.method, MASK_REPAIR[r.method].toLowerCase().slice(0, 40)]],
+    extra: [['BPM', String(r.name || 'pixel mask').slice(0, 68), 'bad pixel mask used'], ['BPMNPIX', r.repaired, 'bad pixels repaired'], ['BPMMETH', r.method, MASK_REPAIR[r.method].toLowerCase().slice(0, 40)]],
     history: [`Bad pixels ${r.method === 'blank' ? 'blanked' : 'repaired'} by Mira MX Spec with ${r.name || 'a pixel mask'}: ${r.repaired} px`],
   };
 }
@@ -2749,7 +2759,8 @@ function renderPixelMask() {
   for (const id of ['pmSave', 'pmSaveList', 'pmClear']) $(id).disabled = !m;
   const masters = calib.masters;
   $('pmFindMaster').disabled = !(settings.pmFind === 'flat' ? masters?.flat : masters?.dark ?? masters?.bias);
-  $('pmFindShown').disabled = !raw;
+  $('pmFindShown').disabled = $('pmUseShown').disabled = $('pmMark').disabled = !raw;
+  if (!raw && bpm.marking) setPixelMaskMarking(false);
   for (const el of document.querySelectorAll('[data-pm]')) el.hidden = el.dataset.pm !== settings.pmFind;
   const place = pmPlace(raw);
   let note;
@@ -2800,14 +2811,78 @@ $('pmFindMaster').addEventListener('click', () => {
 });
 $('pmFindShown').addEventListener('click', () => { if (state.frameRaw) addDefects(state.frameRaw, state.fileName || 'the frame'); });
 
+// Use this frame as the mask (Mira MX's Use image shown): the frame open is itself a mask image
+$('pmUseShown').addEventListener('click', () => {
+  const f = state.frameRaw;
+  if (!f) return;
+  setPixelMaskMarking(false);
+  bpm.mask = maskFromImage(f.data, f.width, f.height, { zeroBad: settings.pmZeroBad, ltv: headerLtv(f.header) });
+  const sec = parseSection(String(f.header?.get('TRIMSEC') ?? f.header?.get('DATASEC') ?? ''));
+  if (sec) bpm.mask.section = sec;
+  bpm.name = state.fileName || 'mask image';
+  bpm.version++; savePixelMask(); syncPixelMask();
+  const n = maskSummary(bpm.mask).pixels;
+  const warn = n > 0.5 * f.width * f.height ? ' More than half the pixels are bad: if 0 marks a bad pixel in this mask, check Zero marks a bad pixel and click Use this frame as the mask again.' : '';
+  setStatus(`The mask is ${bpm.name}: ${n.toLocaleString('en-US')} bad pixels (${settings.pmZeroBad ? 'zero' : 'nonzero'} values).${warn}`, !!warn);
+});
+
+// Mark defects by hand (as Mira MX): a click marks a pixel (or a column, or a row), a drag a box; Shift clears
+function setPixelMaskMarking(on) {
+  bpm.marking = !!on && !!state.frame;
+  frameView.marking = bpm.marking;
+  $('pmMark').setAttribute('aria-pressed', String(bpm.marking));
+  $('pmMark').classList.toggle('active', bpm.marking);
+  updateToolCursor();
+  if (bpm.marking) setStatus(`Click the frame to mark a ${settings.pmShape === 'box' ? 'bad pixel, or drag a box' : settings.pmShape === 'column' ? 'bad column' : 'bad row'}; Shift+click clears. Esc stops.`);
+}
+$('pmMark').addEventListener('click', () => {
+  if (!bpm.marking && !state.frame) { setStatus('Open a 2-D frame to mark its defects.', true); return; }
+  if (!bpm.marking && state.viewFrame?.rectified) { setStatus('Marking works on the frame as read: turn off Rectify first.', true); return; }
+  setPixelMaskMarking(!bpm.marking);
+});
+$('pmShape').addEventListener('change', () => { settings.pmShape = $('pmShape').value; saveSettings(); if (bpm.marking) setPixelMaskMarking(true); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && bpm.marking) { setPixelMaskMarking(false); setStatus('Marking defects stopped.'); } });
+frameView.onMark = (a, b, clear) => pixelMaskMarkAt(a, b, clear);
+
+/** Mark (or, with Shift, clear) the defect from frame pixel a to b ({disp, spat}) in the mask, in the raw frame's columns and rows. */
+function pixelMaskMarkAt(a, b, clear) {
+  const raw = state.frameRaw;
+  if (!raw) return;
+  if (!bpm.mask) { bpm.mask = newMask(raw.width, raw.height, headerLtv(raw.header)); bpm.name = `defects of ${state.fileName || 'the frame'} (marked by hand)`; }
+  const m = bpm.mask, place = pmPlace(raw);
+  if (!place) { setStatus(`The mask is ${m.width} × ${m.height} and this frame ${raw.width} × ${raw.height}: open a frame the mask fits, or clear the mask to start one for this frame.`, true); return; }
+  const xy = (p) => (raw.dispAxis === 1 ? { x: p.disp, y: p.spat } : { x: p.spat, y: p.disp });
+  const p = xy(a), q = xy(b);
+  const r = { x1: Math.min(p.x, q.x), x2: Math.max(p.x, q.x), y1: Math.min(p.y, q.y), y2: Math.max(p.y, q.y) };
+  const v = clear ? 0 : 1;
+  const shape = settings.pmShape;
+  const box = shape === 'column' ? [r.x1, r.x2, 0, raw.height - 1] : shape === 'row' ? [0, raw.width - 1, r.y1, r.y2] : [r.x1, r.x2, r.y1, r.y2];
+  const n = setBox(m, box[0] + place.dx, box[1] + place.dx, box[2] + place.dy, box[3] + place.dy, v);
+  const what = shape === 'column' ? (r.x1 === r.x2 ? `column ${r.x1 + 1}` : `columns ${r.x1 + 1}–${r.x2 + 1}`)
+    : shape === 'row' ? (r.y1 === r.y2 ? `row ${r.y1 + 1}` : `rows ${r.y1 + 1}–${r.y2 + 1}`)
+    : r.x1 === r.x2 && r.y1 === r.y2 ? `pixel ${r.x1 + 1}, ${r.y1 + 1}` : `box ${r.x1 + 1}–${r.x2 + 1}, ${r.y1 + 1}–${r.y2 + 1}`;
+  bpm.version++; savePixelMask(); syncPixelMask();
+  setStatus(`${clear ? 'Cleared' : 'Marked'} ${what}: ${n} pixel${n === 1 ? '' : 's'} now ${clear ? 'good' : 'bad'}. ${maskSummary(m).pixels.toLocaleString('en-US')} bad pixels in the mask.`);
+}
+
+/** The extension names of a mask in a FITS file (Mira MX's, IRAF's, HST's data quality, and others). */
+const MASK_EXTNAMES = /^(BPM|MASK|DQ|BADPIX|FLAGS)$/i;
+
 /** Open a pixel mask: a FITS image (bad pixels non-zero) or a list of defects, sized by the hint (the raw frames of the Frame calibration window) or the frame. */
 async function pmOpenFile(file, hint = null) {
   try {
     const buf = await file.arrayBuffer();
     const head = new TextDecoder().decode(new Uint8Array(buf, 0, Math.min(buf.byteLength, 9)));
     if (head === 'SIMPLE  =' || /\.(fits?|fts|fz|gz)$/i.test(file.name)) {
-      const f = await readFrameFile({ name: file.name, buffer: buf });
-      bpm.mask = maskFromImage(f.data, f.width, f.height, { zeroBad: settings.pmZeroBad, ltv: headerLtv(f.header) });
+      // As Mira MX: the image extension named BPM, MASK, DQ, BADPIX or FLAGS, else the first image
+      const fits = await readFITS(buf, file.name);
+      const images = fits.hdus.filter((h) => { if (!h.isImage) return false; const sh = imageShape(h); return sh.width > 1 && sh.height > 1; });
+      const hdu = images.find((h) => MASK_EXTNAMES.test(String(h.header.get('EXTNAME') ?? '').trim())) ?? images[0];
+      if (!hdu) throw new Error('it has no 2-D image in it');
+      const f = readImagePlane(fits.buffer, hdu, 0);
+      bpm.mask = maskFromImage(f.data, f.width, f.height, { zeroBad: settings.pmZeroBad, ltv: headerLtv(hdu.header) });
+      const sec = parseSection(String(hdu.header.get('TRIMSEC') ?? hdu.header.get('DATASEC') ?? ''));
+      if (sec) bpm.mask.section = sec;
     } else {
       const { boxes, bad } = parseDefectList(new TextDecoder().decode(buf));
       if (!boxes.length) throw new Error('no defects in it (one per line: x1 x2 y1 y2, or x y)');
@@ -2827,9 +2902,12 @@ $('pmOpen').addEventListener('click', () => {
 $('pmSave').addEventListener('click', () => {
   const m = bpm.mask;
   if (!m) return;
-  const extra = [['BPMPIX', maskSummary(m).pixels, 'bad pixels (value 1)']];
-  if (m.ltv.x || m.ltv.y) extra.push(['LTV1', m.ltv.x, 'physical-to-image offset'], ['LTV2', m.ltv.y, 'physical-to-image offset']);
-  const bytes = imageFile([], m.data, [m.width, m.height], { bitpix: 8, keep: false, extname: 'MASK', extra, history: [`Bad pixel mask (1 = bad, 0 = good), Mira MX Spec: ${bpm.name}`.slice(0, 72)] });
+  // As Mira MX saves it: EXTNAME BPM, MASTTYPE Pixel Mask (so the Frame calibration window finds it in a Masters folder), BPMNBAD
+  const extra = [['MASTTYPE', MASK_MASTTYPE, 'found by Frame calibration in a Masters folder'], ['BPMNBAD', maskSummary(m).pixels, 'number of bad pixels']];
+  if (m.ltv.x || m.ltv.y) extra.push(['LTV1', m.ltv.x, 'offset: physical = image - LTV'], ['LTV2', m.ltv.y, 'offset: physical = image - LTV']);
+  if (m.section) extra.push(['TRIMSEC', sectionText(m.section), 'data section of the frames it describes']);
+  const history = ['Bad pixel mask made by Mira MX Spec: 1 = bad, 0 = good', `Found or read as: ${bpm.name}`];
+  const bytes = imageFile([], m.data, [m.width, m.height], { bitpix: 8, keep: false, extname: 'BPM', extra, history });
   download(new Blob([bytes], { type: 'application/fits' }), `${fileBase(bpm.name.replace(/^defects of /, '').split(' and ')[0])}-bpm.fits`);
 });
 $('pmSaveList').addEventListener('click', () => {
@@ -2842,7 +2920,7 @@ $('pmClear').addEventListener('click', () => { bpm.mask = null; bpm.name = ''; b
 const pmInputs = { pmSigma: 'pmSigma', pmPercent: 'pmPercent', pmGrow: 'pmGrow' };
 function showPixelMaskSettings() {
   for (const id of ['pmOn', 'pmLines', 'pmShow', 'pmZeroBad']) $(id).checked = settings[id];
-  for (const id of ['pmFind', 'pmRepair']) $(id).value = settings[id];
+  for (const id of ['pmFind', 'pmRepair', 'pmShape']) $(id).value = settings[id];
   for (const id of Object.keys(pmInputs)) $(id).value = String(settings[id]);
 }
 for (const id of Object.keys(pmInputs)) {
@@ -3409,6 +3487,8 @@ function runExtraction(keepView = true) {
     lines.push(r.trace.points.length >= 2 ? `Trace: ${used} of ${r.trace.points.length} points, rms ${fmt(r.trace.rms)} px` : 'Trace: spectrum too faint to follow; using a straight aperture');
   }
   if (r.opts.method === 'optimal') lines.push(`Optimal: ${r.rejected} pixel${r.rejected === 1 ? '' : 's'} rejected (cosmic rays)`);
+  if (r.fromVariance) lines.push('Errors from the frame\'s variance image (gain and read noise not used)');
+  else if (f.variance && f.rectified) lines.push('Errors from gain and read noise: the rectified frame has no variance image');
   els.exInfo.textContent = lines.join('\n');
   setCurrent(r.spectrum, keepView);
 }
@@ -3467,7 +3547,7 @@ frameView.onHover = (p) => {
   if (!p) { setStatus(state.fileName || 'Ready'); return; }
   const f = state.frame;
   const [x, y] = f.dispAxis === 1 ? [p.disp + 1, p.spat + 1] : [p.spat + 1, p.disp + 1];
-  setStatus(`Frame pixel X ${x}, Y ${y} · value ${fmt(p.value)} · click to extract here`);
+  setStatus(`Frame pixel X ${x}, Y ${y} · value ${fmt(p.value)} · ${bpm.marking ? `click to mark a ${settings.pmShape === 'box' ? 'bad pixel, or drag a box' : settings.pmShape === 'column' ? 'bad column' : 'bad row'}; Shift+click clears` : 'click to extract here'}`);
 };
 
 
