@@ -36,9 +36,11 @@ import { FIT_MODELS } from './profiles.js';
 import { initOnline } from './online.js';
 import { initHeaderWindow } from './header-window.js';
 import { recordHeaderChange, stepHeaderHistory, headerHistoryLabels } from './header-history.js';
-import { saveWholeFile, gzipBytes, imageFile, saveImage } from './fits-save.js';
+import { saveWholeFile, gzipBytes, imageFile, saveImage, headerBytes } from './fits-save.js';
 import { laCosmic, headerNoise, saturationLevel, groupCenters, countGroups, compareCosmic, arraySource, clippedMedian, scaleFactors } from './cosmic.js';
-import { combineBands, openFitsSource } from './combine-files.js';
+import { combineBands, openFitsSource, readRows, combinedCards, groupFrames, stackName, COMBINE_FRAME_METHODS, NORMALIZE, WEIGHTS, WEIGHTED } from './combine-files.js';
+import { chooseFolder } from './folder-io.js';
+import { varianceCards, floatHduBytes } from './variance.js';
 import { MASK_REPAIR, newMask, maskSummary, findDefects, parseDefectList, maskFromBoxes, defectList, maskFromImage, headerLtv, maskPlacement, maskForImage, repairImage, badIndices } from './pixmask.js';
 import { COMBINE_METHODS, isRejecting, combineFrames, buildMasters, calibrateFrame, checkSizes, exposureOf } from './frames.js';
 import { compileImageExpression, letterIndex, imageLetter } from './image-math.js';
@@ -85,7 +87,7 @@ const els = {
   fileInput: $('fileInput'), fileName: $('fileName'),
   zoomInBtn: $('zoomInBtn'), zoomOutBtn: $('zoomOutBtn'), fitBtn: $('fitBtn'), fitYBtn: $('fitYBtn'), backBtn: $('backBtn'), redoBtn: $('redoBtn'),
   saveMenu: $('saveMenu'), saveBtn: $('saveBtn'), saveMain: $('saveMain'), savePanel: $('savePanel'),
-  saveCsv: $('saveCsv'), saveFits: $('saveFits'), savePng: $('savePng'), copyCsv: $('copyCsv'), printBtn: $('printBtn'), printSheet: $('printSheet'), printPanel: $('printPanel'), copyPng: $('copyPng'), saveSame: $('saveSame'), saveAllTo: $('saveAllTo'), saveFileAs: $('saveFileAs'), recentBtn: $('recentBtn'), recentPanel: $('recentPanel'), crPanel: $('crPanel'), crOn: $('crOn'), crMarks: $('crMarks'), crNote: $('crNote'), crSave: $('crSave'), crSaveMask: $('crSaveMask'), reducePanel: $('reducePanel'), arithPanel: $('arithPanel'), calibSave: $('calibSave'), calibSaveMasters: $('calibSaveMasters'), calibNote: $('calibNote'), calibCombine: $('calibCombine'), calibSigma: $('calibSigma'), calibFlatNorm: $('calibFlatNorm'), calibScale: $('calibScale'), calibOn: $('calibOn'), combineBtn: $('combineBtn'), arithList: $('arithList'), arithAdd: $('arithAdd'), arithClear: $('arithClear'), arithExpr: $('arithExpr'), arithNote: $('arithNote'), arithRun: $('arithRun'), openBtn: $('openBtn'),
+  saveCsv: $('saveCsv'), saveFits: $('saveFits'), savePng: $('savePng'), copyCsv: $('copyCsv'), printBtn: $('printBtn'), printSheet: $('printSheet'), printPanel: $('printPanel'), copyPng: $('copyPng'), saveSame: $('saveSame'), saveAllTo: $('saveAllTo'), saveFileAs: $('saveFileAs'), recentBtn: $('recentBtn'), recentPanel: $('recentPanel'), crPanel: $('crPanel'), crOn: $('crOn'), crMarks: $('crMarks'), crNote: $('crNote'), crSave: $('crSave'), crSaveMask: $('crSaveMask'), reducePanel: $('reducePanel'), arithPanel: $('arithPanel'), calibSave: $('calibSave'), calibSaveMasters: $('calibSaveMasters'), calibNote: $('calibNote'), calibCombine: $('calibCombine'), calibSigma: $('calibSigma'), calibFlatNorm: $('calibFlatNorm'), calibOn: $('calibOn'), combineBtn: $('combineBtn'), arithList: $('arithList'), arithAdd: $('arithAdd'), arithClear: $('arithClear'), arithExpr: $('arithExpr'), arithNote: $('arithNote'), arithRun: $('arithRun'), openBtn: $('openBtn'),
   headerBtn: $('headerBtn'), tableBtn: $('tableBtn'), smoothBtn: $('smoothBtn'), calBtn: $('calBtn'), extractBtn: $('extractBtn'), exEnable: $('exEnable'), centroidBtn: $('centroidBtn'), centroidPanel: $('centroidPanel'),
   stage: $('stage'), framePane: $('framePane'), plotPane: $('plotPane'), dropHint: $('dropHint'),
   specSelect: $('specSelect'), showAllBtn: $('showAllBtn'), closeFileBtn: $('closeFileBtn'), mergeBtn: $('mergeBtn'),
@@ -741,6 +743,7 @@ function selectSource(src, keepView = false) {
       $('framePanel').hidden = false;
       els.crPanel.hidden = false;
       els.reducePanel.hidden = els.arithPanel.hidden = $('pmPanel').hidden = false;
+      $('combineAddOpen').disabled = false;
       $('cubePanel').hidden = true;
       els.extractBtn.disabled = false;
       initExtraction(state.frame);
@@ -756,6 +759,7 @@ function selectSource(src, keepView = false) {
       $('framePanel').hidden = true;
       els.crPanel.hidden = true;
       els.reducePanel.hidden = els.arithPanel.hidden = $('pmPanel').hidden = true;
+      $('combineAddOpen').disabled = true;
       frameView.setCosmicMarks(null); frameView.setBadPixels(null);
       els.extractBtn.disabled = true;
       lastOverlay = null;
@@ -2935,43 +2939,212 @@ async function bandFrame(src) {
   return { kind: 'array', name: src.name, data: f.data, width: f.width, height: f.height, header: f.header };
 }
 
-/** Combine frames chosen now, a band of rows at a time, calibrated first when there are masters; open the result. */
-async function combineChosen() {
+// ---------------------------------------------------------------- COMBINE FRAMES (as Mira MX's COMBINE IMAGES)
+
+/** The frames to combine: {frame (for combineBands), checked, sigma, weight}. */
+const combine = { list: [], busy: false, stop: false, result: '' };
+
+const fmtNum = (x, d = 3) => (Number.isFinite(x) ? String(+x.toPrecision(d)) : '—');
+
+/** The noise of a frame's middle band (1.4826 × MAD), for the list. */
+async function frameNoise(frame) {
+  const y0 = Math.max(0, Math.floor(frame.height / 2) - 32), y1 = Math.min(frame.height, y0 + 64);
+  const r = await readRows(frame, y0, y1), step = Math.max(1, Math.floor(r.length / 20000)), v = [];
+  for (let i = 0; i < r.length; i += step) if (Number.isFinite(r[i])) v.push(r[i]);
+  if (!v.length) return NaN;
+  v.sort((x, y) => x - y);
+  const m = v[v.length >> 1], d = v.map((x) => Math.abs(x - m)).sort((x, y) => x - y);
+  return 1.4826 * d[d.length >> 1];
+}
+
+function renderCombineList() {
+  const tb = $('combineTable').tBodies[0];
+  tb.replaceChildren(...combine.list.map((it, k) => {
+    const f = it.frame, tr = document.createElement('tr');
+    tr.classList.toggle('off', !it.checked);
+    const exp = exposureOf(f.header), filter = String(f.header.get('FILTER') ?? '').trim();
+    const cells = [
+      ['', ''], ['name', f.name], ['num', exp > 0 ? fmtNum(exp, 4) : '—'], ['num', fmtNum(it.sigma)], ['num', it.weight != null ? fmtNum(it.weight) : '—'], ['', ''],
+    ].map(([cls, text]) => { const td = document.createElement('td'); if (cls) td.className = cls; td.textContent = text; return td; });
+    const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: it.checked, title: 'Combine this frame' });
+    box.setAttribute('aria-label', `Combine ${f.name}`);
+    box.addEventListener('change', () => { it.checked = box.checked; renderCombineList(); });
+    cells[0].append(box);
+    cells[1].title = `${f.name}: ${f.width} × ${f.height}${filter ? `, filter ${filter}` : ''}${f.variance ? ', with a variance image' : ''}`;
+    const x = Object.assign(document.createElement('button'), { type: 'button', className: 'btn small x', textContent: '✕', title: 'Remove from the list' });
+    x.setAttribute('aria-label', `Remove ${f.name}`);
+    x.addEventListener('click', () => { combine.list.splice(k, 1); renderCombineList(); });
+    cells[5].append(x);
+    tr.append(...cells);
+    return tr;
+  }));
+  const on = combine.list.filter((it) => it.checked);
+  const sizes = new Set(on.map((it) => `${it.frame.width}×${it.frame.height}`));
+  const allVar = on.length > 0 && on.every((it) => it.frame.variance);
+  $('combineNote').textContent = combine.result || (!combine.list.length ? ''
+    : `${on.length} of ${combine.list.length} frame${combine.list.length === 1 ? '' : 's'} will be combined${sizes.size > 1 ? `, but they are not all one size (${[...sizes].join(', ')})` : ''}${allVar ? '; each has a variance image, so the result will have one' : ''}.`);
+  combine.result = '';
+  if (!combine.busy) $('combineBtn').disabled = on.length < 2 || sizes.size > 1;
+  $('combineAddOpen').disabled = !state.frameRaw || combine.busy;
+}
+
+/** Add frames to the list (as read from their files, a band at a time). */
+async function addCombineSources(sources) {
+  let added = 0;
+  for (const src of sources) {
+    setStatus(`Reading ${src.name}…`);
+    try {
+      const frame = await bandFrame(src);
+      combine.list.push({ frame, checked: true, sigma: await frameNoise(frame), weight: null });
+      added++;
+    } catch (err) { setStatus(`${src.name}: ${err.message}`, true); }
+  }
+  renderCombineList();
+  if (added) setStatus(`${added} frame${added === 1 ? '' : 's'} added to COMBINE FRAMES`);
+}
+
+$('combineAdd').addEventListener('click', async () => {
   let files;
-  try { files = await pickFitsSources('Combine frames'); } catch (err) { setStatus(err.message, true); return; }
-  if (!files.length) return;
-  if (files.length < 2) { setStatus('Choose two or more frames to combine', true); return; }
-  setStatus(`Reading the headers of ${files.length} frames…`);
+  try { files = await pickFitsSources('Frames to combine'); } catch (err) { setStatus(err.message, true); return; }
+  if (files.length) await addCombineSources(files);
+});
+$('combineAddOpen').addEventListener('click', async () => {
+  const f = state.frameRaw;
+  if (!f) return;
+  const frame = { kind: 'array', name: state.fileName, data: f.data, width: f.width, height: f.height, header: f.header };
+  combine.list.push({ frame, checked: true, sigma: await frameNoise(frame), weight: null });
+  renderCombineList();
+});
+$('combineCheckAll').addEventListener('click', () => { for (const it of combine.list) it.checked = true; renderCombineList(); });
+$('combineClear').addEventListener('click', () => { combine.list = []; renderCombineList(); });
+$('combineStop').addEventListener('click', () => { combine.stop = true; });
+
+/** The options of COMBINE FRAMES. */
+const combineOptions = () => ({ method: settings.combineMethod, sigma: settings.combineSigma, normalize: settings.combineNorm, weight: WEIGHTED.has(settings.combineMethod) ? settings.combineWeight : 'none' });
+
+/** Masters for frames of this size and header, when Calibrate each frame first is on and there are masters. */
+function combineMasters(frame) {
+  if (!settings.combineCalib || !hasCalib() || alreadyCalibrated(frame.header)) return null;
+  return calibMasters(dispersionAxis({ header: frame.header, axes: [frame.width, frame.height] }));
+}
+
+/**
+ * Combine frames, repair the result with the pixel mask when that is on, and
+ * make its file: the first frame's header with the STACK keywords, and a
+ * VARIANCE extension when every frame has a variance image.
+ */
+async function combineToFile(frames, label) {
+  const o = combineOptions(), masters = combineMasters(frames[0]);
+  combine.stop = false;
+  const r = await combineBands(frames, {
+    ...o, masters, canceled: () => combine.stop,
+    onProgress: async (done) => { setStatus(`${label}: combining ${frames.length} frames… ${Math.round(done * 100)}%`); await new Promise((res) => setTimeout(res, 0)); },
+  });
+  if (r.canceled) return { r, bytes: null };
+  let data = r.data, fixed = null;
+  const head = frames[0].header;
+  const rep = repairFrame({ data, width: r.width, height: r.height, header: head });
+  if (rep?.repaired) { data = rep.data; fixed = repairCards(rep); }
+  const { extra, history } = combinedCards(frames, r, o);
+  if (r.steps) { extra.push(['CALSTAT', calstat(r.steps), 'calibrations applied: B bias, D dark, F flat']); history.push(`Each calibrated first (${r.steps.join(', ')})`, ...calibHistory(r.steps)); }
+  if (fixed) { extra.push(...fixed.extra); history.push(...fixed.history); }
+  if (r.variance) extra.push(['EXTEND', true, 'a VARIANCE extension follows']);
+  const primary = newFrameFile(head.cards, data, r.width, r.height, extra, history);
+  if (!r.variance) return { r, bytes: primary };
+  const vcards = varianceCards(head.cards, r.width, r.height, { history: ['The variance of each combined value (Mira MX Spec)'] });
+  const vbytes = floatHduBytes(headerBytes(vcards), r.variance);
+  const bytes = new Uint8Array(primary.length + vbytes.length);
+  bytes.set(primary, 0); bytes.set(vbytes, primary.length);
+  return { r, bytes };
+}
+
+function combineBusy(on) {
+  combine.busy = on;
+  for (const id of ['combineBtn', 'combineFolderBtn', 'combineAdd', 'combineAddOpen', 'combineClear']) $(id).disabled = on;
+  $('combineStop').hidden = !on;
+  if (!on) renderCombineList();
+}
+
+/** Combine the checked frames of the list; the result opens as a new frame. */
+async function combineChosen() {
+  const items = combine.list.filter((it) => it.checked);
+  if (items.length < 2) { setStatus('Check two or more frames to combine', true); return; }
+  const frames = items.map((it) => it.frame);
+  combineBusy(true);
   try {
-    const frames = [];
-    for (const f of files) frames.push(await bandFrame(f));
-    const masters = settings.calibOn && hasCalib() && !alreadyCalibrated(frames[0].header) ? calibMasters(dispersionAxis({ header: frames[0].header, axes: [frames[0].width, frames[0].height] })) : null;
-    const method = settings.calibCombine, scale = settings.calibScale, weight = /median/.test(method) ? 'none' : settings.calibWeight;
     const t0 = performance.now();
-    const r = await combineBands(frames, {
-      method, sigma: settings.calibSigma, scale, weight, masters,
-      onProgress: async (done) => { setStatus(`Combining ${frames.length} frames… ${Math.round(done * 100)}%`); await new Promise((res) => setTimeout(res, 0)); },
-    });
-    let data = r.data, fixed = null;
-    const head = frames[0].header;
-    const rep = repairFrame({ data, width: r.width, height: r.height, header: head });
-    if (rep?.repaired) { data = rep.data; fixed = repairCards(rep); }
-    const extra = [['NCOMBINE', frames.length, 'frames combined']];
-    if (scale === 'exposure') extra.push(['EXPTIME', frames.reduce((a, f) => a + exposureOf(f.header), 0) / frames.length, '[s] mean exposure of the frames combined']);
-    if (r.steps) extra.push(['CALSTAT', calstat(r.steps), 'calibrations applied: B bias, D dark, F flat']);
-    if (fixed) extra.push(...fixed.extra);
-    const hist = [`${frames.length} frames combined by Mira MX Spec: ${COMBINE_METHODS[method].toLowerCase()}`];
-    if (scale !== 'none') hist.push(`Scaled by ${scale === 'exposure' ? 'exposure time' : 'median'}`);
-    if (weight !== 'none') hist.push(`Weighted by ${weight === 'exposure' ? 'exposure time' : 'inverse noise variance'}`);
-    if (r.steps) hist.push(`Each calibrated first (${r.steps.join(', ')})`, ...calibHistory(r.steps));
-    if (fixed) hist.push(...fixed.history);
-    for (const [j, f] of frames.slice(0, 50).entries()) hist.push(`  ${f.name}${weight === 'none' ? '' : ` (weight ${+r.weights[j].toPrecision(3)})`}`);
-    const bytes = newFrameFile(head.cards, data, r.width, r.height, extra, hist);
-    await openMadeFrame(bytes, `${fileBase(frames[0].name)}-combined.fits`);
-    console.info(`Combined ${frames.length} frames in ${r.bands} band${r.bands === 1 ? '' : 's'} (${Math.round(performance.now() - t0)} ms)`);
-  } catch (err) { console.error(err); setStatus(`Could not combine the frames: ${err.message}`, true); }
+    const { r, bytes } = await combineToFile(frames, 'Combine frames');
+    if (!bytes) { setStatus('Combining stopped; nothing was made'); return; }
+    items.forEach((it, k) => { it.weight = r.weights ? r.weights[k] : null; });
+    await openMadeFrame(bytes, stackName(frames[0].name, frames.length, settings.combineMethod));
+    const wts = r.weights ? `, weighted ${fmtNum(Math.min(...r.weights))}–${fmtNum(Math.max(...r.weights))}` : '';
+    const clip = isRejecting(settings.combineMethod) ? `, ${r.rejected.toLocaleString()} value${r.rejected === 1 ? '' : 's'} ${settings.combineMethod === 'esd' ? 'rejected as outliers' : 'clipped'}` : '';
+    combine.result = `${frames.length} frames combined (${COMBINE_FRAME_METHODS[settings.combineMethod].toLowerCase()}${wts}${clip}) in ${((performance.now() - t0) / 1000).toFixed(1)} s${r.variance ? ', with a variance image' : ''}.`;
+  } catch (err) { console.error(err); setStatus(`Could not combine the frames: ${err.message}`, true); } finally { combineBusy(false); }
 }
 els.combineBtn.addEventListener('click', combineChosen);
+
+/** Combine files…: the FITS files of a folder, grouped by size and FILTER, each group into its folder's Combined folder. */
+async function combineFolder() {
+  const io = await chooseFolder({ setStatus }, { title: 'Mira MX Spec: choose the folder of frames to combine', id: 'mira-spec-combine', key: 'mira-spec-combine-folder', instead: 'Add the frames to the list and use Combine instead.' });
+  if (!io) return;
+  combineBusy(true);
+  const lines = [];
+  try {
+    setStatus(`Reading the headers of the FITS files in ${io.name}…`);
+    const files = await io.list(), items = [], problems = [];
+    for (const f of files) {
+      try { items.push(await bandFrame(f.source)); } catch (err) { problems.push(`${f.name}: ${err.message}`); }
+    }
+    if (!items.length) { setStatus(`No FITS frames in ${io.name}.`, true); return; }
+    let last = null;
+    for (const g of groupFrames(items)) {
+      if (combine.stop) break;
+      if (g.list.length < 2) { lines.push(`${g.key}: only 1 frame, not combined`); continue; }
+      const name = stackName(g.list[0].name, g.list.length, settings.combineMethod);
+      // A file already in the Combined folder is never replaced: said before the work, not after
+      if (await io.exists('Combined', name)) { lines.push(`${g.key}: Combined/${name} is already there; move the Combined folder away first`); continue; }
+      try {
+        const { r, bytes } = await combineToFile(g.list, g.key);
+        if (!bytes) { lines.push(`${g.key}: stopped; no file written`); break; }
+        const where = await io.create('Combined', name, bytes);
+        last = { bytes, name };
+        lines.push(`${g.key}: ${g.list.length} frames combined (${COMBINE_FRAME_METHODS[settings.combineMethod].toLowerCase()}${r.weights ? ', weighted' : ''}) into ${io.name}/${where}`);
+      } catch (err) { lines.push(`${g.key}: ${err.status === 409 ? `Combined/${name} is already there; move the Combined folder away first` : err.message.replace(/\.$/, '')}`); }
+    }
+    if (problems.length) lines.push(`Not read: ${problems.slice(0, 4).join('; ')}${problems.length > 4 ? ` and ${problems.length - 4} more` : ''}`);
+    if (last) await openMadeFrame(last.bytes, last.name);
+    combine.result = lines.join('. ') + '.';
+    setStatus(lines[lines.length - 1] ?? 'Nothing combined');
+  } catch (err) { console.error(err); setStatus(`Could not combine the files: ${err.message}`, true); } finally { combineBusy(false); }
+}
+$('combineFolderBtn').addEventListener('click', combineFolder);
+
+function showCombineSettings() {
+  if (!$('combineMethod').options.length) {
+    for (const [k, label] of Object.entries(COMBINE_FRAME_METHODS)) $('combineMethod').add(new Option(label, k));
+    for (const [k, label] of Object.entries(NORMALIZE)) $('combineNorm').add(new Option(label, k));
+    for (const [k, label] of Object.entries(WEIGHTS)) $('combineWeight').add(new Option(label, k));
+  }
+  $('combineMethod').value = settings.combineMethod;
+  $('combineSigma').value = String(settings.combineSigma);
+  $('combineSigma').disabled = !['clipped-mean', 'winsorized'].includes(settings.combineMethod);
+  $('combineNorm').value = settings.combineNorm;
+  $('combineWeight').value = settings.combineWeight;
+  $('combineWeight').disabled = !WEIGHTED.has(settings.combineMethod);
+  $('combineCalib').checked = settings.combineCalib;
+}
+$('combineMethod').addEventListener('change', () => { settings.combineMethod = $('combineMethod').value; saveSettings(); showCombineSettings(); });
+$('combineNorm').addEventListener('change', () => { settings.combineNorm = $('combineNorm').value; saveSettings(); });
+$('combineWeight').addEventListener('change', () => { settings.combineWeight = $('combineWeight').value; saveSettings(); });
+$('combineCalib').addEventListener('change', () => { settings.combineCalib = $('combineCalib').checked; saveSettings(); });
+$('combineSigma').addEventListener('change', () => {
+  const v = SCHEMA.combineSigma[0].check(Number($('combineSigma').value));
+  if (v === undefined || $('combineSigma').value.trim() === '') { showCombineSettings(); setStatus('Clip (σ): 1–10', true); return; }
+  settings.combineSigma = v; saveSettings();
+});
+showCombineSettings();
+renderCombineList();
 
 /** The frames added for arithmetic: B, C… */
 const arith = { frames: [] };
@@ -3027,15 +3200,10 @@ function showCalibSettings() {
   els.calibSigma.value = String(settings.calibSigma);
   els.calibSigma.disabled = !isRejecting(settings.calibCombine) || settings.calibCombine === 'esd';
   els.calibFlatNorm.value = settings.calibFlatNorm;
-  els.calibScale.value = settings.calibScale;
-  $('calibWeight').value = settings.calibWeight;
-  $('calibWeight').disabled = /median/.test(settings.calibCombine);
   els.calibOn.checked = settings.calibOn;
 }
 els.calibCombine.addEventListener('change', () => { settings.calibCombine = els.calibCombine.value; saveSettings(); showCalibSettings(); syncCalib(); });
 els.calibFlatNorm.addEventListener('change', () => { settings.calibFlatNorm = els.calibFlatNorm.value; saveSettings(); syncCalib(); });
-els.calibScale.addEventListener('change', () => { settings.calibScale = els.calibScale.value; saveSettings(); });
-$('calibWeight').addEventListener('change', () => { settings.calibWeight = $('calibWeight').value; saveSettings(); });
 els.calibOn.addEventListener('change', () => { settings.calibOn = els.calibOn.checked; saveSettings(); syncCalib(); });
 els.calibSigma.addEventListener('change', () => {
   const v = SCHEMA.calibSigma[0].check(Number(els.calibSigma.value));

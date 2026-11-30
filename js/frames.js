@@ -58,6 +58,18 @@ function keptVariance(w, lo, hi, median) {
   return (s / (k * k)) * (median && k > 2 ? Math.PI / 2 : 1);
 }
 
+/** The weighted mean of v[i] for the kept i, with its variance Σwt²σ²/(Σwt)² when the variances w are given. */
+function weightedMean(v, wt, w, lo, hi, keep = null) {
+  let s = 0, sw = 0, sv = 0;
+  for (let i = lo; i < hi; i++) {
+    if (keep && !keep[i]) continue;
+    s += wt[i] * v[i]; sw += wt[i];
+    if (w) sv += wt[i] * wt[i] * w[i];
+  }
+  const kept = keep ? keep.subarray(lo, hi).reduce((a, b) => a + b, 0) : hi - lo;
+  return { value: sw > 0 ? s / sw : NaN, kept, ...(w ? { variance: sw > 0 ? sv / (sw * sw) : NaN } : {}) };
+}
+
 /** Median of the first n (sorted) entries. */
 function sortedMedian(v, lo, hi) {
   const n = hi - lo;
@@ -70,8 +82,9 @@ function sortedMedian(v, lo, hi) {
  * Non-finite values must already have been left out.
  * @param {Float32Array} v
  * @param {number} n
- * @param {string} method  a key of COMBINE_METHODS
- * @param {{sigma?: number, low?: number, high?: number, iterations?: number, noise?: number, dev?: Float32Array, w?: Float32Array, wt?: Float32Array}} [opts]
+ * @param {string} method  a key of COMBINE_METHODS, or 'sum'
+ * @param {{sigma?: number, low?: number, high?: number, iterations?: number, noise?: number, dev?: Float32Array, w?: Float32Array, wt?: Float32Array, frames?: number}} [opts]
+ *   frames: for 'sum', the number of frames (the sum is the mean of the n values present times it)
  *   wt: a weight for each value (reordered with v): the mean methods give the weighted mean of the values kept; the medians are not weighted
  *   noise: the typical σ of one value (see {@link stripNoise}); clipping uses at least this;
  *   w: the variance of each value (reordered with v): the result then has the variance of the combined value
@@ -80,8 +93,15 @@ function sortedMedian(v, lo, hi) {
 export function combineValues(v, n, method, opts = {}) {
   const w = opts.w ?? null, wt = opts.wt ?? null;
   if (n === 0) return { value: NaN, kept: 0, variance: NaN };
+  if (method === 'sum') {
+    // The mean times the number of frames, so a blank value doesn't lower the sum (as Mira MX's Sum)
+    const total = opts.frames ?? n;
+    let s = 0, sv = 0;
+    for (let i = 0; i < n; i++) { s += v[i]; if (w) sv += w[i]; }
+    return { value: (s / n) * total, kept: n, ...(w ? { variance: (sv / (n * n)) * total * total } : {}) };
+  }
   if (method === 'mean') {
-    if (wt) { let s = 0, sw = 0; for (let i = 0; i < n; i++) { s += wt[i] * v[i]; sw += wt[i]; } return { value: sw > 0 ? s / sw : NaN, kept: n }; }
+    if (wt) return weightedMean(v, wt, w, 0, n);
     let s = 0;
     for (let i = 0; i < n; i++) s += v[i];
     return { value: s / n, kept: n, ...(w ? { variance: keptVariance(w, 0, n, false) } : {}) };
@@ -92,7 +112,7 @@ export function combineValues(v, n, method, opts = {}) {
     const work = opts.work && opts.work.length >= n ? opts.work : new Float64Array(n);
     const noise = opts.noise > 0 ? opts.noise : 0;
     const kept = method === 'winsorized' ? winsorizedClip(v, n, keep, work, { k: opts.sigma ?? 3, floor: noise }) : esdReject(v, n, keep, { alpha: 0.05, maxFrac: 0.3, floor: noise });
-    if (wt) { let s = 0, sw = 0; for (let i = 0; i < n; i++) if (keep[i]) { s += wt[i] * v[i]; sw += wt[i]; } return { value: sw > 0 ? s / sw : NaN, kept }; }
+    if (wt) return weightedMean(v, wt, w, 0, n, keep);
     let s = 0, sv = 0;
     for (let i = 0; i < n; i++) if (keep[i]) { s += v[i]; if (w) sv += w[i]; }
     return { value: kept ? s / kept : NaN, kept, ...(w ? { variance: kept ? sv / (kept * kept) : NaN } : {}) };
@@ -134,7 +154,7 @@ export function combineValues(v, n, method, opts = {}) {
   }
   const vr = w ? { variance: keptVariance(w, lo, hi, method === 'clipped-median') } : {};
   if (method === 'clipped-median') return { value: sortedMedian(v, lo, hi), kept: hi - lo, ...vr };
-  if (wt) { let s = 0, sw = 0; for (let i = lo; i < hi; i++) { s += wt[i] * v[i]; sw += wt[i]; } return { value: sw > 0 ? s / sw : NaN, kept: hi - lo }; }
+  if (wt) return weightedMean(v, wt, w, lo, hi);
   let s = 0;
   for (let i = lo; i < hi; i++) s += v[i];
   return { value: s / (hi - lo), kept: hi - lo, ...vr };

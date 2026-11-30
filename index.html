@@ -470,12 +470,29 @@
 
       <section class="panel" id="combinePanel" data-tab="process">
         <h2>Combine frames</h2>
+        <p class="panel-hint">Combines exposures of one target, arcs, or calibration frames, pixel by pixel, into one frame with less noise, as Mira MX's Combine does. The frames are read a band of rows at a time, so a long series of large frames need not fit in memory.</p>
         <div class="field-row">
-          <label class="field" title="Make the frames match before combining them: by their exposure times (EXPTIME), or by their medians (changing sky or lamp)"><span>Scale by</span><select id="calibScale"><option value="none">None</option><option value="exposure">Exposure time</option><option value="median">Median</option></select></label>
-          <label class="field" title="For the mean methods (Mean, Sigma-clipped mean, Winsorized, Generalized ESD): each frame counts in proportion to its exposure time, or to 1/σ² of its noise, so a short or noisy frame adds less noise. The medians are not weighted."><span>Weight by</span><select id="calibWeight"><option value="none">None</option><option value="exposure">Exposure time</option><option value="noise">Inverse noise variance</option></select></label>
+          <label class="field" title="How the values of each pixel are combined. The rejecting methods (sigma-clipped mean, winsorized, generalized ESD) leave out cosmic rays and other outliers and average the rest, keeping most of a mean's low noise; Sum keeps the total counts"><span>Combine by</span><select id="combineMethod"></select></label>
+          <label class="field narrow-field" title="Values further than this many σ from the pixel's median are left out (sigma-clipped and winsorized; σ is never less than the frames' own noise)"><span>Clip (σ)</span><input type="number" id="combineSigma" min="1" max="10" step="0.5" inputmode="decimal"></label>
         </div>
+        <div class="field-row">
+          <label class="field" title="Bring the frames to a common level before combining them, so the values of each pixel differ only by noise: offset each frame's median to the frames' mean level (a changing sky or bias), or scale each by its exposure time (EXPTIME) or by its median (changing lamp or sky brightness)"><span>Normalize</span><select id="combineNorm"></select></label>
+          <label class="field" title="How much each frame counts in the mean methods: equally; by Noise, 1/(scale × σ)², so a noisy or scaled-up frame counts for less (inverse-variance weighting, the least noise a mean can have); or in proportion to its exposure time. The medians and Sum count every frame the same"><span>Weight by</span><select id="combineWeight"></select></label>
+        </div>
+        <label class="check" title="Take the bias and dark off each frame and divide it by the flat, with the masters of FRAME CALIBRATION, before combining (not a frame whose header says it is calibrated already)"><input type="checkbox" id="combineCalib"><span>Calibrate each frame first</span></label>
+        <h3 class="panel-sub">Frames to combine</h3>
+        <div class="combine-list"><table class="combine-table" id="combineTable"><thead><tr><th scope="col"><span class="sr-only">Use</span></th><th scope="col">Frame</th><th scope="col" title="Exposure time (s)">Exp.</th><th scope="col" title="The noise of the frame's middle (1.4826 × its median absolute deviation)">σ</th><th scope="col" title="The weight of the frame in the last combination">Weight</th><th scope="col"><span class="sr-only">Remove</span></th></tr></thead><tbody></tbody></table></div>
         <div class="field-row actions">
-          <button class="btn small" id="combineBtn" type="button" title="Choose frames of the same target to combine (calibrated first when Calibrate the frame is ticked and there are masters), with Combine by, Scale by and Weight by; the result opens as a new frame. Uncompressed FITS files are read a band of rows at a time, so a long series of large frames does not need to fit in memory.">Combine frames…</button>
+          <button class="btn small" id="combineAdd" type="button" title="Add frames from files (FITS, also compressed) to the list">Add frames…</button>
+          <button class="btn small" id="combineAddOpen" type="button" title="Add the 2-D frame open now (as read from its file, before calibration and cleaning)" disabled>Add the frame open</button>
+          <button class="btn small" id="combineCheckAll" type="button" title="Check every frame in the list">Check all</button>
+          <button class="btn small" id="combineClear" type="button" title="Empty the list">Clear</button>
+        </div>
+        <p class="panel-hint" id="combineNote" aria-live="polite"></p>
+        <div class="field-row actions">
+          <button class="btn small primary" id="combineBtn" type="button" title="Combine the checked frames into a new frame, which opens; Save keeps it">Combine</button>
+          <button class="btn small" id="combineFolderBtn" type="button" title="Combine the FITS files of a folder without opening them: the files are grouped by size and FILTER, and each group of two or more is combined into a file in the folder's Combined folder (never replacing one)">Combine files…</button>
+          <button class="btn small" id="combineStop" type="button" title="Stop after the current band" hidden>Stop</button>
         </div>
       </section>
 

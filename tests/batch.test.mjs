@@ -309,3 +309,19 @@ test('the server makes a batch’s files only in a Batch or Script folder beside
   await assert.rejects(createLocalFile('Batch/a.fits', fits, { served }), /full paths/);
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('the server makes FITS files in Masters, Calibrated and Combined folders, inside or above a folder it served', async () => {
+  const os = await import('node:os'), fsp = await import('node:fs/promises');
+  const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'spec-made-'));
+  const night = path.join(root, 'M51');
+  await fsp.mkdir(night);
+  const served = new Set([night]);
+  const fits = Buffer.alloc(2880, 0x20); fits.write('SIMPLE  =                    T', 0, 'latin1');
+  await createLocalFile(path.join(night, 'Combined', 'a-stack3-mean.fits'), fits, { served });
+  await createLocalFile(path.join(root, 'Masters', 'bias_1x1_10x10.fits'), fits, { served }); // above the folder served
+  await createLocalFile(path.join(night, 'Calibrated', 'a.fits'), fits, { served });
+  await assert.rejects(createLocalFile(path.join(night, 'Combined', 'log.txt'), Buffer.from('x'), { served }), /Only FITS files/);
+  await assert.rejects(createLocalFile(path.join(night, 'Combined', 'a-stack3-mean.fits'), fits, { served }), /already there/);
+  await assert.rejects(createLocalFile(path.join(path.dirname(root), 'elsewhere', 'Masters', 'x.fits'), fits, { served }), /beside files/);
+  await fsp.rm(root, { recursive: true, force: true });
+});

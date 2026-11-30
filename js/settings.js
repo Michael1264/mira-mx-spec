@@ -140,8 +140,11 @@ export const SCHEMA = {
   calibCombine: [oneOf(Object.keys(COMBINE_METHODS)), 'median'],
   calibSigma: [number(1, 10), 3],
   calibFlatNorm: [oneOf(['dispersion', 'median']), 'dispersion'],
-  calibScale: [oneOf(['none', 'exposure', 'median']), 'none'],
-  calibWeight: [oneOf(['none', 'exposure', 'noise']), 'none'],
+  combineMethod: [oneOf(['mean', 'median', 'sum', 'clipped-mean', 'winsorized', 'esd']), 'clipped-mean'],
+  combineSigma: [number(1, 10), 3],
+  combineNorm: [oneOf(['none', 'offset', 'exposure', 'median']), 'none'],
+  combineWeight: [oneOf(['none', 'noise', 'exposure']), 'noise'],
+  combineCalib: [bool(), true],
   extractOn: [bool(), true],
   calTrend: [bool(), false],
   calPredict: [bool(), true],
@@ -173,6 +176,9 @@ export function validateSettings(raw) {
     if (k === 'lineGauss') { if (typeof v === 'boolean' && !('lineModel' in raw)) settings.lineModel = v ? 'gaussian' : 'none'; continue; }
     // Before December 2026 Settings was a sidebar tab; it is the gear button now
     if (k === 'sidebarTab' && v === 'settings') { settings.sidebarTab = 'data'; continue; }
+    // Before December 2026 Combine frames used FRAME CALIBRATION's Scale by and Weight by
+    if (k === 'calibScale') { if (['none', 'exposure', 'median'].includes(v) && !('combineNorm' in raw)) settings.combineNorm = v; continue; }
+    if (k === 'calibWeight') { if (['none', 'exposure', 'noise'].includes(v) && !('combineWeight' in raw)) settings.combineWeight = v; continue; }
     const spec = SCHEMA[k];
     if (!spec) { rejected.push(`${k} (not a Mira MX Spec setting)`); continue; }
     const ok = spec[0].check(v);

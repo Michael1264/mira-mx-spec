@@ -51,10 +51,17 @@ export async function readLocalFile(p) {
   return r.arrayBuffer();
 }
 
+/** File sizes learned from the server's Content-Range answers, so reads past the end are not asked for. */
+const knownSizes = new Map();
+
 /** Bytes start … end − 1 of a file, by its path (what there is, past its end). */
 export async function readLocalRange(p, start, end) {
+  const size = knownSizes.get(p);
+  if (size != null) { end = Math.min(end, size); }
   if (end <= start) return new ArrayBuffer(0);
   const r = await fetch(`local-file?path=${encodeURIComponent(p)}`, { headers: { ...HEADERS, Range: `bytes=${start}-${end - 1}` }, cache: 'no-store' });
+  const total = Number((r.headers.get('Content-Range') ?? '').split('/')[1]);
+  if (total >= 0) knownSizes.set(p, total);
   if (r.status === 416) return new ArrayBuffer(0);
   if (!r.ok) throw new Error(r.status === 404 ? 'not found' : (await r.text()) || `error ${r.status}`);
   const buf = await r.arrayBuffer();
@@ -102,6 +109,6 @@ export async function localFileBlob(p) {
 export async function createLocalFile(p, blob) {
   const r = await fetch(`local-create?path=${encodeURIComponent(p)}`, { method: 'POST', headers: HEADERS, body: blob });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || `error ${r.status}`);
+  if (!r.ok) throw Object.assign(new Error(j.error || `error ${r.status}`), { status: r.status });
   return j;
 }

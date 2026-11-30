@@ -59,3 +59,46 @@ test('weights: a weighted mean, by exposure time', async () => {
   assert.ok(Math.abs(r.data[i] - expect) < 1e-3);
   assert.ok(bandRows(100, 4000, 4000) >= 1);
 });
+
+// A float frame with a VARIANCE extension (primary + IMAGE extension)
+function withVariance(d, vv, W, H, extra = []) {
+  const prim = imageFile([], d, [W, H], { keep: false, extra: [['EXTEND', true, ''], ...extra] });
+  const c = (k, v) => (k.padEnd(8) + '= ' + (typeof v === 'string' ? `'${v.padEnd(8)}'` : String(v)).padStart(20)).padEnd(80);
+  const cards = [c('XTENSION', 'IMAGE'), c('BITPIX', -32), c('NAXIS', 2), c('NAXIS1', W), c('NAXIS2', H), c('PCOUNT', 0), c('GCOUNT', 1), c('EXTNAME', 'VARIANCE'), 'END'.padEnd(80)].join('');
+  const hlen = Math.ceil(cards.length / 2880) * 2880, ext = new Uint8Array(hlen + Math.ceil((W * H * 4) / 2880) * 2880);
+  ext.set(new TextEncoder().encode(cards.padEnd(hlen)));
+  const view = new DataView(ext.buffer, hlen);
+  for (let i = 0; i < W * H; i++) view.setFloat32(i * 4, vv[i], false);
+  const out = new Uint8Array(prim.length + ext.length); out.set(prim); out.set(ext, prim.length);
+  return out;
+}
+
+test('Sum, offsets, noise weights and the variance of the result', async () => {
+  const { combinedCards, stackName, groupFrames } = await import('../js/combine-files.js');
+  const W = 6, H = 4, N = W * H;
+  const levels = [100, 110, 120], sig2 = [4, 9, 16];
+  const fs = levels.map((L, k) => {
+    const d = new Float32Array(N).map((_, i) => L + (i % 3)), vv = new Float32Array(N).fill(sig2[k]);
+    return { d, bytes: withVariance(d, vv, W, H, [['EXPTIME', 10, ''], ['FILTER', 'R', '']]), name: `s${k}.fits` };
+  });
+  const src = await Promise.all(fs.map((f) => openFitsSource(memSource(f.bytes, f.name))));
+  assert.ok(src.every((f) => f.variance), 'the VARIANCE extension is found');
+  // Sum: the values and the variances add
+  let r = await combineBands(src, { method: 'sum' });
+  assert.ok(Math.abs(r.data[4] - (330 + 3 * (4 % 3))) < 1e-3);
+  assert.ok(Math.abs(r.variance[4] - 29) < 1e-3);
+  // Offset to one level: every frame moved to the mean median (110)
+  r = await combineBands(src, { method: 'mean', normalize: 'offset' });
+  assert.deepEqual(r.offsets.map((x) => +x.toFixed(3)), [10, 0, -10]);
+  assert.ok(Math.abs(r.data[0] - 110) < 1e-3);
+  assert.ok(Math.abs(r.variance[0] - 29 / 9) < 1e-4, 'the mean of three: Σσ²/9');
+  // Weighted mean: Σw²σ²/(Σw)²
+  r = await combineBands(src, { method: 'mean', weight: 'exposure' });
+  assert.ok(Math.abs(r.variance[0] - 29 / 9) < 1e-4);
+  const cards = combinedCards(src, r, { method: 'mean', normalize: 'none', weight: 'exposure' });
+  const get = (k) => cards.extra.find((c) => c[0] === k)?.[1];
+  assert.equal(get('NCOMBINE'), 3); assert.equal(get('STACKCMB'), 'mean'); assert.equal(get('TOTEXP'), 30); assert.equal(get('EXPTIME'), 10);
+  assert.ok(cards.history.some((h) => /^Frame 2: s1\.fits \(weight 1\)$/.test(h)));
+  assert.equal(stackName('m51_001.fits.gz', 5, 'esd'), 'm51_001-stack5-esd.fits');
+  assert.equal(groupFrames(src).length, 1);
+});
