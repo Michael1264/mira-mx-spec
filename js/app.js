@@ -29,6 +29,10 @@ import { STRETCHES } from './stretch.js';
 import { COLORMAPS } from './colormaps.js';
 import { inkColor, printSheet, fillSheet } from './print.js';
 import { FrameView, fractionalIndex } from './frame-view.js';
+import {
+  frameXY, rowValues, columnValues, pixelTable, pixelTableText, PIXEL_TABLE_SIZES, regionHistogram, regionHistogramText,
+  REGION_WIDTHS, REGION_SCALES, MAGNIFIER_FACTORS, MAGNIFIER_SIZES, drawLinePlot, drawRegionHistogram,
+} from './frame-inspect.js';
 import { SMOOTHERS, smooth, oddWidth } from './smooth.js';
 import { spectrumToCSV, spectrumToFITS, safeFileName, saveAllNames, fitsUnit } from './export.js';
 import { fitContinuum, measureLine, velocity, C_KMS, REST_LINES, measurementsToCSV } from './measure.js';
@@ -588,7 +592,7 @@ function showNothing() {
   frameView.setFrame(null);
   els.stage.classList.remove('with-frame');
   els.framePane.hidden = true;
-  for (const p of [$('cubePanel'), $('framePanel'), els.infoPanel, els.extractPanel, $('calibFrameBox'), $('pmPanel'), els.crPanel, els.arithPanel, els.calPanel, els.smoothPanel, els.centroidPanel, els.contPanel, els.linePanel, els.displayPanel, els.overlayPanel, els.printPanel, $('kwplotPanel')]) p.hidden = true;
+  for (const p of [$('cubePanel'), $('framePanel'), els.infoPanel, els.extractPanel, $('calibFrameBox'), $('pmPanel'), els.crPanel, els.arithPanel, els.calPanel, els.smoothPanel, els.centroidPanel, els.contPanel, els.linePanel, els.displayPanel, els.overlayPanel, els.printPanel, $('kwplotPanel'), $('inspectPanel')]) p.hidden = true;
   $('cubeFrom').value = $('cubeTo').value = '';
   els.extractBtn.disabled = true;
   lastOverlay = null;
@@ -744,7 +748,7 @@ function selectSource(src, keepView = false) {
       state.viewFrame = arcRectFrame() ?? state.frame;
       frameView.setFrame(state.viewFrame);
       els.extractPanel.hidden = false;
-      $('framePanel').hidden = false;
+      $('framePanel').hidden = $('inspectPanel').hidden = false;
       els.crPanel.hidden = false;
       $('calibFrameBox').hidden = els.arithPanel.hidden = $('pmPanel').hidden = false;
       $('combineAddOpen').disabled = false;
@@ -760,8 +764,9 @@ function selectSource(src, keepView = false) {
       els.stage.classList.remove('with-frame');
       els.framePane.hidden = true;
       els.extractPanel.hidden = true;
-      $('framePanel').hidden = true;
+      $('framePanel').hidden = $('inspectPanel').hidden = true;
       els.crPanel.hidden = true;
+      clearInspection();
       $('calibFrameBox').hidden = els.arithPanel.hidden = $('pmPanel').hidden = true;
       $('combineAddOpen').disabled = true;
       frameView.setCosmicMarks(null); frameView.setBadPixels(null);
@@ -3447,7 +3452,7 @@ frameView.onClick = (p) => {
 };
 
 frameView.onHover = (p) => {
-  if (p) showSlitProfile(p.disp);
+  if (p) { showSlitProfile(p.disp); inspectAt(p); }
   if (!p) { setStatus(state.fileName || 'Ready'); return; }
   const f = state.frame;
   const [x, y] = f.dispAxis === 1 ? [p.disp + 1, p.spat + 1] : [p.spat + 1, p.disp + 1];
@@ -3463,19 +3468,66 @@ for (const [k, v] of Object.entries(COLORMAPS)) $('frameColormap').add(new Optio
 function showFrameSettings() {
   $('frameScale').value = settings.frameScale; $('frameStretch').value = settings.frameStretch;
   $('frameColormap').value = settings.frameColormap; $('frameInvert').checked = settings.frameInvert;
+  $('frameBoost').checked = settings.frameBoost; $('frameStretch').disabled = settings.frameBoost;
   $('frameProfileOn').checked = settings.frameProfile; $('frameProfile').hidden = !settings.frameProfile;
-  frameView.setDisplay({ scale: settings.frameScale, stretch: settings.frameStretch, colormap: settings.frameColormap, invert: settings.frameInvert });
+  showFrameAdjust();
+  frameView.setDisplay({ scale: settings.frameScale, stretch: settings.frameStretch, colormap: settings.frameColormap, invert: settings.frameInvert, boost: settings.frameBoost, contrast: settings.frameContrast, brightness: settings.frameBrightness });
 }
-for (const id of ['frameScale', 'frameStretch', 'frameColormap', 'frameInvert', 'frameProfileOn']) {
+/** The contrast and brightness controls, and Mouse adjust, as the settings have them. */
+function showFrameAdjust() {
+  $('frameContrast').value = Math.min(5, settings.frameContrast); $('frameContrastNum').value = settings.frameContrast;
+  $('frameBrightness').value = settings.frameBrightness; $('frameBrightnessNum').value = settings.frameBrightness;
+  $('frameMouseAdjust').checked = settings.frameMouseAdjust;
+  frameView.mouseAdjust = settings.frameMouseAdjust;
+  els.framePane.classList.toggle('mouse-adjust', settings.frameMouseAdjust);
+}
+for (const id of ['frameScale', 'frameStretch', 'frameColormap', 'frameInvert', 'frameBoost', 'frameProfileOn']) {
   $(id).addEventListener('change', () => {
     settings.frameScale = $('frameScale').value; settings.frameStretch = $('frameStretch').value;
     settings.frameColormap = $('frameColormap').value; settings.frameInvert = $('frameInvert').checked;
+    settings.frameBoost = $('frameBoost').checked;
     settings.frameProfile = $('frameProfileOn').checked;
     saveSettings();
     showFrameSettings();
     showSlitProfile();
+    if (magnifierOpen()) drawMagnifier();
   });
 }
+let adjustFrame = 0;
+/** Set the contrast and brightness of the frame (clamped), redrawing it once per animation frame while they change. */
+function setFrameAdjust(contrast, brightness, save = true) {
+  if (Number.isFinite(contrast)) settings.frameContrast = Math.min(10, Math.max(0, contrast));
+  if (Number.isFinite(brightness)) settings.frameBrightness = Math.min(1, Math.max(-1, brightness));
+  showFrameAdjust();
+  if (save) saveSettings();
+  if (adjustFrame) return;
+  adjustFrame = requestAnimationFrame(() => {
+    adjustFrame = 0;
+    frameView.setDisplay({ contrast: settings.frameContrast, brightness: settings.frameBrightness });
+    if (magnifierOpen()) drawMagnifier();
+  });
+}
+$('frameContrast').addEventListener('input', () => setFrameAdjust(Number($('frameContrast').value), NaN));
+$('frameBrightness').addEventListener('input', () => setFrameAdjust(NaN, Number($('frameBrightness').value)));
+$('frameContrastNum').addEventListener('change', () => setFrameAdjust(Number($('frameContrastNum').value), NaN));
+$('frameBrightnessNum').addEventListener('change', () => setFrameAdjust(NaN, Number($('frameBrightnessNum').value)));
+$('frameAdjustReset').addEventListener('click', () => { setFrameAdjust(1, 0); setStatus('Frame contrast 1, brightness 0'); });
+function setMouseAdjust(on) {
+  settings.frameMouseAdjust = on;
+  saveSettings();
+  showFrameAdjust();
+  setStatus(on ? 'Mouse adjust is on: drag on the frame to change the contrast (up and down) and the brightness (left and right); B turns it off' : 'Mouse adjust is off: drag with the right button to change the contrast and brightness');
+}
+$('frameMouseAdjust').addEventListener('change', () => setMouseAdjust($('frameMouseAdjust').checked));
+let adjustHud = null;
+frameView.onAdjust = ({ contrast, brightness, done }) => {
+  setFrameAdjust(contrast, brightness, !!done);
+  if (!adjustHud) { adjustHud = document.createElement('div'); adjustHud.className = 'adjust-hud'; els.framePane.append(adjustHud); }
+  adjustHud.textContent = `contrast ${settings.frameContrast.toFixed(2)} · brightness ${settings.frameBrightness >= 0 ? '+' : ''}${settings.frameBrightness.toFixed(2)}`;
+  adjustHud.hidden = false;
+  clearTimeout(adjustHud.timer);
+  if (done) adjustHud.timer = setTimeout(() => { adjustHud.hidden = true; }, 900);
+};
 showFrameSettings();
 
 var profileColumn = null; // (var: read before this point at start-up) the column the slit profile shows (null: the middle)
@@ -3492,6 +3544,194 @@ function showSlitProfile(disp = profileColumn) {
   drawSlitProfile($('frameProfile'), p, marks);
 }
 new ResizeObserver(() => showSlitProfile()).observe($('frameProfile'));
+
+// ---------------------------------------------------------------------------
+// FRAME INSPECTION (from Mira MX): row and column plots, pixel table, magnifier and region histogram of the frame shown
+
+for (const n of PIXEL_TABLE_SIZES) $('inspectTableSize').add(new Option(`${n} × ${n}`, n));
+for (const n of MAGNIFIER_FACTORS) $('inspectMagZoom').add(new Option(`${n}×`, n));
+for (const [k, [label]] of Object.entries(MAGNIFIER_SIZES)) $('inspectMagSize').add(new Option(label, k));
+for (const n of REGION_WIDTHS) $('inspectHistWidth').add(new Option(`${n} × ${n}`, n));
+for (const [k, v] of Object.entries(REGION_SCALES)) $('inspectHistScale').add(new Option(v, k));
+const INSPECT_CONTROLS = {
+  inspectRowcol: 'inspectRowcol', inspectRowcolLog: 'inspectRowcolLog', inspectTableOn: 'inspectTable', inspectMag: 'inspectMag',
+  inspectHist: 'inspectHist', inspectInSidebar: 'inspectInSidebar',
+};
+const INSPECT_CHOICES = {
+  inspectRowcolStep: ['inspectRowcolStep', String], inspectTableSize: ['inspectTableSize', Number], inspectMagZoom: ['inspectMagZoom', Number],
+  inspectMagSize: ['inspectMagSize', String], inspectHistWidth: ['inspectHistWidth', Number], inspectHistScale: ['inspectHistScale', String],
+};
+/** The pixel last inspected, in the frame view's dispersion and spatial pixels (kept when the mouse leaves the frame). */
+let inspectPixel = null;
+let inspectNow = { table: null, hist: null };
+let inspectHome = null; // where the card sits over the plot
+
+function showInspectSettings() {
+  for (const [id, key] of Object.entries(INSPECT_CONTROLS)) $(id).checked = settings[key];
+  for (const [id, [key]] of Object.entries(INSPECT_CHOICES)) $(id).value = String(settings[key]);
+  if (!REGION_WIDTHS.includes(settings.inspectHistWidth)) $('inspectHistWidth').value = '25';
+  if (!PIXEL_TABLE_SIZES.includes(settings.inspectTableSize)) $('inspectTableSize').value = '5';
+  for (const [on, ids] of [['inspectRowcol', ['inspectRowcolLog', 'inspectRowcolStep']], ['inspectTable', ['inspectTableSize']], ['inspectMag', ['inspectMagZoom', 'inspectMagSize']], ['inspectHist', ['inspectHistWidth', 'inspectHistScale']]]) {
+    for (const id of ids) $(id).disabled = !settings[on];
+  }
+  placeInspectCard();
+  if (!settings.inspectMag) hideMagnifier();
+}
+const inspectOn = () => settings.inspectRowcol || settings.inspectTable || settings.inspectHist;
+function placeInspectCard() {
+  const card = $('inspectCard'), slot = $('inspectCardSlot');
+  inspectHome ??= { parent: card.parentNode, next: card.nextSibling };
+  const home = inspectHome;
+  if (settings.inspectInSidebar && card.parentNode !== slot) slot.append(card);
+  else if (!settings.inspectInSidebar && card.parentNode !== home.parent) home.parent.insertBefore(card, home.next);
+  card.classList.toggle('docked', !!settings.inspectInSidebar);
+  card.hidden = !(inspectOn() && state.viewFrame);
+  $('inspectRowcolPart').hidden = !settings.inspectRowcol;
+  $('inspectTablePart').hidden = !settings.inspectTable;
+  $('inspectHistPart').hidden = !settings.inspectHist;
+}
+for (const [id, key] of Object.entries(INSPECT_CONTROLS)) {
+  $(id).addEventListener('change', () => { settings[key] = $(id).checked; saveSettings(); showInspectSettings(); redrawInspection(); });
+}
+for (const [id, [key, conv]] of Object.entries(INSPECT_CHOICES)) {
+  $(id).addEventListener('change', () => { settings[key] = conv($(id).value); saveSettings(); showInspectSettings(); redrawInspection(); });
+}
+$('inspectClose').addEventListener('click', () => {
+  settings.inspectRowcol = settings.inspectTable = settings.inspectHist = false;
+  saveSettings(); showInspectSettings(); redrawInspection();
+});
+
+/** Inspect the frame at a pixel under the mouse ({disp, spat}). */
+function inspectAt(p) {
+  inspectPixel = { d: p.disp, s: p.spat };
+  redrawInspection();
+}
+function clearInspection() {
+  inspectPixel = null; inspectNow = { table: null, hist: null };
+  frameView.setRegionBox(null);
+  hideMagnifier();
+  placeInspectCard();
+}
+function redrawInspection() {
+  const f = frameView.frame;
+  placeInspectCard();
+  if (!f || !settings.inspectHist) frameView.setRegionBox(null);
+  if (!f || !inspectOn()) return;
+  const nD = frameView.nDisp, nS = frameView.nSpat;
+  const at = inspectPixel && inspectPixel.d < nD && inspectPixel.s < nS ? inspectPixel : null;
+  $('inspectHint').hidden = !!at;
+  if (!at) {
+    $('inspectTitle').textContent = 'Frame pixel';
+    for (const id of ['inspectRowPlot', 'inspectColPlot', 'inspectHistPlot']) drawLinePlot($(id), null);
+    $('inspectTable').replaceChildren(); $('inspectHistStats').replaceChildren();
+    inspectNow = { table: null, hist: null };
+    return;
+  }
+  const { d, s } = at;
+  const { x, y } = frameXY(f, d, s);
+  const v = f.data[y * f.width + x];
+  $('inspectTitle').textContent = `X ${x + 1}, Y ${y + 1} · ${fmt(v)}`;
+  if (settings.inspectRowcol) {
+    const cols = frameView.cols ?? { from: 0, to: nD };
+    const from = Math.max(0, Math.floor(cols.from)), to = Math.min(nD - 1, Math.ceil(cols.to) - 1);
+    const o = { log: settings.inspectRowcolLog, step: settings.inspectRowcolStep === 'step', format: fmt };
+    const axisName = (dsp) => (f.dispAxis === 1) === dsp ? 'X' : 'Y';
+    drawLinePlot($('inspectRowPlot'), rowValues(f, s, from, to), { ...o, marker: d, label: `Along the dispersion at ${axisName(false)} ${(f.dispAxis === 1 ? y : x) + 1}` });
+    drawLinePlot($('inspectColPlot'), columnValues(f, d), { ...o, marker: s, label: `Across the slit at ${axisName(true)} ${(f.dispAxis === 1 ? x : y) + 1}` });
+  }
+  if (settings.inspectTable) {
+    const t = pixelTable(f, x, y, settings.inspectTableSize);
+    inspectNow.table = t;
+    const head = document.createElement('tr');
+    head.append(Object.assign(document.createElement('th'), { textContent: 'y \\ x' }), ...t.columns.map((c) => Object.assign(document.createElement('th'), { textContent: c + 1 })));
+    const rows = t.rows.map((r) => {
+      const tr = document.createElement('tr');
+      tr.append(Object.assign(document.createElement('th'), { textContent: r.y + 1 }));
+      for (const c of r.cells) {
+        const td = document.createElement('td');
+        td.textContent = !c.inside ? '' : fmt(c.value);
+        if (c.x === t.x && r.y === t.y) td.className = 'center';
+        tr.append(td);
+      }
+      return tr;
+    });
+    $('inspectTable').replaceChildren(head, ...rows);
+  }
+  if (settings.inspectHist) {
+    const n = REGION_WIDTHS.includes(settings.inspectHistWidth) ? settings.inspectHistWidth : 25;
+    const h = regionHistogram(f, x, y, n);
+    inspectNow.hist = h;
+    const ds0 = f.dispAxis === 1 ? { d0: h.x0, s0: h.y0 } : { d0: h.y0, s0: h.x0 };
+    frameView.setRegionBox({ ...ds0, n });
+    $('inspectHistTitle').textContent = `Region ${n} × ${n}`;
+    drawRegionHistogram($('inspectHistPlot'), h, settings.inspectHistScale === 'log');
+    const st = h.stats, dl = $('inspectHistStats');
+    const items = [['Mean', st.mean], ['Median', st.median], ['Std dev', st.std], ['Pixels', st.n], ['Min', st.min], ['Max', st.max]];
+    dl.replaceChildren(...items.flatMap(([k, val]) => [Object.assign(document.createElement('dt'), { textContent: k }), Object.assign(document.createElement('dd'), { textContent: k === 'Pixels' ? String(val) : fmt(val) })]));
+  }
+}
+const copyText = (text, what) => navigator.clipboard?.writeText(text).then(() => setStatus(`Copied the ${what} (tab-separated, ready to paste into a spreadsheet)`), () => setStatus('Could not copy to the clipboard', true));
+$('inspectTableCopy').addEventListener('click', () => { if (inspectNow.table) copyText(pixelTableText(inspectNow.table, fmt), 'pixel table'); });
+$('inspectHistCopy').addEventListener('click', () => { if (inspectNow.hist) copyText(regionHistogramText(inspectNow.hist, fmt), 'region histogram'); });
+
+// The magnifier: a loupe that follows the mouse over the frame
+const loupe = document.createElement('canvas');
+loupe.className = 'magnifier';
+loupe.hidden = true;
+loupe.setAttribute('aria-hidden', 'true');
+document.body.append(loupe);
+let loupeAt = null; // {clientX, clientY, x, y}: the mouse, and where it is in the frame canvas
+const magnifierOpen = () => settings.inspectMag && !loupe.hidden;
+function hideMagnifier() { loupe.hidden = true; loupeAt = null; }
+frameView.onPointer = (e) => {
+  if (!e || !settings.inspectMag || !frameView.image) { hideMagnifier(); return; }
+  const r = $('frameCanvas').getBoundingClientRect(), a = frameView.area;
+  const x = e.clientX - r.left, y = e.clientY - r.top;
+  if (x < a.x || x > a.x + a.w || y < a.y || y > a.y + a.h) { hideMagnifier(); return; }
+  loupeAt = { clientX: e.clientX, clientY: e.clientY, x, y };
+  loupe.hidden = false;
+  drawMagnifier();
+};
+function drawMagnifier() {
+  if (!loupeAt || !frameView.image) return;
+  const size = (MAGNIFIER_SIZES[settings.inspectMagSize] ?? MAGNIFIER_SIZES.m)[1];
+  const zoom = settings.inspectMagZoom;
+  const dpr = window.devicePixelRatio || 1;
+  if (loupe.width !== Math.round(size * dpr)) { loupe.width = loupe.height = Math.round(size * dpr); }
+  loupe.style.width = loupe.style.height = `${size}px`;
+  // Beside the mouse, kept on the screen
+  let left = loupeAt.clientX + 24, top = loupeAt.clientY - size - 16;
+  if (left + size > window.innerWidth - 4) left = loupeAt.clientX - size - 24;
+  if (top < 4) top = loupeAt.clientY + 24;
+  loupe.style.left = `${Math.max(4, left)}px`; loupe.style.top = `${Math.max(4, Math.min(window.innerHeight - size - 4, top))}px`;
+  const g = loupe.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.imageSmoothingEnabled = false;
+  g.fillStyle = '#000'; g.fillRect(0, 0, size, size);
+  const a = frameView.area, cols = frameView.cols ?? { from: 0, to: frameView.nDisp };
+  const { sx, sy } = frameView.pixelScale;
+  const nS = frameView.nSpat;
+  // The frame point under the mouse (fractional pixels: dispersion from the left, image rows from the top)
+  const fd = cols.from + ((loupeAt.x - a.x) / a.w) * (cols.to - cols.from);
+  const fr = ((loupeAt.y - a.y) / a.h) * nS;
+  const zx = sx * zoom, zy = sy * zoom; // loupe pixels per frame pixel
+  g.drawImage(frameView.image, 0, 0, frameView.nDisp, nS, size / 2 - fd * zx, size / 2 - fr * zy, frameView.nDisp * zx, nS * zy);
+  // Outline the pixel under the mouse
+  const d = Math.floor(fd), r = Math.floor(fr);
+  const px = size / 2 + (d - fd) * zx, py = size / 2 + (r - fr) * zy;
+  g.strokeStyle = 'rgba(0,0,0,0.8)'; g.lineWidth = 3; g.strokeRect(px, py, zx, zy);
+  g.strokeStyle = '#ffbe50'; g.lineWidth = 1.2; g.strokeRect(px, py, zx, zy);
+  g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(0, size - 16, size, 16);
+  g.fillStyle = '#dde3ee'; g.font = '10px system-ui, sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'center';
+  g.fillText(`${zoom}×`, size / 2, size - 8);
+}
+/** A new frame (or a change of the columns in view): show the same pixel if it is still on the frame. */
+frameView.onFrame = (isNew) => {
+  if (isNew && inspectPixel && (inspectPixel.d >= frameView.nDisp || inspectPixel.s >= frameView.nSpat)) inspectPixel = null;
+  if (isNew) hideMagnifier();
+  redrawInspection();
+};
+showInspectSettings();
 
 /** Turn or mirror the 2-D frame shown, in its file (not saved yet: Save writes it). */
 function turnFrame(op) {
@@ -5236,6 +5476,7 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'y' || k === 'Y') plot.fitY();
   else if (k === 'h' || k === 'H') showHeader();
   else if (k === 'p' || k === 'P') pinCurrent();
+  else if ((k === 'b' || k === 'B') && state.viewFrame) setMouseAdjust(!settings.frameMouseAdjust);
   else if (k === 'o' || k === 'O') online.toggle();
   else if (k === 'x' || k === 'X') setCursorReadout(!settings.cursorReadout);
   else if (k === 'c' || k === 'C') cycleCursorColor();

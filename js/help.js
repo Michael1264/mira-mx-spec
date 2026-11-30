@@ -24,6 +24,7 @@ export const HELP_TOPICS = {
   infoPanel: 'The SPECTRUM section',
   displayPanel: 'Display',
   framePanel: 'The FRAME DISPLAY section',
+  inspectPanel: 'The FRAME INSPECTION section',
   overlayPanel: '7. Comparing spectra',
   printPanel: 'Printing and exporting the plot',
   cursorReadoutPanel: 'The cursor readout',

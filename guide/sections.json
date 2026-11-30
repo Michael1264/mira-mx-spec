@@ -120,7 +120,9 @@
   "Trademarks": "appendix-c-acknowledgments.html#trademarks",
   "Moment maps": "09-tables-and-ifu-cubes.html#moment-maps",
   "The Frame calibration window": "10-working-with-2-d-frames.html#the-frame-calibration-window",
-  "Calibrating the open frame": "10-working-with-2-d-frames.html#calibrating-the-open-frame"
+  "Calibrating the open frame": "10-working-with-2-d-frames.html#calibrating-the-open-frame",
+  "Contrast and brightness by mouse": "10-working-with-2-d-frames.html#contrast-and-brightness-by-mouse",
+  "The FRAME INSPECTION section": "10-working-with-2-d-frames.html#the-frame-inspection-section"
  },
  "chapters": {
   "1. Introduction": "01-introduction.html",

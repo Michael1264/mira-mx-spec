@@ -122,6 +122,23 @@
           <canvas id="kwCanvas" class="kw-canvas"></canvas>
           <p class="kw-hover" id="kwHover" aria-live="polite">Point at a value to see it.</p>
         </div>
+        <div class="cursor-card inspect-card" id="inspectCard" hidden>
+          <div class="region-head"><span class="region-title mono" id="inspectTitle">Frame pixel</span><button class="btn small" id="inspectClose" type="button" title="Turn off every frame inspection tool" aria-label="Close">✕</button></div>
+          <div class="inspect-part" id="inspectRowcolPart" hidden>
+            <canvas class="inspect-plot" id="inspectRowPlot" aria-label="Values along the row under the mouse"></canvas>
+            <canvas class="inspect-plot" id="inspectColPlot" aria-label="Values across the slit at the column under the mouse"></canvas>
+          </div>
+          <div class="inspect-part" id="inspectTablePart" hidden>
+            <div class="inspect-part-head"><span>Pixel values</span><button class="btn small" id="inspectTableCopy" type="button" title="Copy the table as tab-separated text, to paste into a spreadsheet">Copy</button></div>
+            <table class="pixel-table mono" id="inspectTable"></table>
+          </div>
+          <div class="inspect-part" id="inspectHistPart" hidden>
+            <div class="inspect-part-head"><span id="inspectHistTitle">Region</span><button class="btn small" id="inspectHistCopy" type="button" title="Copy the statistics and the bins as tab-separated text">Copy</button></div>
+            <canvas class="inspect-plot" id="inspectHistPlot" aria-label="Histogram of the values in the square around the mouse"></canvas>
+            <dl class="kv mono" id="inspectHistStats"></dl>
+          </div>
+          <p class="inspect-hint" id="inspectHint">Point at the frame to see its values.</p>
+        </div>
         <div class="phot-card line-card" id="lineCard" hidden>
           <div class="region-head">
             <button class="btn icon card-fold" id="lineFold" type="button" aria-expanded="true" title="Fold the card to its latest line, or unfold it to show every line">▾</button><span class="region-title" id="lineCardTitle">Line measurements</span>
@@ -703,6 +720,17 @@
         <div class="field-row">
           <label class="field" title="The colors of the frame"><span>Color map</span><select id="frameColormap"></select></label>
           <label class="check frame-invert" title="Swap dark and light"><input type="checkbox" id="frameInvert"><span>Invert</span></label>
+          <label class="check frame-invert" title="Histogram equalization: spread the values evenly over the brightness, so faint sky lines and the trace both show; the stretch is not used while it is on"><input type="checkbox" id="frameBoost"><span>Boost</span></label>
+        </div>
+        <div class="slider-row" title="Contrast of the color map: above 1 steepens it, below 1 flattens it">
+          <span>Contrast</span><input type="range" id="frameContrast" min="0" max="5" step="0.05" value="1"><input type="number" id="frameContrastNum" min="0" max="10" step="0.05" value="1">
+        </div>
+        <div class="slider-row" title="Brightness of the color map: moves it lighter or darker">
+          <span>Brightness</span><input type="range" id="frameBrightness" min="-1" max="1" step="0.01" value="0"><input type="number" id="frameBrightnessNum" min="-1" max="1" step="0.01" value="0">
+        </div>
+        <div class="field-row actions">
+          <label class="check" title="Drag on the frame with the left button to change the contrast (up and down) and the brightness (left and right); the right button always does it (B)"><input type="checkbox" id="frameMouseAdjust"><span>Mouse adjust</span></label>
+          <button class="btn small" id="frameAdjustReset" type="button" title="Contrast 1 and brightness 0">Reset</button>
         </div>
         <label class="check" title="A plot of the values across the slit at the column under the mouse (the mean of 5 columns), with the extraction aperture and sky bands: for placing them"><input type="checkbox" id="frameProfileOn" checked><span>Slit profile</span></label>
         <canvas class="frame-profile" id="frameProfile" aria-label="Values across the slit"></canvas>
@@ -714,6 +742,32 @@
           <button class="btn small" type="button" data-turn="flipH" title="Mirror left to right (red to the right when the frame has it on the left)">⇆</button>
           <button class="btn small" type="button" data-turn="flipV" title="Mirror top to bottom">⇅</button>
         </div>
+      </section>
+
+      <section class="panel" id="inspectPanel" data-tab="data" hidden>
+        <h2>Frame inspection</h2>
+        <label class="check" title="Plot the values along the row and across the slit at the pixel under the mouse (as Mira MX's row and column plots)"><input type="checkbox" id="inspectRowcol"><span>Row and column plots</span></label>
+        <div class="field-row inspect-sub">
+          <label class="check" title="Plot the values on a log scale, to bring out faint ones next to bright lines"><input type="checkbox" id="inspectRowcolLog"><span>Log values</span></label>
+          <label class="field" title="Draw the values as a line through the pixel centers, or as steps one pixel wide"><span>Line</span><select id="inspectRowcolStep"><option value="normal">Normal</option><option value="step">Step</option></select></label>
+        </div>
+        <label class="check" title="A table of the values of the pixels around the one under the mouse"><input type="checkbox" id="inspectTableOn"><span>Pixel table</span></label>
+        <div class="field-row inspect-sub">
+          <label class="field" title="How many pixels wide and high the table is"><span>Size</span><select id="inspectTableSize"></select></label>
+        </div>
+        <label class="check" title="A loupe that follows the mouse over the frame and shows the pixels enlarged, with the one under the mouse outlined"><input type="checkbox" id="inspectMag"><span>Magnifier</span></label>
+        <div class="field-row inspect-sub">
+          <label class="field" title="How much the loupe enlarges the frame as it is shown"><span>Zoom</span><select id="inspectMagZoom"></select></label>
+          <label class="field" title="How big the loupe is"><span>Size</span><select id="inspectMagSize"></select></label>
+        </div>
+        <label class="check" title="A histogram and statistics of the values in a square around the pixel under the mouse; the square is outlined on the frame"><input type="checkbox" id="inspectHist"><span>Region histogram</span></label>
+        <div class="field-row inspect-sub">
+          <label class="field" title="How many pixels wide the square is"><span>Width</span><select id="inspectHistWidth"></select></label>
+          <label class="field" title="Bar heights in counts, or on a log scale so rare values show"><span>Scale</span><select id="inspectHistScale"></select></label>
+        </div>
+        <label class="check" title="Show the output here in the FRAME INSPECTION section instead of on a card over the plot, so it doesn't hide part of the spectrum"><input type="checkbox" id="inspectInSidebar"><span>Show output in the sidebar</span></label>
+        <div class="card-slot" id="inspectCardSlot"></div>
+        <p class="panel-hint">The values are the frame's own, whatever the scale, stretch or color map. They follow the mouse over the frame and stay when it leaves.</p>
       </section>
 
       <section class="panel" id="overlayPanel" data-tab="data" hidden>
