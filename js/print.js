@@ -47,7 +47,7 @@ export function inkColor(color, maxL = 0.42) {
  *   title: string, sub?: string,
  *   images?: {src: string, caption?: string, alt?: string}[],
  *   details?: [string, string][],
- *   table?: {title: string, head: string[], rows: string[][], note?: string},
+ *   table?: {title: string, head: string[], rows: string[][], note?: string, className?: string},
  *   foot?: string, empty?: string,
  * }} m
  * @returns {string}
@@ -63,7 +63,9 @@ export function sheetHTML(m) {
   }
   const t = m.table;
   if (t?.rows.length) {
-    out.push(`<h2>${esc(t.title)}</h2><table class="print-table"><thead><tr>${t.head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${t.rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
+    // A table's rows (className print-rows): a long value may wrap
+    const long = t.className === 'print-rows' ? (c) => (String(c).length > 16 ? ' class="long"' : '') : () => '';
+    out.push(`${t.title ? `<h2>${esc(t.title)}</h2>` : ''}<table class="print-table${t.className ? ` ${esc(t.className)}` : ''}"><thead><tr>${t.head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${t.rows.map((r) => `<tr>${r.map((c) => `<td${long(c)}>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
     if (t.note) out.push(`<p class="print-note">${esc(t.note)}</p>`);
   }
   if (m.foot) out.push(`<p class="print-foot">${esc(m.foot)}</p>`);

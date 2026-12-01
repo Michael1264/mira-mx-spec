@@ -8,7 +8,8 @@
  *   Plot mode — one column against another, or counts per bin of one
  *   column (a light curve or spectrum), or the values of an array column in
  *   one row (a spectrum stored as a vector, such as IUE's NET or FLUX, against
- *   its wavelengths), as a line, points or histogram, with
+ *   its wavelengths), as a line, a step line (filled or not) or dots
+ *   (plot-styles.js), with
  *   a linear or log Y axis; drag a box to zoom, along an axis's numbers or with the wheel to zoom one axis or
  *   both (plot-zoom.js), double-click to reset; Save PNG.
  *
@@ -22,12 +23,18 @@ import { attachPlotZoom } from './plot-zoom.js';
 import { formatCell, vectorAxes, qualityColumn, binEvents, binnedWCSCards, findXYColumns, findRaDecColumns, findPixelColumns, skyPositions } from './fits-table.js';
 import { compileFilter } from './table-expr.js';
 import { writeFITS } from './fits-writer.js';
+import { PLOT_STYLES, DOT_SHAPES, plotStyleKey, dotSize, stepRuns, fillBase } from './plot-styles.js';
 
 const ROW_H = 24;           // px, every grid row
 const OVERSCAN = 12;        // extra rows built above and below the view
 const MAX_DEFAULT_COLS = 40;
 const COPY_LIMIT = 200000;  // rows copied to the clipboard at most
 const PLOT_POINTS = 200000; // points drawn at most (evenly thinned beyond)
+export const PRINT_ROWS_PER_PAGE = 40; // rows of the grid on a printed page, about
+export const PRINT_ASK_PAGES = 50;     // a grid of more pages asks first
+export const PRINT_FIRST_ROWS = 2000;  // what Print the first … rows prints
+/** The plot's colors on paper. */
+const PRINT_COLORS = { ink: '#111111', dim: '#555555', grid: '#d6d6d6', accent: '#1d4f91', bg: '#ffffff' };
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -96,6 +103,7 @@ export class TableView {
           <button class="btn small table-show" type="button">Show on image</button>
           <button class="btn small plot-png" type="button" title="Save the plot as a PNG picture">Save PNG…</button>
         </span>
+        <button class="btn small table-print" type="button" title="Print the plot, or the rows shown (Ctrl+P); the print dialog can also save a PDF">Print…</button>
       </div>
       <div class="table-grid-wrap table-only" tabindex="0" aria-label="Table rows">
         <table class="table-grid mono"><thead><tr></tr></thead><tbody></tbody></table>
@@ -120,6 +128,17 @@ export class TableView {
           </div>
           <p class="panel-hint make-note">Counts the events in each bin. The image gets a WCS from the columns' TCRVL/TCDLT keywords and opens in the Images list.</p>
           <div class="make-actions"><button class="btn make-cancel" type="button">Cancel</button><button class="btn primary make-go" type="button">Make image</button></div>
+        </div>
+      </dialog>
+      <dialog class="header-dialog print-ask-dialog" aria-label="Print the table">
+        <form method="dialog" class="dialog-head"><h2>Print the table</h2><span class="dialog-sub"></span><button class="btn icon" value="cancel" aria-label="Close">✕</button></form>
+        <div class="print-ask-body">
+          <p class="print-ask-text"></p>
+          <div class="print-ask-actions">
+            <button class="btn" type="button" data-print="cancel">Cancel</button>
+            <button class="btn" type="button" data-print="first"></button>
+            <button class="btn primary" type="button" data-print="all">Print all</button>
+          </div>
         </div>
       </dialog>`;
     this.host.append(area);
@@ -147,6 +166,13 @@ export class TableView {
     q('.table-copy').addEventListener('click', () => this.copyRows());
     q('.table-csv').addEventListener('click', () => this.saveCSV());
     q('.plot-png').addEventListener('click', () => this.savePNG());
+    q('.table-print').addEventListener('click', () => this.print());
+    E.ask = q('.print-ask-dialog');
+    E.ask.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-print]');
+      if (b) { E.ask.close(); this._askChoice?.(b.dataset.print); this._askChoice = null; }
+    });
+    E.ask.addEventListener('close', () => { this._askChoice?.('cancel'); this._askChoice = null; });
     q('.table-popup-close').addEventListener('click', () => { E.popup.hidden = true; });
     E.plotX.addEventListener('change', () => {
       const v = E.plotX.value;
@@ -173,7 +199,8 @@ export class TableView {
     // Sidebar Table section (in index.html)
     $('tableColsAll')?.addEventListener('click', () => this.setVisible(this.table ? this.table.columns.map((c) => c.index) : []));
     $('tableColsNone')?.addEventListener('click', () => this.setVisible([]));
-    $('tablePlotStyle')?.addEventListener('change', (e) => { this.plot.style = e.target.value; this.drawPlot(); });
+    $('tablePlotStyle')?.addEventListener('change', (e) => { this.plot.style = plotStyleKey(e.target.value); this._syncDotFields(); this.drawPlot(); });
+    for (const id of ['tableDotShape', 'tableDotSize']) $(id)?.addEventListener('change', () => this.drawPlot());
     $('tablePlotYlog')?.addEventListener('change', (e) => { this.plot.ylog = e.target.value === 'log'; this.drawPlot(); });
     $('tableSkipFlagged')?.addEventListener('change', () => { this.plot.zoom = null; this.drawPlot(); });
     $('tableMakeBtn')?.addEventListener('click', () => this.openMakeImage());
@@ -211,7 +238,7 @@ export class TableView {
     // A table of a few rows holding arrays (spectra) plots its first array, a calibrated flux if there is one
     const vectors = table.columns.filter((c) => c.vector);
     const vy = vectors.length && (table.nrows <= 20 || !numeric.length) ? (vectors.find((c) => /^flux$/i.test(c.name)) ?? vectors[0]) : null;
-    this.plot = { x: (time ?? numeric[0])?.index ?? -1, y: vy ? vy.index : 'count', bin: '', style: $('tablePlotStyle')?.value ?? 'line', ylog: $('tablePlotYlog')?.value === 'log', zoom: null, vx: null, row: null };
+    this.plot = { x: (time ?? numeric[0])?.index ?? -1, y: vy ? vy.index : 'count', bin: '', style: plotStyleKey($('tablePlotStyle')?.value ?? 'line'), ylog: $('tablePlotYlog')?.value === 'log', zoom: null, vx: null, row: null };
     this.xy = xy;
     this.radec = findRaDecColumns(table);
     this.els.name.textContent = table.name;
@@ -240,6 +267,7 @@ export class TableView {
     for (const id of ['tablePlotFields']) { const e = $(id); if (e) e.hidden = this.mode !== 'plot'; }
     if (this.mode === 'plot') requestAnimationFrame(() => this.drawPlot());
     else this._scheduleRows();
+    this.ctx.modeChanged?.(this.mode);
   }
 
   setVisible(list) {
@@ -569,9 +597,13 @@ export class TableView {
     if (qf) qf.hidden = !this._qcol;
     if (this._qcol && $('tableSkipFlaggedText')) $('tableSkipFlaggedText').textContent = `Leave out flagged points (${this._qcol.name} ≠ 0)`;
     this.els.plotRow.max = String(this.table?.nrows ?? 1);
-    const style = $('tablePlotStyle');
-    if (style) for (const o of style.options) if (o.value === 'histogram') o.disabled = this.plot.y !== 'count';
-    if (this.plot.y !== 'count' && this.plot.style === 'histogram') { this.plot.style = 'points'; if (style) style.value = 'points'; }
+    this._syncDotFields();
+  }
+
+  /** The dot shape and size are shown with the Dots style. */
+  _syncDotFields() {
+    const f = $('tableDotField');
+    if (f) f.hidden = this.plot.style !== 'dots';
   }
 
   /** The plot's data: {xs, ys, label…} for the filtered rows, thinned if very many. */
@@ -630,17 +662,23 @@ export class TableView {
     const dpr = window.devicePixelRatio || 1;
     const W = Math.max(1, Math.round(wrap.clientWidth * dpr)), H = Math.max(1, Math.round(wrap.clientHeight * dpr));
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
-    const ctx = cv.getContext('2d');
     const css = getComputedStyle(this.area);
-    const ink = css.getPropertyValue('--text').trim() || '#dde3ee';
-    const dim = css.getPropertyValue('--text-dim').trim() || '#8a94a8';
-    const grid = css.getPropertyValue('--border').trim() || '#283044';
-    const accent = css.getPropertyValue('--accent').trim() || '#ffbe50';
+    this._axes = this._renderPlot(cv, W, H, dpr, {
+      ink: css.getPropertyValue('--text').trim() || '#dde3ee',
+      dim: css.getPropertyValue('--text-dim').trim() || '#8a94a8',
+      grid: css.getPropertyValue('--border').trim() || '#283044',
+      accent: css.getPropertyValue('--accent').trim() || '#ffbe50',
+      bg: css.getPropertyValue('--plot-bg').trim() || '#0b0e14',
+    }) || null;
+  }
+
+  /** Draw the plot on a canvas of W × H device pixels (dpr device pixels to a screen pixel) in the colors given; returns its axes (null when there is nothing to plot). */
+  _renderPlot(cv, W, H, dpr, { ink, dim, grid, accent, bg }) {
+    const ctx = cv.getContext('2d');
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = css.getPropertyValue('--plot-bg').trim() || '#0b0e14';
+    ctx.fillStyle = bg;
     ctx.fillRect(0, 0, W, H);
     const d = this._plotData();
-    this._axes = null;
     const msg = (s) => { ctx.fillStyle = dim; ctx.font = `${13 * dpr}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.fillText(s, W / 2, H / 2); };
     if (!d) return msg('This table has no numeric columns to plot');
     if (d.empty || !d.xs.length) return msg(this.filter ? 'No rows match the filter' : 'No values to plot');
@@ -685,7 +723,7 @@ export class TableView {
     for (const v of yt) tw = Math.max(tw, ctx.measureText(formatShort(v - yb)).width);
     L = Math.max(70 * dpr, Math.ceil(tw + 36 * dpr));
     pw = W - L - R;
-    this._axes = { L, T, pw, ph, x0, x1, y0, y1, ylog: P.ylog, dpr };
+    const axes = { L, T, pw, ph, x0, x1, y0, y1, ylog: P.ylog, dpr };
     // Grid and ticks
     ctx.font = `${11 * dpr}px ui-monospace, Consolas, monospace`;
     ctx.lineWidth = 1 * dpr;
@@ -723,33 +761,62 @@ export class TableView {
     ctx.beginPath(); ctx.rect(L, T, pw, ph); ctx.clip();
     ctx.strokeStyle = accent; ctx.fillStyle = accent;
     ctx.lineWidth = 1.6 * dpr; ctx.lineJoin = 'round';
-    const style = P.style === 'histogram' && !d.binned ? 'points' : P.style;
-    if (style === 'points') {
-      const s = (d.xs.length > 20000 ? 1.4 : 2.6) * dpr;
-      ctx.globalAlpha = d.xs.length > 20000 ? 0.55 : 0.9;
+    const style = plotStyleKey(P.style);
+    const keep = P.ylog ? (y) => y > 0 : () => true;
+    if (style === 'dots') {
+      const { d: size, alpha } = dotSize($('tableDotSize')?.value ?? 'auto', d.xs.length);
+      const shape = $('tableDotShape')?.value || 'disc';
+      const r = (size / 2) * dpr;
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = Math.max(1, Math.min(2, size / 4)) * dpr;
+      if (shape !== 'square') ctx.beginPath();
       for (let i = 0; i < d.xs.length; i++) {
         const x = d.xs[i], y = d.ys[i];
-        if (!(x === x && y === y) || (P.ylog && !(y > 0))) continue;
-        ctx.fillRect(X(x) - s / 2, Y(y) - s / 2, s, s);
+        if (!(x === x && y === y) || !keep(y)) continue;
+        const px = X(x), py = Y(y);
+        if (shape === 'square') ctx.fillRect(px - r, py - r, 2 * r, 2 * r);
+        else if (shape === 'plus') { ctx.moveTo(px - r, py); ctx.lineTo(px + r, py); ctx.moveTo(px, py - r); ctx.lineTo(px, py + r); }
+        else if (shape === 'cross') { const q = r * 0.75; ctx.moveTo(px - q, py - q); ctx.lineTo(px + q, py + q); ctx.moveTo(px - q, py + q); ctx.lineTo(px + q, py - q); }
+        else { ctx.moveTo(px + r, py); ctx.arc(px, py, r, 0, 2 * Math.PI); }
       }
+      if (shape === 'disc') ctx.fill();
+      else if (shape !== 'square') ctx.stroke();
       ctx.globalAlpha = 1;
+    } else if (style === 'step' || style === 'stepfill') {
+      const runs = stepRuns(d.xs, d.ys, { bin: d.binned ? d.bin : 0, keep });
+      if (style === 'stepfill') {
+        const base = fillBase(Y, T, T + ph, P.ylog);
+        ctx.globalAlpha = 0.3;
+        ctx.beginPath();
+        for (const run of runs) {
+          ctx.moveTo(X(run[0][0]), base);
+          for (const [a, b, y] of run) { const yy = Y(y); ctx.lineTo(X(a), yy); ctx.lineTo(X(b), yy); }
+          ctx.lineTo(X(run[run.length - 1][1]), base);
+          ctx.closePath();
+        }
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+      ctx.beginPath();
+      for (const run of runs) {
+        run.forEach(([a, b, y], k) => { const yy = Y(y); if (k) ctx.lineTo(X(a), yy); else ctx.moveTo(X(a), yy); ctx.lineTo(X(b), yy); });
+      }
+      ctx.stroke();
     } else {
       ctx.beginPath();
       let pen = false;
       for (let i = 0; i < d.xs.length; i++) {
         const x = d.xs[i], y = d.ys[i];
-        if (!(x === x && y === y) || (P.ylog && !(y > 0))) { pen = false; continue; }
-        if (style === 'histogram') {
-          const a = X(x - d.bin / 2), b = X(x + d.bin / 2), yy = Y(y);
-          if (pen) ctx.lineTo(a, yy); else ctx.moveTo(a, yy);
-          ctx.lineTo(b, yy);
-        } else if (pen) ctx.lineTo(X(x), Y(y)); else ctx.moveTo(X(x), Y(y));
+        if (!(x === x && y === y) || !keep(y)) { pen = false; continue; }
+        if (pen) ctx.lineTo(X(x), Y(y)); else ctx.moveTo(X(x), Y(y));
         pen = true;
       }
       ctx.stroke();
     }
     ctx.restore();
     cv.setAttribute('aria-label', d.vector ? `Plot of ${d.yLabel} against ${d.xc.name}, row ${d.row + 1}` : `Plot of ${d.yLabel} against ${d.xc.name} for ${d.total.toLocaleString()} rows`);
+
+    return axes;
   }
 
   _attachPlotZoom() {
@@ -800,6 +867,85 @@ export class TableView {
       },
       apply: (z) => { this.plot.zoom = z; this.drawPlot(); },
     });
+  }
+
+  // ------------------------------------------------------------ printing
+
+  /** The rows a grid print would have, and its pages, about. */
+  printSize() {
+    const n = this.count;
+    return { rows: n, pages: Math.max(1, Math.ceil(n / PRINT_ROWS_PER_PAGE)) };
+  }
+
+  /** Does printing the grid ask first (more than PRINT_ASK_PAGES pages)? */
+  get printAsks() { return this.mode === 'table' && this.printSize().pages > PRINT_ASK_PAGES; }
+
+  /**
+   * The print page of what is shown: the plot (drawn for paper, with a caption),
+   * or the rows of the grid (filtered, sorted, the columns shown).
+   * @param {{limit?: number}} [opts]  the grid's rows printed at most
+   * @returns {{title: string, sub: string, images: {src: string, alt: string}[], details: [string, string][], table: {title: string, head: string[], rows: string[][], className: string}|null, empty?: string}}
+   *   the print sheet's model (print.js sheetHTML)
+   */
+  printInfo({ limit = Infinity } = {}) {
+    const t = this.table;
+    const file = this.fileName || 'Table';
+    const details = [];
+    const add = (k, v) => { if (v) details.push([k, v]); };
+    add('Table', `${t.name} (${t.kind === 'ascii' ? 'TABLE' : 'BINTABLE'}, HDU ${t.hdu.index})`);
+    add('Filter', this.filter);
+    const sortText = this.sort ? `${t.columns[this.sort.col]?.name}, ${this.sort.dir === 1 ? 'ascending' : 'descending'}` : '';
+    if (this.mode === 'plot') {
+      const W = 2400, H = 1500, dpr = 3;
+      const cv = document.createElement('canvas');
+      cv.width = W; cv.height = H;
+      const axes = this._renderPlot(cv, W, H, dpr, PRINT_COLORS);
+      const P = this.plot, d = this._plotData();
+      const col = (i) => { const c = t.columns[i]; return c ? `${c.name}${c.unit ? ` [${c.unit}]` : ''}` : ''; };
+      const xName = d?.xc ? `${d.xc.name}${d.xc.unit ? ` [${d.xc.unit}]` : ''}` : col(P.x);
+      add('X', xName);
+      add('Y', P.y === 'count' ? `count per bin (${d?.bin ? `bin ${formatShort(d.bin)}${d.xc?.unit ? ` ${d.xc.unit}` : ''}` : 'auto'})` : col(P.y));
+      if (d?.vector) add('Row', `${(d.row + 1).toLocaleString()} of ${t.nrows.toLocaleString()}${d.flagged ? ` · ${d.flagged.toLocaleString()} flagged values left out (${d.qname} ≠ 0)` : ''}`);
+      else add('Rows', `${this.count.toLocaleString()} of ${t.nrows.toLocaleString()}${d?.thinned ? ` (every ${d.thinned}th drawn)` : ''}`);
+      const style = plotStyleKey(P.style);
+      const shape = $('tableDotShape')?.value || 'disc', size = $('tableDotSize')?.value || 'auto';
+      add('Plot as', `${PLOT_STYLES[style]}${style === 'dots' ? ` (${DOT_SHAPES[shape]?.replace(/^\S+\s/, '').toLowerCase() ?? shape}, ${size === 'auto' ? 'auto size' : `${size} px`})` : ''} · Y scale ${P.ylog ? 'log' : 'linear'}`);
+      if (P.zoom && axes) add('Zoomed to', `X ${formatShort(axes.x0)} to ${formatShort(axes.x1)}, Y ${formatShort(axes.y0)} to ${formatShort(axes.y1)}`);
+      const sub = d && !d.empty ? `Plot of ${d.yLabel} against ${d.xc.name}` : `Plot of ${t.name}`;
+      return { title: file, sub, images: axes ? [{ src: cv.toDataURL('image/png'), alt: sub }] : [], empty: axes ? '' : 'Nothing to plot.', details, table: null };
+    }
+    // The grid: the rows shown, in their order, with the columns shown
+    const { cols, n, cellText } = this._textRows('', (x) => x);
+    const m = Math.min(n, limit);
+    add('Sorted by', sortText);
+    add('Columns', `${cols.length} of ${t.columns.length}`);
+    add('Rows', m < n ? `the first ${m.toLocaleString()} of ${n.toLocaleString()} shown (Save CSV… saves them all)` : `${n.toLocaleString()}${n < t.nrows ? ` of ${t.nrows.toLocaleString()}` : ''}`);
+    const head = cols.map((c) => (c.unit ? `${c.name} [${c.unit}]` : c.name));
+    const rows = new Array(m);
+    for (let k = 0; k < m; k++) { const r = this.rowAt(k); rows[k] = cols.map((c) => cellText(r, c)); }
+    return { title: file, sub: `${t.name}: ${m.toLocaleString()} row${m === 1 ? '' : 's'}${m < n ? ` of ${n.toLocaleString()}` : ''}`, details, table: { title: '', head, rows, className: 'print-rows' }, empty: m ? '' : 'No rows to print.' };
+  }
+
+  /** Print what is shown, asking first when the grid would run to many pages. */
+  async print() {
+    if (!this.active) return;
+    let limit = Infinity;
+    if (this.printAsks) {
+      const { rows, pages } = this.printSize();
+      const first = Math.min(rows, PRINT_FIRST_ROWS);
+      const E = this.els;
+      E.ask.querySelector('.print-ask-text').textContent = `This prints ${rows.toLocaleString()} rows, about ${pages.toLocaleString()} pages. The print preview may take a while to appear, and Mira waits until it does. A filter keeps fewer rows; Save CSV… saves them all.`;
+      E.ask.querySelector('[data-print="first"]').textContent = `Print the first ${first.toLocaleString()} rows`;
+      const choice = await new Promise((res) => { this._askChoice = res; E.ask.showModal(); });
+      if (choice === 'cancel') return;
+      if (choice === 'first') limit = PRINT_FIRST_ROWS;
+      if (choice === 'all' || rows > PRINT_FIRST_ROWS) {
+        this.ctx.setStatus(`Laying out ${Math.min(rows, limit).toLocaleString()} rows for printing…`);
+        await new Promise((r) => setTimeout(r, 40)); // let the status show
+      }
+    }
+    if (this.mode === 'plot') this.drawPlot();
+    await this.ctx.printPage?.(this.printInfo({ limit }));
   }
 
   async savePNG() {

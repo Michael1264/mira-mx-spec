@@ -53,7 +53,7 @@ import { COMBINE_METHODS, isRejecting, combineFrames, buildMasters, calibrateFra
 import { compileImageExpression, letterIndex, imageLetter, IMAGE_MATH_FUNCTIONS } from './image-math.js';
 import { dispersionAxis, tableSource, pickSpectrumColumns } from './spectrum.js';
 import { FITSTable, isTableHDU, tableFitsFile } from './fits-table.js';
-import { TableView } from './table-view.js';
+import { TableView, PRINT_FIRST_ROWS } from './table-view.js';
 import { isFileList, parseFileList } from './filelist.js';
 import { collapseCube, brightestSpaxel, planesBetween, apertureSpaxels } from './ifu.js';
 import { momentMaps, momentUnit } from './cube.js';
@@ -4955,7 +4955,7 @@ async function printPlot() {
 }
 els.printBtn.addEventListener('click', printPlot);
 // The browser's own Print command (its menu) prints the same sheet
-window.addEventListener('beforeprint', () => { if (!printing) fillSheet(els.printSheet, printModel()); });
+window.addEventListener('beforeprint', () => { if (!printing) fillSheet(els.printSheet, tableDlg.open && tableView?.active ? tablePrintModel() : printModel()); });
 window.addEventListener('afterprint', () => { els.printSheet.innerHTML = ''; });
 
 // ---------------------------------------------------------------------------
@@ -5225,6 +5225,26 @@ function tableOf(index) {
   return m.get(index);
 }
 
+/** Print the table window's plot or rows (TableView.print asks first for a long grid). */
+async function printTable(model) {
+  printing = true;
+  try { await printSheet(els.printSheet, { ...model, foot: `Printed from Mira MX Spec, ${new Date().toLocaleString()}` }); } finally { printing = false; }
+}
+
+/** The browser's own Print menu over the table window: the plot, or the rows (only the first rows of a long grid, since nothing can be asked now). */
+function tablePrintModel() {
+  const m = tableView.printInfo({ limit: tableView.printAsks ? PRINT_FIRST_ROWS : Infinity });
+  return { ...m, foot: `Printed from Mira MX Spec, ${new Date().toLocaleString()}` };
+}
+
+// Ctrl+P in the table window prints its plot or rows, asking first when a long grid would take many pages
+tableDlg.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'p' && tableView?.active && !e.target.closest('.print-ask-dialog')) {
+    e.preventDefault();
+    tableView.print();
+  }
+});
+
 function openTableWindow() {
   const list = state.fits ? state.fits.hdus.filter(isTableHDU) : [];
   if (!list.length) { setStatus(state.fits ? `${state.fileName} has no tables` : 'Open a file first', true); return; }
@@ -5233,6 +5253,7 @@ function openTableWindow() {
     offerFile: async (name, blob) => { const ok = await download(blob, name); return { ok, message: els.status.textContent }; },
     openImage: async () => {},
     showMarks: () => {},
+    printPage: (model) => printTable(model),
   });
   const sel = $('tableHdu');
   sel.replaceChildren(...list.map((h) => {
@@ -5275,7 +5296,6 @@ function showTableHdu(index) {
     P.y = cols.flux;
     if (t.columns[cols.flux].vector) { P.vx = axis ?? (cols.wave >= 0 ? `col:${cols.wave}` : null); P.row = row; }
     else if (cols.wave >= 0) P.x = cols.wave;
-    if (P.style === 'histogram') P.style = 'line';
   }
   tableView._fillPlotSelects();
   if (P.row !== null) tableView.els.plotRow.value = String(P.row + 1);

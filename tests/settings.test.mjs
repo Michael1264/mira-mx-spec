@@ -140,6 +140,11 @@ test('printing: dark ink for paper, and the sheet', async () => {
   assert.match(html, /<dt>Points<\/dt><dd>10<\/dd>/);
   assert.match(html, /<td>6563<\/td>/);
   assert.doesNotMatch(sheetHTML({ title: 'x', table: { title: 'Lines', head: ['#'], rows: [] } }), /<table/);
+  // A table's rows (the Table window's Print…): no heading, and a long value may wrap
+  const rowsHtml = sheetHTML({ title: 'x', table: { title: '', head: ['A'], rows: [['1'], ['12345678901234567890']], className: 'print-rows' } });
+  assert.doesNotMatch(rowsHtml, /<h2>/);
+  assert.match(rowsHtml, /<table class="print-table print-rows">/);
+  assert.match(rowsHtml, /<td>1<\/td>[\s\S]*<td class="long">12345678901234567890<\/td>/);
   const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   // PRINT AND EXPORT at the bottom of the Data tab; Save (to the same file) heads the Save menu
   assert.match(page, /<section class="panel" id="printPanel" data-tab="data" hidden>\s*<h2>Print and export<\/h2>[\s\S]*?id="printBtn"[\s\S]*?id="savePng"[\s\S]*?id="copyPng"/);

@@ -1225,3 +1225,15 @@ body.busy, body.busy * { cursor: progress !important; }
 .confirm-dialog h2 { margin: 0 0 8px; font-size: 14px; }
 .confirm-dialog p { margin: 0 0 16px; font-size: 13px; color: var(--text-dim); line-height: 1.45; }
 .confirm-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+/* Print the table: the question before a long grid (as in Mira MX) */
+.header-dialog.print-ask-dialog { width: min(460px, calc(100vw - 32px)); height: fit-content; max-height: calc(100vh - 32px); }
+.print-ask-body { padding: 4px 18px 16px; }
+.print-ask-text { margin: 4px 0 14px; line-height: 1.45; }
+.print-ask-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+@media print {
+  .print-rows { font-size: 7.5pt; line-height: 1.25; }
+  .print-rows th { text-align: right; font-weight: 600; border-bottom: 0.75pt solid #888; }
+  .print-rows td, .print-rows th { padding: 1pt 4pt; white-space: nowrap; }
+  .print-rows td.long { white-space: normal; word-break: break-all; text-align: left; }
+  .print-rows tr { break-inside: avoid; }
+}
