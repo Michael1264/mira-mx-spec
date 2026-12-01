@@ -103,9 +103,7 @@
   "Saving header changes": "19-opening-and-saving-files.html#saving-header-changes",
   "Saving every spectrum at once": "19-opening-and-saving-files.html#saving-every-spectrum-at-once",
   "Saving an image on its own": "19-opening-and-saving-files.html#saving-an-image-on-its-own",
-  "Connecting": "20-working-with-other-programs.html#connecting",
-  "Sending": "20-working-with-other-programs.html#sending",
-  "Receiving": "20-working-with-other-programs.html#receiving",
+  "Sending to other programs (SAMP)": "20-working-with-other-programs.html#sending-to-other-programs-samp",
   "The Batch window": "21-batch-processing.html#the-batch-window",
   "The steps": "21-batch-processing.html#the-steps",
   "Saving and opening batches": "21-batch-processing.html#saving-and-opening-batches",
@@ -118,10 +116,11 @@
   "Theme": "23-settings.html#theme",
   "Offline answers": "23-settings.html#offline-answers",
   "Testing connections": "23-settings.html#testing-connections",
-  "Methods and standards": "appendix-c-acknowledgments.html#methods-and-standards",
-  "Online data services": "appendix-c-acknowledgments.html#online-data-services",
-  "Fonts": "appendix-c-acknowledgments.html#fonts",
-  "Trademarks": "appendix-c-acknowledgments.html#trademarks",
+  "Methods and standards": "appendix-d-acknowledgments.html#methods-and-standards",
+  "Online data services": "appendix-d-acknowledgments.html#online-data-services",
+  "Programs Mira works with": "appendix-d-acknowledgments.html#programs-mira-works-with",
+  "Fonts": "appendix-d-acknowledgments.html#fonts",
+  "Trademarks": "appendix-d-acknowledgments.html#trademarks",
   "Moment maps": "09-tables-and-ifu-cubes.html#moment-maps",
   "The Frame calibration window": "10-working-with-2-d-frames.html#the-frame-calibration-window",
   "Calibrating the open frame": "10-working-with-2-d-frames.html#calibrating-the-open-frame",
@@ -131,7 +130,12 @@
   "Contrast and brightness by mouse": "10-working-with-2-d-frames.html#contrast-and-brightness-by-mouse",
   "The FRAME INSPECTION section": "10-working-with-2-d-frames.html#the-frame-inspection-section",
   "Facts about a star": "16-online-data.html#facts-about-a-star",
-  "Finding charts": "16-online-data.html#finding-charts"
+  "Finding charts": "16-online-data.html#finding-charts",
+  "Installing Java (Eclipse Temurin)": "appendix-c-installing-topcat-and-aladin-desktop.html#installing-java-eclipse-temurin",
+  "Installing TOPCAT": "appendix-c-installing-topcat-and-aladin-desktop.html#installing-topcat",
+  "Installing Aladin Desktop": "appendix-c-installing-topcat-and-aladin-desktop.html#installing-aladin-desktop",
+  "Connecting Mira MX Spec": "appendix-c-installing-topcat-and-aladin-desktop.html#connecting-mira-mx-spec",
+  "When something goes wrong": "appendix-c-installing-topcat-and-aladin-desktop.html#when-something-goes-wrong"
  },
  "chapters": {
   "1. Introduction": "01-introduction.html",
@@ -161,7 +165,8 @@
   "25. Troubleshooting": "25-troubleshooting.html",
   "Appendix A. How measurements are made": "appendix-a-how-measurements-are-made.html",
   "Appendix B. Glossary": "appendix-b-glossary.html",
-  "Appendix C. Acknowledgments": "appendix-c-acknowledgments.html",
-  "Appendix D. References": "appendix-d-references.html"
+  "Appendix C. Installing TOPCAT and Aladin Desktop": "appendix-c-installing-topcat-and-aladin-desktop.html",
+  "Appendix D. Acknowledgments": "appendix-d-acknowledgments.html",
+  "Appendix E. References": "appendix-e-references.html"
  }
 }
