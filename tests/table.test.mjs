@@ -64,3 +64,46 @@ test('the table filter (shared with Mira MX)', () => {
   assert.deepEqual([0, 1, 2].filter(keep), [2]);
   assert.throws(() => compileFilter('c > 1', (name) => (vals[name] ? { name, get: (r) => vals[name][r] } : null)));
 });
+
+import { readFileSync } from 'node:fs';
+import { tableFitsFile } from '../js/fits-table.js';
+test('a table as a FITS file of its own, with the rows kept, as Mira MX sends it to other programs (SAMP: The table)', () => {
+  const read = (name) => { const b = readFileSync(new URL(`./fixtures/${name}`, import.meta.url)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); };
+  const files = [read('tables/bintable_types.fits'), read('tables/ascii_table.fits'), read('../../samples/spectrum-table.fits'), iue().buffer];
+  for (const [f, buf] of files.entries()) {
+    const t = new FITSTable(buf, parseFITS(buf).hdus[1]);
+    const keep = t.nrows > 3 ? [t.nrows - 1, 0, 2] : t.nrows > 1 ? [t.nrows - 1, 0] : [0];
+    for (const rows of [null, keep]) {
+      const out = tableFitsFile(t, rows);
+      assert.equal(out.length % 2880, 0, `file ${f}: whole blocks`);
+      const ab = out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength);
+      const { hdus } = parseFITS(ab);
+      assert.equal(hdus.length, 2);
+      assert.equal(hdus[0].header.get('NAXIS'), 0);
+      assert.equal(hdus[1].header.get('THEAP'), undefined);
+      const u = new FITSTable(ab, hdus[1]);
+      assert.equal(u.name, t.name);
+      assert.equal(u.nrows, rows ? rows.length : t.nrows);
+      assert.deepEqual(u.columns.map((c) => [c.name, c.unit, c.tform]), t.columns.map((c) => [c.name, c.unit, c.tform]));
+      for (let k = 0; k < u.nrows; k++) {
+        const r = rows ? rows[k] : k;
+        for (const c of t.columns) {
+          const a = c.isVar || c.vector ? Array.from(t.vector(r, c.index) ?? []) : t.cell(r, c.index);
+          const b = c.isVar || c.vector ? Array.from(u.vector(k, c.index) ?? []) : u.cell(k, c.index);
+          assert.deepEqual(b, a, `file ${f} row ${r} ${c.name}`);
+        }
+      }
+    }
+  }
+});
+
+test('The table sends the rows the Table window shows: a filter keeps some, a sort orders them', () => {
+  const buf = readFileSync(new URL('./fixtures/tables/bintable_types.fits', import.meta.url));
+  const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length);
+  const t = new FITSTable(ab, parseFITS(ab).hdus[1]);
+  const col = t.columns.find((c) => c.numeric && !c.isArray && !c.isVar);
+  const keep = [...Array(t.nrows).keys()].filter((r) => compileFilter(`${col.name} >= ${t.cell(1, col.index)}`, (name) => (name === col.name ? { name, get: (q) => t.cell(q, col.index) } : null)).test(r)).sort((a, b) => t.cell(b, col.index) - t.cell(a, col.index));
+  const u = new FITSTable(tableFitsFile(t, keep).buffer, parseFITS(tableFitsFile(t, keep).buffer).hdus[1]);
+  assert.equal(u.nrows, keep.length);
+  assert.deepEqual([...Array(u.nrows).keys()].map((k) => u.cell(k, col.index)), keep.map((r) => t.cell(r, col.index)));
+});

@@ -38,7 +38,7 @@ export const SIDEBAR_TABS = { data: 'Data', tools: 'Tools', analyze: 'Analyze', 
 export const PROCESS_SECTIONS = ['reducePanel', 'pmPanel', 'combinePanel', 'crPanel', 'arithPanel', 'batchPanel', 'scriptPanel', 'plannerPanel'];
 /** Every sidebar section (each can be folded). */
 export const SIDEBAR_SECTIONS = [
-  'dataPanel', 'cubePanel', 'infoPanel', 'displayPanel', 'framePanel', 'inspectPanel', 'overlayPanel', 'printPanel', 'cursorReadoutPanel',
+  'dataPanel', 'cubePanel', 'infoPanel', 'displayPanel', 'framePanel', 'inspectPanel', 'overlayPanel', 'printPanel', 'sampPanel', 'cursorReadoutPanel',
   'extractPanel', 'calPanel', 'smoothPanel', 'centroidPanel',
   'contPanel', 'linePanel', 'kwplotPanel',
   'reducePanel', 'pmPanel', 'combinePanel', 'crPanel', 'arithPanel', 'batchPanel', 'scriptPanel', 'plannerPanel',

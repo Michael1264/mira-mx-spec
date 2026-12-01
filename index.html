@@ -825,10 +825,29 @@
           <button class="btn small" id="savePng" type="button" title="Save a picture of the plot as it is shown, as a PNG file">Plot as PNG…</button>
           <button class="btn small" id="copyPng" type="button" title="Copy a picture of the plot as it is shown, to paste into a document or an email">Copy plot</button>
         </div>
-        <div class="field-row actions">
-          <button class="btn small" id="sampOpen" type="button" title="Send the spectrum and the object's position to other astronomy programs on this computer (SPLAT, TOPCAT, Aladin, DS9, …), and open the spectra they send, through SAMP, the Virtual Observatory's way for programs to talk">Other programs (SAMP)…</button>
-        </div>
         <p class="panel-hint">Print draws the plot on a white background. Plot as PNG and Copy plot keep the colors on the screen.</p>
+      </section>
+
+      <section class="panel" id="sampPanel" data-tab="data">
+        <h2>Other programs (SAMP)</h2>
+        <p class="panel-hint">Pass spectra, tables and sky positions to other astronomy programs on this computer (TOPCAT, Aladin Desktop, SPLAT, DS9). Start one that runs a SAMP hub, click Connect, and allow Mira MX Spec when the hub asks.</p>
+        <div class="field-row samp-connect">
+          <button class="btn small primary" id="spConnect" type="button" title="Register with the SAMP hub at localhost:21012 (the hub asks you whether to let Mira MX Spec in)">Connect</button>
+          <span class="panel-hint" id="spSub">not connected</span>
+        </div>
+        <p class="panel-hint samp-clients" id="spClients"></p>
+        <label class="inline-field" title="Which program gets what Mira MX Spec sends: every one that takes it, or one"><span>Send to</span><select id="spTo"><option value="">Every program that takes it</option></select></label>
+        <div class="samp-send">
+          <button class="btn small" id="spSpectrum" type="button" title="Send the spectrum as shown, as a FITS file, to programs that take spectra, such as SPLAT and Aladin (spectrum.load.ssa-generic)" disabled>The spectrum</button>
+          <button class="btn small" id="spSpecTable" type="button" title="Send the spectrum as shown as a table of wavelength, flux and error, to programs that take tables, such as TOPCAT (table.load.fits)" disabled>The spectrum as a table</button>
+          <button class="btn small" id="spTable" type="button" title="Send the table shown in the Table window, as a FITS table of the rows its filter keeps, in the order shown (table.load.fits): for TOPCAT" disabled>The table</button>
+          <button class="btn small" id="spPos" type="button" title="Send the object's sky position from the header, so programs such as Aladin point there (coord.pointAt.sky)" disabled>The object's position</button>
+        </div>
+        <details class="settings-included samp-take">
+          <summary>Take from other programs</summary>
+          <label class="check" title="Open the spectra, FITS files and VOTable spectra other programs send (spectrum.load.ssa-generic, table.load.fits, image.load.fits, table.load.votable), as Open… would"><input type="checkbox" id="spRx" checked><span>Open the spectra and files other programs send</span></label>
+        </details>
+        <p class="panel-hint samp-status" id="spStatus" role="status" aria-live="polite"></p>
       </section>
 
       <section class="panel" id="cursorReadoutPanel" data-tab="data">
@@ -1596,35 +1615,6 @@
       <span class="mosaic-status" id="scStatus" role="status">Ctrl+Enter runs the script.</span>
       <progress id="scProgress" hidden></progress>
       <button class="btn small primary" id="scRun" type="button" title="Run the script (Ctrl+Enter); Stop ends it at once">Run</button>
-    </div>
-  </dialog>
-
-  <dialog id="sampDialog" class="header-dialog samp-dialog" data-floating aria-labelledby="sampTitle">
-    <form method="dialog" class="dialog-head">
-      <h2 id="sampTitle">Other programs (SAMP)</h2>
-      <span class="dialog-sub" id="spSub">not connected</span>
-      <button class="btn icon" value="close" aria-label="Close">✕</button>
-    </form>
-    <div class="samp-body">
-      <p class="panel-hint">SAMP lets astronomy programs on one computer pass spectra, tables and sky positions to each other. Start a program that runs a SAMP hub (TOPCAT, Aladin Desktop, SPLAT, or DS9 with its hub), then Connect, and allow Mira MX Spec when the hub asks.</p>
-      <div class="samp-row">
-        <button class="btn small primary" id="spConnect" type="button" title="Register with the SAMP hub at localhost:21012 (the hub asks you whether to let Mira MX Spec in)">Connect</button>
-        <span class="panel-hint" id="spClients"></span>
-      </div>
-      <h3>Send</h3>
-      <div class="samp-row">
-        <label class="inline-field" title="Which program gets what Mira MX Spec sends: every one that takes it, or one"><span>To</span><select id="spTo"><option value="">Every program that takes it</option></select></label>
-      </div>
-      <div class="samp-row">
-        <button class="btn small" id="spSpectrum" type="button" title="Send the spectrum as shown, as a FITS file, to programs that take spectra, such as SPLAT and Aladin (spectrum.load.ssa-generic)" disabled>The spectrum</button>
-        <button class="btn small" id="spTable" type="button" title="Send the spectrum as shown as a table of wavelength, flux and error, to programs that take tables, such as TOPCAT (table.load.fits)" disabled>The spectrum as a table</button>
-        <button class="btn small" id="spPos" type="button" title="Send the object's sky position from the header, so programs such as Aladin point there (coord.pointAt.sky)" disabled>The object's position</button>
-      </div>
-      <h3>Take</h3>
-      <div class="samp-row">
-        <label class="check" title="Open the spectra, FITS files and VOTable spectra other programs send (spectrum.load.ssa-generic, table.load.fits, image.load.fits, table.load.votable), as Open… would"><input type="checkbox" id="spRx" checked><span>Open the spectra and files other programs send</span></label>
-      </div>
-      <p class="mosaic-status" id="spStatus" role="status"></p>
     </div>
   </dialog>
 

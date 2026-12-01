@@ -52,7 +52,7 @@ import { MASK_REPAIR, newMask, setBox, maskSummary, findDefects, parseDefectList
 import { COMBINE_METHODS, isRejecting, combineFrames, buildMasters, calibrateFrame, checkSizes, exposureOf } from './frames.js';
 import { compileImageExpression, letterIndex, imageLetter, IMAGE_MATH_FUNCTIONS } from './image-math.js';
 import { dispersionAxis, tableSource, pickSpectrumColumns } from './spectrum.js';
-import { FITSTable, isTableHDU } from './fits-table.js';
+import { FITSTable, isTableHDU, tableFitsFile } from './fits-table.js';
 import { TableView } from './table-view.js';
 import { isFileList, parseFileList } from './filelist.js';
 import { collapseCube, brightestSpaxel, planesBetween, apertureSpaxels } from './ifu.js';
@@ -60,7 +60,7 @@ import { momentMaps, momentUnit } from './cube.js';
 import { computeStats, computeLimits } from './stats.js';
 import { getDisplayLUT } from './colormaps.js';
 import { headerBary, baryVelocity, headerTarget } from './barycentric.js';
-import { initSampWindow } from './samp-spec.js';
+import { initSampPanel } from './samp-spec.js';
 import { initPlanner } from './planner-panel.js';
 import { detectTransport, resolveName } from './remote.js';
 import { netTestTargets, netTestRows, netTestText } from './net-test.js';
@@ -4838,9 +4838,9 @@ saveAll.go.addEventListener('click', async () => {
   syncSaveSame();
 });
 // ---------------------------------------------------------------------------
-// Other programs (SAMP)
+// OTHER PROGRAMS (SAMP), on the Data tab below PRINT AND EXPORT, as in Mira MX
 
-const samp = initSampWindow({
+const samp = initSampPanel({
   spectrum: () => {
     const s = state.spectrum;
     if (!s) return null;
@@ -4850,6 +4850,14 @@ const samp = initSampWindow({
     const t = sampTarget();
     const name = state.raw?.name ?? s.name;
     return { name, fileName: safeFileName(name, 'fits'), file: spectrumToFITS(s, { history }), table: spectrumToFITS(s, { history, table: true }), ra: t?.ra, dec: t?.dec };
+  },
+  // The table shown in the Table window: the rows its filter keeps, in the order shown (a sort alone keeps every row, in its order), as in Mira MX
+  table: () => {
+    const t = tableDlg.open ? tableView?.table : null;
+    if (!t) return null;
+    const rows = (tableView.filter || tableView.sort) && tableView.rows ? tableView.rows : null;
+    const base = (state.fileName || 'table').replace(/\.(fits?|fts)(\.(gz|bz2|fz))?$/i, '').replace(/\.[^.]+$/, '');
+    return { name: `${base}-${t.name}${tableView.filter ? '-filtered' : ''}${tableView.sort ? '-sorted' : ''}.fits`.replace(/[^\w.+-]+/g, '_'), bytes: tableFitsFile(t, rows), rows: rows ? rows.length : t.nrows };
   },
   target: () => sampTarget(),
   share: async (name, blob) => {
@@ -4871,7 +4879,6 @@ function sampTarget() {
   const name = String(h?.get?.('OBJECT') ?? state.fits?.hdus[0].header.get('OBJECT') ?? '').trim();
   return { ...t, name };
 }
-$('sampOpen').addEventListener('click', () => samp.open());
 // ---------------------------------------------------------------------------
 // Airmass planner (from Mira MX)
 
@@ -5567,7 +5574,7 @@ els.specSelect.addEventListener('change', () => {
 
 document.addEventListener('keydown', (e) => {
   const t = e.target;
-  if ((t instanceof HTMLInputElement && !['checkbox', 'radio', 'button'].includes(t.type)) || t instanceof HTMLSelectElement || els.headerDialog.open || tableDlg.open || $('sampDialog').open || $('plannerDialog').open || $('tkDialog').open || $('saveAsDialog').open || $('legalDialog').open || $('lineCloseDialog').open || $('confirmDialog').open) return;
+  if ((t instanceof HTMLInputElement && !['checkbox', 'radio', 'button'].includes(t.type)) || t instanceof HTMLSelectElement || els.headerDialog.open || tableDlg.open || $('plannerDialog').open || $('tkDialog').open || $('saveAsDialog').open || $('legalDialog').open || $('lineCloseDialog').open || $('confirmDialog').open) return;
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); chooseFile(); return; }
   if (mod && !e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); saveSame(); return; }

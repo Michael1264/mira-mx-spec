@@ -564,3 +564,58 @@ export function findPixelColumns(table) {
   }
   return null;
 }
+
+/**
+ * A table as a FITS file of its own: an empty primary HDU and the table's
+ * HDU with its header as the file has it (columns, units, coordinate
+ * keywords), holding the given rows in their order (all of them when `rows`
+ * is null). NAXIS2 is set to the rows kept; a binary table's heap, which
+ * holds variable-length arrays, is copied whole (its row descriptors point
+ * into it), with PCOUNT set to its size and THEAP left out (the heap then
+ * follows the rows). Used to send a table to other programs (SAMP).
+ * @param {FITSTable} table
+ * @param {ArrayLike<number>|null} [rows]
+ * @returns {Uint8Array}
+ */
+export function tableFitsFile(table, rows = null) {
+  const BLOCK = 2880;
+  const pad = (n) => Math.ceil(n / BLOCK) * BLOCK;
+  const card = (s) => s.padEnd(80, ' ').slice(0, 80);
+  const intCard = (key, v) => card(`${key.padEnd(8, ' ')}= ${String(v).padStart(20, ' ')}`);
+  const n = rows ? rows.length : table.nrows;
+  const h = table.hdu.header;
+  const naxis2 = Number(h.get('NAXIS2', 0)), pcount = Number(h.get('PCOUNT', 0));
+  const theap = Number(h.get('THEAP', table.rowBytes * naxis2));
+  const heapBytes = table.kind === 'binary' ? Math.max(0, pcount - (theap - table.rowBytes * naxis2)) : 0;
+  // The table's own header cards, up to END, with the row count and heap size of the new file
+  const raw = table.bytes.subarray(table.hdu.headerOffset, table.hdu.dataOffset);
+  const cards = [];
+  for (let i = 0; i + 80 <= raw.length; i += 80) {
+    const c = String.fromCharCode(...raw.subarray(i, i + 80));
+    const key = c.slice(0, 8).trim();
+    if (key === 'END') break;
+    if (key === 'NAXIS2') cards.push(intCard('NAXIS2', n));
+    else if (key === 'PCOUNT') cards.push(intCard('PCOUNT', heapBytes));
+    else if (key === 'THEAP') continue;
+    else cards.push(c);
+  }
+  cards.push(card('END'));
+  const primary = [card('SIMPLE  =                    T / conforms to the FITS standard'), intCard('BITPIX', 8), intCard('NAXIS', 0),
+    card('EXTEND  =                    T'), card('END')];
+  const head1 = pad(primary.length * 80), head2 = pad(cards.length * 80);
+  const dataBytes = n * table.rowBytes + heapBytes;
+  const out = new Uint8Array(head1 + head2 + pad(dataBytes));
+  const text = (s, at) => { for (let i = 0; i < s.length; i++) out[at + i] = s.charCodeAt(i); };
+  out.fill(32, 0, head1 + head2); // header blocks are padded with spaces
+  text(primary.join(''), 0);
+  text(cards.join(''), head1);
+  let at = head1 + head2;
+  for (let k = 0; k < n; k++) {
+    const r = rows ? rows[k] : k, s = table.rowStart(r);
+    out.set(table.bytes.subarray(s, s + table.rowBytes), at);
+    at += table.rowBytes;
+  }
+  if (heapBytes) out.set(table.bytes.subarray(table.heap, table.heap + heapBytes), at);
+  if (table.kind === 'ascii') out.fill(32, head1 + head2 + dataBytes); // an ASCII table's data is padded with spaces
+  return out;
+}
