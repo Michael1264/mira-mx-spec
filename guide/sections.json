@@ -42,6 +42,7 @@
   "Comparing headers": "08-editing-the-fits-header.html#comparing-headers",
   "The Table window": "09-tables-and-ifu-cubes.html#the-table-window",
   "Plotting columns": "09-tables-and-ifu-cubes.html#plotting-columns",
+  "Printing a table or its plot": "09-tables-and-ifu-cubes.html#printing-a-table-or-its-plot",
   "Opening a table as a spectrum": "09-tables-and-ifu-cubes.html#opening-a-table-as-a-spectrum",
   "IFU cubes": "09-tables-and-ifu-cubes.html#ifu-cubes",
   "The FRAME DISPLAY section": "10-working-with-2-d-frames.html#the-frame-display-section",

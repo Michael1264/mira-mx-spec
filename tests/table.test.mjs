@@ -107,3 +107,30 @@ test('The table sends the rows the Table window shows: a filter keeps some, a so
   assert.equal(u.nrows, keep.length);
   assert.deepEqual([...Array(u.nrows).keys()].map((k) => u.cell(k, col.index)), keep.map((r) => t.cell(r, col.index)));
 });
+
+import { PLOT_STYLES, plotStyleKey, dotSize, stepRuns, fillBase } from '../js/plot-styles.js';
+test('table plot styles: step runs, fill base, dot sizes, old names', () => {
+  assert.deepEqual(Object.keys(PLOT_STYLES), ['line', 'step', 'stepfill', 'dots']);
+  assert.equal(plotStyleKey('histogram'), 'step');
+  assert.equal(plotStyleKey('points'), 'dots');
+  assert.equal(plotStyleKey('nonsense'), 'line');
+  // Uneven X, out of order: steps in X order, each reaching halfway to its neighbors, the ends as far out as in
+  assert.deepEqual(stepRuns([3, 0, 1], [30, 0, 10]), [[[-0.5, 0.5, 0], [0.5, 2, 10], [2, 4, 30]]]);
+  // A blank Y (or one a log axis can't show) makes a gap
+  assert.equal(stepRuns([0, 1, 2, 3], [1, NaN, 2, 3]).length, 2);
+  assert.equal(stepRuns([0, 1, 2], [1, 0, 2], { keep: (y) => y > 0 }).length, 2);
+  // A histogram: each step is its bin; touching bins make one run, a missing bin a gap
+  assert.deepEqual(stepRuns([0.5, 1.5, 2.5], [4, 0, 2], { bin: 1 }), [[[0, 1, 4], [1, 2, 0], [2, 3, 2]]]);
+  assert.equal(stepRuns([0.5, 1.5, 2.5], [4, 0, 2], { bin: 1, keep: (y) => y > 0 }).length, 2);
+  assert.deepEqual(stepRuns([5], [7]), [[[5, 5, 7]]]);
+  assert.deepEqual(stepRuns([], []), []);
+  // The fill ends at zero, or at the edge nearest zero
+  assert.equal(fillBase((v) => 100 - v, 0, 200, false), 100);
+  assert.equal(fillBase((v) => 300 - v, 0, 200, false), 200);
+  assert.equal(fillBase((v) => -50 - v, 0, 200, false), 0);
+  assert.equal(fillBase((v) => 100 - v, 0, 200, true), 200);
+  // Auto keeps the old points' look; a chosen size is kept
+  assert.deepEqual(dotSize('auto', 100), { d: 2.6, alpha: 0.9 });
+  assert.deepEqual(dotSize('auto', 25000), { d: 1.4, alpha: 0.55 });
+  assert.equal(dotSize('6', 100).d, 6);
+});
