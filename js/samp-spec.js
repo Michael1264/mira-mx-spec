@@ -1,10 +1,12 @@
 /**
- * The Other programs (SAMP) window: connecting to a SAMP hub (TOPCAT,
+ * The OTHER PROGRAMS (SAMP) section (Data tab, below PRINT AND EXPORT, as in
+ * Mira MX, where it replaced a window in November 2026): connecting to a SAMP hub (TOPCAT,
  * Aladin, SPLAT, DS9 and JSAMP run one), sending the spectrum shown (as a
  * spectrum to programs that take spectra, such as SPLAT, or as a table to
- * TOPCAT) and the object's sky position, and opening the spectra, FITS files
+ * TOPCAT), the table shown in the Table window (the rows its filter keeps,
+ * in the order shown, as Mira MX's The table sends) and the object's sky position, and opening the spectra, FITS files
  * and VOTable spectra other programs send. The protocol is samp.js (shared
- * with Mira MX); the window follows Mira MX's samp-panel.js.
+ * with Mira MX); the section follows Mira MX's samp-panel.js.
  */
 
 import { SampClient } from './samp.js';
@@ -73,22 +75,28 @@ export function voTableSpectrumFITS(spec, name = 'spectrum') {
   ]);
 }
 
-// ------------------------------------------------------------ the window
+// ------------------------------------------------------------ the section
 
 /**
  * @param {Object} ctx
  * @param {() => {name: string, file: ArrayBuffer, table: ArrayBuffer, ra?: number, dec?: number}|null} ctx.spectrum  the spectrum shown, as FITS (as a spectrum, and as a binary table)
+ * @param {() => {name: string, bytes: Uint8Array, rows: number}|null} [ctx.table]  the table shown in the Table window, as a FITS file of the rows its filter keeps
  * @param {() => {ra: number, dec: number, name: string}|null} ctx.target  the object's position, from the header
  * @param {(name: string, blob: Blob) => Promise<string|null>} ctx.share  a URL other programs can read the file at (null when the program's own server isn't running)
  * @param {(buffer: ArrayBuffer, name: string) => Promise<void>} ctx.open
  * @param {(msg: string, isError?: boolean) => void} ctx.setStatus
  */
-export function initSampWindow(ctx) {
+export function initSampPanel(ctx) {
   const el = {
-    dlg: $('sampDialog'), sub: $('spSub'), connect: $('spConnect'), clients: $('spClients'), to: $('spTo'),
-    spec: $('spSpectrum'), table: $('spTable'), pos: $('spPos'), rx: $('spRx'), status: $('spStatus'),
+    panel: $('sampPanel'), sub: $('spSub'), connect: $('spConnect'), clients: $('spClients'), to: $('spTo'),
+    spec: $('spSpectrum'), specTable: $('spSpecTable'), table: $('spTable'), pos: $('spPos'), rx: $('spRx'), status: $('spStatus'),
   };
-  const say = (t, kind = '') => { el.status.textContent = t; el.status.dataset.kind = kind; if (!el.dlg.open && t) ctx.setStatus(t, kind === 'error'); };
+  /** The section's status line; the status bar too while the section is out of sight (another tab, or folded), as for a file another program sent. */
+  const say = (t, kind = '') => {
+    el.status.textContent = t; el.status.dataset.kind = kind;
+    const seen = el.status.checkVisibility ? el.status.checkVisibility() : el.status.offsetParent !== null;
+    if (t && !seen) ctx.setStatus(t, kind === 'error');
+  };
   let client = null, programs = [], busy = false;
 
   const nameOf = (id) => programs.find((p) => p.id === id)?.name ?? id;
@@ -140,7 +148,8 @@ export function initSampWindow(ctx) {
 
   function render() {
     const on = !!client?.connected;
-    el.sub.textContent = on ? `connected to ${client.reg['samp.hub-id'] ?? 'the hub'} as ${client.reg['samp.self-id'] ?? 'Mira MX Spec'}` : 'not connected';
+    el.sub.textContent = on ? 'connected' : 'not connected';
+    el.sub.title = on ? `Connected to ${client.reg['samp.hub-id'] ?? 'the hub'} as ${client.reg['samp.self-id'] ?? 'Mira MX Spec'}` : '';
     el.connect.textContent = on ? 'Disconnect' : 'Connect';
     el.clients.textContent = on ? (programs.length ? `Programs on the hub: ${programs.map((p) => p.name).join(', ')}` : 'No other program is on the hub.') : '';
     const keep = el.to.value;
@@ -148,7 +157,7 @@ export function initSampWindow(ctx) {
     el.to.append(new Option('Every program that takes it', ''));
     for (const p of programs) el.to.append(new Option(p.name, p.id));
     el.to.value = programs.some((p) => p.id === keep) ? keep : '';
-    el.spec.disabled = el.table.disabled = el.pos.disabled = !on || busy;
+    el.spec.disabled = el.specTable.disabled = el.table.disabled = el.pos.disabled = !on || busy;
   }
 
   el.connect.addEventListener('click', async () => {
@@ -178,7 +187,7 @@ export function initSampWindow(ctx) {
       client = null;
       const local = /^http:\/\/(127\.0\.0\.1|localhost)/.test(location.origin);
       say(err.noHub
-        ? `No SAMP hub answered at localhost:21012. Start TOPCAT, Aladin Desktop, SPLAT or DS9 (with its SAMP hub) first.${local ? '' : ' The browser may also keep a page on the web from reaching programs on this computer: use Mira MX Spec on your computer for SAMP.'}`
+        ? `No SAMP hub answered at localhost:21012. Start TOPCAT, Aladin Desktop, SPLAT or DS9 (with its SAMP hub) first.${local ? '' : ' The browser may also keep a page on the web from reaching programs on this computer: use Mira MX Spec on your computer (Start Mira MX Spec) for SAMP.'}`
         : `Could not connect: ${err.message}.`, 'error');
     } finally { busy = false; render(); }
   });
@@ -192,7 +201,7 @@ export function initSampWindow(ctx) {
 
   async function shared(name, data, type) {
     const url = await ctx.share(name, new Blob([data], { type }));
-    if (!url) throw new Error('other programs read what Mira MX Spec sends from its own server, which isn’t running here: use Mira MX Spec on your computer');
+    if (!url) throw new Error('other programs read what Mira MX Spec sends from its own server, which isn’t running here: use Mira MX Spec on your computer (Start Mira MX Spec)');
     return url;
   }
 
@@ -206,13 +215,21 @@ export function initSampWindow(ctx) {
       await send('spectrum.load.ssa-generic', { url, meta, name: s.name, 'spectrum-id': url }, s.name);
     } catch (err) { say(`Could not send the spectrum: ${err.message}.`, 'error'); }
   });
-  el.table.addEventListener('click', async () => {
+  el.specTable.addEventListener('click', async () => {
     const s = ctx.spectrum();
     if (!s) { say('Show a spectrum to send it.', 'error'); return; }
     try {
       const name = s.fileName.replace(/\.fits$/i, '-table.fits');
       const url = await shared(name, s.table, 'application/fits');
       await send('table.load.fits', { url, name: s.name, 'table-id': url }, `${s.name} as a table`);
+    } catch (err) { say(`Could not send the table: ${err.message}.`, 'error'); }
+  });
+  el.table.addEventListener('click', async () => {
+    const t = ctx.table?.();
+    if (!t) { say('Show a FITS table in the Table window (Table in the toolbar) to send it.', 'error'); return; }
+    try {
+      const url = await shared(t.name, t.bytes, 'application/fits');
+      await send('table.load.fits', { url, name: t.name, 'table-id': url }, `${t.name} (${t.rows.toLocaleString('en-US')} row${t.rows === 1 ? '' : 's'})`);
     } catch (err) { say(`Could not send the table: ${err.message}.`, 'error'); }
   });
   el.pos.addEventListener('click', async () => {
@@ -222,9 +239,9 @@ export function initSampWindow(ctx) {
   });
 
   window.addEventListener('pagehide', () => { client?.unregister(); });
+  render();
 
   return {
-    open() { render(); if (!el.dlg.open) el.dlg.showModal(); },
     get connected() { return !!client?.connected; },
   };
 }

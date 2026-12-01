@@ -27,6 +27,7 @@ export const HELP_TOPICS = {
   inspectPanel: 'The FRAME INSPECTION section',
   overlayPanel: '7. Comparing spectra',
   printPanel: 'Printing and exporting the plot',
+  sampPanel: 'Sending to other programs (SAMP)',
   cursorReadoutPanel: 'The cursor readout',
   // Tools tab
   extractPanel: 'The EXTRACTION section',
@@ -59,7 +60,6 @@ export const HELP_TOPICS = {
   listMakerDialog: 'Mira file lists',
   batchDialog: 'The Batch window',
   scriptDialog: 'The Script window',
-  sampDialog: '20. Working with other programs',
   plannerDialog: 'The Airmass planner',
   tkDialog: 'Missing time keywords',
   saveAsDialog: 'Saving an image on its own',

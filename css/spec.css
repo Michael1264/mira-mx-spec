@@ -505,7 +505,21 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 #cubeCanvas:focus-visible { box-shadow: 0 0 0 1px var(--accent); }
 .cube-info { min-height: 2.6em; margin: 0 0 8px; font-size: 11px; color: var(--text-dim); white-space: pre-line; }
 
-/* Other programs (SAMP) */
+/* OTHER PROGRAMS (SAMP), on the Data tab, as in Mira MX */
+#sampPanel .samp-connect { display: flex; align-items: center; justify-content: flex-start; gap: 8px; margin-bottom: 6px; }
+#sampPanel .samp-connect .panel-hint { margin: 0; }
+#sampPanel .samp-clients:empty { display: none; }
+#sampPanel .inline-field { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+#sampPanel .inline-field > span { min-width: 0; }
+#sampPanel .inline-field select { flex: 1; min-width: 0; width: auto; }
+#sampPanel .samp-send { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 4px 0 8px; }
+#sampPanel .samp-take .check { display: flex; align-items: flex-start; margin: 4px 0 0; }
+#sampPanel .samp-take .check span { white-space: normal; }
+#sampPanel .samp-status:empty { display: none; }
+#sampPanel .samp-status[data-kind="ok"] { color: var(--ok, var(--text)); }
+#sampPanel .samp-status[data-kind="error"] { color: var(--error); }
+
+/* The Save as and Save all windows (they share the SAMP window's former layout classes) */
 .header-dialog.samp-dialog { width: min(640px, calc(100vw - 32px)); height: fit-content; }
 .samp-body { padding: 12px 16px 14px; }
 .samp-body h3 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); }

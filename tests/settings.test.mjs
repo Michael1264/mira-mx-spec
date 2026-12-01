@@ -146,3 +146,29 @@ test('printing: dark ink for paper, and the sheet', async () => {
   assert.match(page, /id="savePanel"[^>]*>\s*<button class="drop-item" id="saveSame"[^>]*disabled>Save <kbd>Ctrl S<\/kbd>/);
   assert.doesNotMatch(page.match(/id="savePanel"[\s\S]*?<\/div>/)[0], /savePng|printBtn/);
 });
+
+test('OTHER PROGRAMS (SAMP) is a sidebar section on the Data tab, below PRINT AND EXPORT, in place of the window, as in Mira MX', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.equal(SIDEBAR_SECTIONS[SIDEBAR_SECTIONS.indexOf('printPanel') + 1], 'sampPanel');
+  // The next section in the page after PRINT AND EXPORT
+  const sections = [...html.matchAll(/<section class="panel" id="(\w+)" data-tab="(\w+)"/g)].map((m) => [m[1], m[2]]);
+  const at = sections.findIndex(([id]) => id === 'printPanel');
+  assert.deepEqual(sections[at + 1], ['sampPanel', 'data']);
+  const body = html.slice(html.indexOf('id="sampPanel"'), html.indexOf('</section>', html.indexOf('id="sampPanel"')));
+  assert.match(body, /<h2>Other programs \(SAMP\)<\/h2>/);
+  assert.doesNotMatch(body, /\bhidden\b/); // usable with nothing open, to take files from other programs
+  // Connect with its state beside it, Send to, the send buttons, and Take from other programs folded
+  assert.match(body, /id="spConnect"[^>]*>Connect<\/button>\s*<span class="panel-hint" id="spSub">not connected<\/span>/);
+  assert.match(body, /<span>Send to<\/span><select id="spTo">/);
+  assert.deepEqual([...body.matchAll(/<button class="btn small" id="(\w+)"[^>]*disabled>([^<]+)</g)].map((m) => [m[1], m[2]]),
+    [['spSpectrum', 'The spectrum'], ['spSpecTable', 'The spectrum as a table'], ['spTable', 'The table'], ['spPos', 'The object\'s position']]);
+  assert.match(body, /<details class="settings-included samp-take">\s*<summary>Take from other programs<\/summary>[\s\S]*id="spRx" checked/);
+  assert.match(body, /id="spStatus" role="status"/);
+  // The window and its button are gone
+  assert.ok(!html.includes('id="sampDialog"'));
+  assert.ok(!html.includes('id="sampOpen"'));
+  assert.equal(HELP_TOPICS.sampPanel, 'Sending to other programs (SAMP)');
+  assert.ok(!('sampDialog' in HELP_TOPICS));
+  const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  assert.ok(!app.includes('sampDialog') && !app.includes('sampOpen'));
+});
