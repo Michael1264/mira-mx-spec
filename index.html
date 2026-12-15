@@ -194,7 +194,7 @@
         <p class="cube-info mono" id="cubeInfo"></p>
         <label class="inline-field" title="The image shown: the mean of every plane (white light), or of the planes in the plot's view (zoom the plot to a line for a map of that line)">
           <span>Image</span>
-          <select id="cubeImage"><option value="all">All planes (white light)</option><option value="view">Wavelengths in view</option><option value="m0">Moment 0: the line's flux (in view)</option><option value="m1">Moment 1: its mean wavelength (in view)</option><option value="m2">Moment 2: its width (in view)</option></select>
+          <select id="cubeImage"><option value="all">All planes (white light)</option><option value="view">Wavelengths in view</option><option value="m0">Moment 0: the line's flux (in view)</option><option value="m1">Moment 1: its mean wavelength (in view)</option><option value="m2">Moment 2: its width (in view)</option><option value="gpeak">Gaussian fit: the line's peak</option><option value="gcenter">Gaussian fit: its center (velocity field)</option><option value="gfwhm">Gaussian fit: its FWHM</option><option value="gerr">Gaussian fit: its center's uncertainty</option></select>
         </label>
         <label class="inline-field" title="The spectrum is of every spaxel within this many spaxels of the one chosen (0: that spaxel alone)">
           <span>Aperture radius</span>
@@ -216,7 +216,7 @@
           </div>
           <label class="check" title="Take off each spaxel's continuum first: a straight line through the means of the first and last three planes in view, so the maps are of the line alone. Zoom the plot so the line has some continuum on both sides."><input type="checkbox" id="cubeContSub"><span>Subtract the continuum</span></label>
           <div class="field-row actions">
-            <button class="btn small" id="cubeSaveMoments" type="button" title="Save the moment 0, 1 and 2 maps of the planes chosen (or in view) as three FITS images, with BUNIT, MOMENT, MOMCHAN1/2, MOMVAL1/2 and HISTORY, and the cube's sky coordinates">Save moment maps…</button>
+            <button class="btn small" id="cubeSaveMoments" type="button" title="Save the moment 0, 1 and 2 maps of the planes chosen (or in view) as three FITS images (and the Gaussian fit maps, once made: peak, center, FWHM and the center&#39;s uncertainty), with BUNIT, MOMENT, MOMCHAN1/2, MOMVAL1/2 and HISTORY, and the cube's sky coordinates">Save moment maps…</button>
           </div>
         </div>
         <div class="field-row actions">

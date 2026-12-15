@@ -65,7 +65,7 @@ import { FITSTable, isTableHDU, tableFitsFile } from './fits-table.js';
 import { TableView, PRINT_FIRST_ROWS } from './table-view.js';
 import { isFileList, parseFileList } from './filelist.js';
 import { collapseCube, brightestSpaxel, planesBetween, apertureSpaxels } from './ifu.js';
-import { momentMaps, momentUnit } from './cube.js';
+import { momentMaps, momentUnit, fitMaps } from './cube.js';
 import { computeStats, computeLimits } from './stats.js';
 import { getDisplayLUT } from './colormaps.js';
 import { headerBary, baryVelocity, headerTarget } from './barycentric.js';
@@ -4566,16 +4566,19 @@ $('axisAir').addEventListener('change', () => { settings.axisAir = $('axisAir').
  * pinned spectrum keeps the spaxel it came from).
  */
 const cube = { key: null, image: null, off: null, timer: 0 };
+/** The Gaussian fit maps (from Mira MX): worked out in the background, as they take a while; moment 0 is shown until then. */
+let cubeFit = { fits: null, key: null, maps: null, running: null };
+const FIT_MODES = { gpeak: 'peak', gcenter: 'center', gfwhm: 'fwhm', gerr: 'centerErr' };
 
 /** The image of the cube for the IFU CUBE section, worked out again only when the cube or the planes change. */
 function cubeImage(src) {
   const hdu = state.fits.hdus[src.hdu];
   let k0 = 0, k1 = Infinity;
-  const mode = settings.cubeImage, moment = /^m[012]$/.test(mode) ? Number(mode[1]) : null;
+  const mode = settings.cubeImage, fit = FIT_MODES[mode] ?? null, moment = fit ? 0 : /^m[012]$/.test(mode) ? Number(mode[1]) : null;
   if (moment !== null) ({ k0, k1 } = momentPlanes(hdu));
   else if (mode === 'view') ({ k0, k1 } = viewPlanes());
   const key = moment === null ? `${src.hdu}:${k0}:${k1}` : `${src.hdu}:${k0}:${k1}:${settings.cubeClip}:${settings.cubeContSub}:${state.raw?.waveUnit}`;
-  if (cube.fits !== state.fits || cube.key !== key || (moment !== null) !== !!cube.maps || (moment !== null && cube.image?.moment !== moment)) {
+  if (cube.fits !== state.fits || cube.key !== key || (moment !== null) !== !!cube.maps || (moment !== null && cube.image?.moment !== moment) || (!fit && cube.image?.fit)) {
     if (moment === null) { cube.image = collapseCube(state.fits.buffer, hdu, k0, k1); cube.maps = null; }
     else {
       if (cube.fits !== state.fits || cube.key !== key || !cube.maps) cube.maps = cubeMoments(hdu, k0, k1);
@@ -4584,7 +4587,39 @@ function cubeImage(src) {
     }
     cube.fits = state.fits; cube.key = key; cube.off = null;
   }
+  if (fit) {
+    const f = cubeFit;
+    if (f.fits === state.fits && f.key === key && f.maps) {
+      if (cube.image.fit !== mode || cube.image.maps !== f.maps) {
+        cube.image = { data: f.maps[fit], width: f.maps.width, height: f.maps.height, k0: f.maps.k0, k1: f.maps.k1, moment: 0, fit: mode, maps: f.maps };
+        cube.off = null;
+      }
+    } else startCubeFit(hdu, key);
+  }
   return cube.image;
+}
+
+/**
+ * Fit one Gaussian at every spaxel (Mira MX's Gaussian fit maps) over the moment maps' planes, with their continuum
+ * subtraction and clip, a few rows at a time so the page keeps working; a later choice stops an earlier fit.
+ */
+async function startCubeFit(hdu, key) {
+  if (cubeFit.running === key) return;
+  cubeFit.running = key;
+  const { k0, k1 } = momentPlanes(hdu), fits = state.fits;
+  try {
+    const p = cubePrep(hdu, k0, k1);
+    const stop = new Error('stopped');
+    const r = await fitMaps(p.readPlane, p.W, p.H, p.wave, {
+      k0: p.lo, k1: p.hi, order: 0, threshold: p.threshold, yieldEvery: 4,
+      progress: (row, H) => { if (cubeFit.running !== key || state.fits !== fits) throw stop; if (row % 4 === 0 || row === H) setStatus(`Fitting a Gaussian at each spaxel: row ${row} of ${H}…`); },
+    });
+    cubeFit = { fits, key, running: null, maps: { ...r, width: p.W, height: p.H, k0: p.lo, k1: p.hi, threshold: p.threshold, contSub: p.contSub } };
+    setStatus(`Gaussian fit maps: ${r.fitted} of ${r.tried} spaxels fitted (the rest blank).`);
+    drawCube();
+  } catch (err) {
+    if (cubeFit.running === key) { cubeFit.running = null; if (err.message !== 'stopped') setStatus(`Could not fit the cube: ${err.message}`, true); }
+  }
 }
 
 /**
@@ -4593,6 +4628,13 @@ function cubeImage(src) {
  * the first and last three planes), and only values above Clip × the noise used.
  */
 function cubeMoments(hdu, k0, k1) {
+  const p = cubePrep(hdu, k0, k1);
+  const r = momentMaps(p.readPlane, p.W, p.H, p.wave, { k0: p.lo, k1: p.hi, threshold: p.threshold });
+  return { ...r, width: p.W, height: p.H, k0: p.lo, k1: p.hi, noise: p.noise, threshold: p.threshold, contSub: p.contSub };
+}
+
+/** The planes, the reader of each (its continuum taken off when asked) and the clip threshold, for the moment and fit maps. */
+function cubePrep(hdu, k0, k1) {
   const { width: W, height: H, planes } = imageShape(hdu);
   const lo = Math.max(0, Math.min(planes - 1, k0)), hi = Math.max(lo, Math.min(planes - 1, Number.isFinite(k1) ? k1 : planes - 1));
   const N = W * H, read = (k) => readImagePlane(state.fits.buffer, hdu, k).data;
@@ -4618,8 +4660,7 @@ function cubeMoments(hdu, k0, k1) {
     noise = 1.4826 * (dev[dev.length >> 1] ?? 0);
     if (noise > 0) threshold = settings.cubeClip * noise;
   }
-  const r = momentMaps(readPlane, W, H, wave, { k0: lo, k1: hi, threshold });
-  return { ...r, width: W, height: H, k0: lo, k1: hi, noise, threshold, contSub: readPlane !== read };
+  return { W, H, lo, hi, wave, readPlane, noise, threshold, contSub: readPlane !== read };
 }
 
 /** The planes in the plot's view ({k0: 0, k1: Infinity} for all of them). */
@@ -4663,6 +4704,18 @@ async function saveCubeMoments() {
     const hist = [`Moment ${order} by Mira MX Spec of ${state.fileName}`, `Over ${range}`, ...(m.contSub ? ['Each spaxel\'s continuum subtracted first (line through the end planes)'] : [])];
     const bytes = imageFile(cards, m[`m${order}`], [m.width, m.height], { extra, history: hist });
     if (!(await download(new Blob([bytes], { type: 'application/fits' }), `${fileBase(state.fileName.replace(/\.(gz|fz|bz2)$/i, ''))}-mom${order}.fits`))) return;
+  }
+  // The Gaussian fit maps too, when they have been made for these planes
+  const f = cubeFit.fits === state.fits && cubeFit.maps?.k0 === m.k0 && cubeFit.maps?.k1 === m.k1 ? cubeFit.maps : null;
+  if (!f) return;
+  const fitWhat = { peak: ['peak', 'Gaussian fit: line peak', bunit], center: ['center', 'Gaussian fit: line center', wu], fwhm: ['fwhm', 'Gaussian fit: line FWHM', wu], centerErr: ['cerr', 'Gaussian fit: uncertainty of the center', wu] };
+  for (const [k, [file, what, unit]] of Object.entries(fitWhat)) {
+    const extra = [['FITMAP', file.toUpperCase(), what.slice(0, 47)]];
+    if (unit) extra.push(['BUNIT', unit.slice(0, 68), what.slice(0, 47)]);
+    extra.push(['MOMCHAN1', f.k0 + 1, 'first plane (channel) used'], ['MOMCHAN2', f.k1 + 1, 'last plane (channel) used']);
+    const hist = [`${what} by Mira MX Spec of ${state.fileName}`, `Over ${range}`, 'One Gaussian on a constant baseline at each spaxel; blank where no line or a poor fit', ...(f.contSub ? ['Each spaxel\'s continuum subtracted first (line through the end planes)'] : [])];
+    const bytes = imageFile(cards, f[k], [f.width, f.height], { extra, history: hist });
+    if (!(await download(new Blob([bytes], { type: 'application/fits' }), `${fileBase(state.fileName.replace(/\.(gz|fz|bz2)$/i, ''))}-gauss-${file}.fits`))) return;
   }
 }
 
@@ -4749,7 +4802,8 @@ function drawCube() {
   const planes = state.fits.hdus[src.hdu].axes[2];
   const w = state.raw?.wave, u = state.raw && state.raw.waveUnit !== 'pixel' ? ` ${state.raw.waveUnit}` : '';
   const range = img.k0 === 0 && img.k1 === planes - 1 ? `all ${planes} planes` : `planes ${img.k0 + 1}–${img.k1 + 1}${w ? ` (${fmtWave(w[img.k0])}–${fmtWave(w[img.k1])}${u})` : ''}`;
-  const of = img.moment == null ? 'mean' : ['moment 0 (line flux)', `moment 1 (mean wavelength${u ? `,${u}` : ''})`, `moment 2 (width${u ? `,${u}` : ''})`][img.moment];
+  const fitName = { gpeak: 'Gaussian fit: peak', gcenter: `Gaussian fit: center${u ? `,${u}` : ''}`, gfwhm: `Gaussian fit: FWHM${u ? `,${u}` : ''}`, gerr: `Gaussian fit: center's uncertainty${u ? `,${u}` : ''}` };
+  const of = img.fit ? fitName[img.fit] : FIT_MODES[settings.cubeImage] ? 'moment 0 (line flux) until the Gaussian fits are done' : img.moment == null ? 'mean' : ['moment 0 (line flux)', `moment 1 (mean wavelength${u ? `,${u}` : ''})`, `moment 2 (width${u ? `,${u}` : ''})`][img.moment];
   const clip = img.moment != null && cube.maps?.threshold != null ? `, values above ${fmt(cube.maps.threshold)}` : '';
   $('cubeInfo').textContent = `Spaxel ${src.x + 1}, ${src.y + 1}${src.r > 0 ? ` · radius ${src.r} · ${n} spaxels, ${src.combine}` : ''}\nImage: ${img.width} × ${img.height}, ${of} of ${range}${img.moment != null && cube.maps?.contSub ? ', continuum subtracted' : ''}${clip}`;
   $('cubeMoments').hidden = img.moment == null;

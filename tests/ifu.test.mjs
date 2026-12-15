@@ -79,3 +79,18 @@ test('moment maps: the flux, mean wavelength and width of a line', async () => {
   const clipped = momentMaps(() => new Float32Array(W * H).fill(1), W, H, wave, { threshold: 2 });
   assert.ok(Number.isNaN(clipped.m1[0]) && clipped.m0[0] === 0);
 });
+
+test('Gaussian fit maps (from Mira MX): the center at each spaxel, blank where there is no line', async () => {
+  const { fitMaps } = await import('../js/cube.js');
+  const W = 6, H = 4, n = 60, wave = Float64Array.from({ length: n }, (_, k) => 6540 + k);
+  const center = (i) => 6565 + (i % W) * 1.5; // a velocity gradient across the field
+  const plane = (k) => Float32Array.from({ length: W * H }, (_, i) => (i === 0 ? 0.01 * Math.sin(k * 7) : 2 + 10 * Math.exp(-0.5 * ((wave[k] - center(i)) / 2) ** 2) + 0.05 * Math.sin(k * 3 + i)));
+  const m = await fitMaps(plane, W, H, wave, { threshold: 1 });
+  assert.ok(Number.isNaN(m.center[0]), 'no line: blank');
+  for (let i = 1; i < W * H; i++) {
+    assert.ok(Math.abs(m.center[i] - center(i)) < 0.05, `center ${i}: ${m.center[i]}`);
+    assert.ok(Math.abs(m.fwhm[i] - 2 * 2.3548) < 0.1, `fwhm ${i}: ${m.fwhm[i]}`);
+    assert.ok(Math.abs(m.peak[i] - 10) < 0.2 && m.centerErr[i] > 0 && m.centerErr[i] < 0.05);
+  }
+  assert.equal(m.fitted, W * H - 1);
+});
