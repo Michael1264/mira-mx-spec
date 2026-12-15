@@ -5,6 +5,19 @@
  */
 
 /** Tick values for an axis from lo to hi, about `target` of them, at 1/2/5 × 10^k steps. */
+import { normalizeStyle, stepCorners, drawRuns, drawSymbols, symbolRadius, symbolStroke } from './plot-style.js';
+
+/** The Plot style the spectra start with: a thin line, no symbols, error bands. */
+export const SPECTRUM_STYLE_DEFAULT = Object.freeze(normalizeStyle({ line: 'line', width: 1, symbol: 'none', size: 'auto', filled: true, errors: true, fill: false }));
+
+/** Points in screen coordinates (null for a gap) as runs of [x, y] corners, split at gaps. */
+function joinedRuns(pts) {
+  const out = []; let run = [];
+  for (const p of pts) { if (!p) { if (run.length) out.push(run); run = []; } else run.push([p.x, p.y]); }
+  if (run.length) out.push(run);
+  return out;
+}
+
 export function niceTicks(lo, hi, target = 6, min = 2) {
   if (!(hi > lo)) return { ticks: [lo], step: 1 };
   // At least `min` ticks: a finer step until there are
@@ -105,7 +118,8 @@ export class SpectrumPlot {
     this.view = { x0: 0, x1: 1, y0: 0, y1: 1 };
     this.history = []; // earlier views, for Back
     this.future = []; // views stepped back from, for Redo; any new view clears them
-    this.style = 'line';
+    /** How the spectra are drawn (plot-style.js normalizeStyle; the Plot style window). */
+    this.plotStyle = { ...SPECTRUM_STYLE_DEFAULT };
     this.showErrors = true;
     this.cursor = -1; // index of the point of layer 0 under the cursor
     this.margin = { left: 78, right: 18, top: 14, bottom: 44 };
@@ -605,33 +619,37 @@ export class SpectrumPlot {
     const { ctx } = this;
     const wave = l.spectrum.wave;
     const { from, to } = indexRange(wave, this.view.x0, this.view.x1);
+    const st = this.plotStyle;
     ctx.globalAlpha = alpha;
     ctx.strokeStyle = ctx.fillStyle = color;
-    ctx.lineWidth = width;
     ctx.lineJoin = 'round';
     const Y = (i) => this.toScreenY(SpectrumPlot.y(l, i, flux));
-    if (this.style === 'points') {
-      for (let i = from; i < to; i++) {
-        if (!Number.isFinite(flux[i])) continue;
-        ctx.fillRect(this.toScreenX(wave[i]) - 1.25, Y(i) - 1.25, 2.5, 2.5);
-      }
-      ctx.globalAlpha = 1;
-      return;
+    // The Plot style (plot-style.js, from Mira MX): the line (joined, stepped or none, of a width, filled below),
+    // then a symbol at each point. `width` is the layer's own weight (the current spectrum a little heavier).
+    const pts = [];
+    for (let i = from; i < to; i++) pts.push(Number.isFinite(flux[i]) ? { x: this.toScreenX(wave[i]), y: Y(i) } : null); // blank points break the line
+    if (st.line !== 'none') {
+      // A step reaches halfway to each neighbor; the end steps as far out as in
+      const runs = st.line === 'step' ? stepCorners(pts) : null;
+      drawRuns(ctx, runs ?? joinedRuns(pts), { ...st, width: st.width * width }, { baseY: this.area.y + this.area.h, dpr: 1 });
     }
-    ctx.beginPath();
-    let pen = false;
-    for (let i = from; i < to; i++) {
-      if (!Number.isFinite(flux[i])) { pen = false; continue; } // blank points break the line
-      const x = this.toScreenX(wave[i]), y = Y(i);
-      if (this.style === 'step') {
-        const xl = i > 0 ? this.toScreenX((wave[i - 1] + wave[i]) / 2) : x - (i + 1 < wave.length ? (this.toScreenX(wave[i + 1]) - x) / 2 : 0);
-        const xr = i + 1 < wave.length ? this.toScreenX((wave[i] + wave[i + 1]) / 2) : x + (x - xl);
-        if (pen) ctx.lineTo(xl, y); else { ctx.moveTo(xl, y); pen = true; }
-        ctx.lineTo(xr, y);
-      } else if (pen) ctx.lineTo(x, y); else { ctx.moveTo(x, y); pen = true; }
+    if (st.symbol !== 'none') {
+      const r = symbolRadius(st, st.line === 'none' ? 2.5 : 4, 1);
+      ctx.lineWidth = symbolStroke(r);
+      drawSymbols(ctx, pts, r, st.symbol, st.filled);
     }
-    ctx.stroke();
     ctx.globalAlpha = 1;
+  }
+
+  /**
+   * The line type of the Draw as list: 'line', 'step' or 'points' (no line, small squares); setting it keeps the rest
+   * of the Plot style.
+   */
+  get style() { return this.plotStyle.line === 'none' ? 'points' : this.plotStyle.line; }
+  set style(v) {
+    const st = this.plotStyle;
+    if (v === 'points') this.plotStyle = { ...st, line: 'none', symbol: st.symbol === 'none' ? 'square' : st.symbol };
+    else this.plotStyle = { ...st, line: v === 'step' ? 'step' : 'line', symbol: st.line === 'none' && st.symbol === 'square' ? 'none' : st.symbol };
   }
 
   _drawExtraCurves(l0) {
@@ -764,6 +782,36 @@ export class SpectrumPlot {
       ctx.fillStyle = css('--text', '#dde3ee');
       ctx.fillText(n, x + 30, yy);
     });
+  }
+
+  /**
+   * Draw the plot into another 2D context (an SvgContext for Save SVG) at width × height CSS pixels, without the
+   * cursor or the centroid; with `ink`, in paper's colors as renderImage. The plot on screen is drawn again after.
+   */
+  drawInto(other, { width, height, ink } = {}) {
+    const cursor = this.cursor, centroid = this.centroid, ctx = this.ctx;
+    this.cursor = -1;
+    this.centroid = null;
+    this._fixed = { W: width, H: height, scale: 1 };
+    const swapped = [];
+    if (ink) {
+      for (const list of [this.layers, this.curves, this.marks, this.lineMarks, this.spans]) {
+        for (const o of list ?? []) if (o && typeof o.color === 'string') { swapped.push([o, o.color]); o.color = ink(o.color); }
+      }
+    }
+    try {
+      this.ctx = other;
+      this._inking = !!ink;
+      this.draw();
+    } finally {
+      this.ctx = ctx;
+      this._inking = false;
+      for (const [o, c] of swapped) o.color = c;
+      this._fixed = null;
+      this.cursor = cursor;
+      this.centroid = centroid;
+      this.draw();
+    }
   }
 
   /** The plot as a PNG data URL. */

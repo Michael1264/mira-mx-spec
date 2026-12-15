@@ -18,7 +18,12 @@ import { findLines, autoIdentify, fitSolution, solutionWaves, meanDispersion, re
 import { TREND_KEYS, obsTime, obsAirmass, trendValue, trendWeights, trendScatter, formatTrendValue, blendWaves } from './wavetrend.js';
 import { LINE_LISTS } from './linelists.js';
 import { polyFrom } from './polyfit.js';
-import { SpectrumPlot, LINE_STYLES } from './plot.js';
+import { SpectrumPlot, LINE_STYLES, SPECTRUM_STYLE_DEFAULT } from './plot.js';
+import { normalizeStyle, describeStyle, pubLook } from './plot-style.js';
+import { initPlotStyleDialog } from './plot-style-panel.js';
+import { SvgContext, svgDocument } from './svg-context.js';
+import { parseColor } from './theme-colors.js';
+import { drawPubPlot, pubCsv, PUB_SIZES, PUB_FONTS, PUB_STYLES, PUB_LEGEND, PUB_COLORS, PUB_MARKERS, PUB_MARKER_ORDER, PUB_COLOR_MODES, PUB_DEFAULTS } from './pubplot.js';
 import { makeDialogsMovable } from './dialog-move.js';
 import { initListMaker } from './list-maker.js';
 import { initSkyPane } from './sky-pane.js';
@@ -1004,7 +1009,8 @@ function layoutPlots() {
     f.name.textContent = short(o.spectrum.name);
     f.name.style.color = o.color;
     f.tile.title = `${o.spectrum.name}\nClick to make it the current spectrum`;
-    f.plot.style = plot.style;
+    f.plot.plotStyle = plot.plotStyle;
+    f.plot.axisMap = plot.axisMap;
     f.plot.showErrors = plot.showErrors;
     const p = processed(o);
     f.plot.layers = [{ spectrum: p.spectrum, color: o.color, visible: true, scale: els.normalize.checked ? 1 / medianFlux(p.spectrum) : 1, offset: 0, original: settings.smoothOn && settings.smoothShowOriginal ? p.original : null }];
@@ -2270,12 +2276,38 @@ els.lineMarkSet.addEventListener('change', updatePlotExtras);
 // Display
 
 for (const [k, v] of Object.entries(LINE_STYLES)) els.lineStyle.add(new Option(v, k));
-els.lineStyle.value = settings.lineStyle;
-els.showErrors.checked = settings.showErrors;
-plot.style = settings.lineStyle;
-plot.showErrors = settings.showErrors;
-els.lineStyle.addEventListener('change', () => { plot.style = settings.lineStyle = els.lineStyle.value; saveSettings(); for (const f of activeFollowers) { f.plot.style = plot.style; f.plot.draw(); } plot.draw(); });
-els.showErrors.addEventListener('change', () => { plot.showErrors = settings.showErrors = els.showErrors.checked; saveSettings(); for (const f of activeFollowers) { f.plot.showErrors = plot.showErrors; f.plot.draw(); } plot.draw(); });
+/**
+ * The spectra's Plot style (from Mira MX's Plot style window): the line (joined, stepped or none, its thickness, filled
+ * below), the symbols, and the error band. DISPLAY's Draw as and Error band are the same settings, in short.
+ */
+function setPlotStyle(st, { save = true } = {}) {
+  const style = normalizeStyle(st, SPECTRUM_STYLE_DEFAULT);
+  settings.plotStyle = style;
+  settings.showErrors = style.errors;
+  for (const p of [plot, ...activeFollowers.map((f) => f.plot)]) { p.plotStyle = style; p.showErrors = style.errors; }
+  settings.lineStyle = plot.style;
+  els.lineStyle.value = plot.style;
+  els.showErrors.checked = style.errors;
+  if (save) saveSettings();
+  for (const f of activeFollowers) f.plot.draw();
+  plot.draw();
+}
+setPlotStyle(settings.plotStyle ?? { ...SPECTRUM_STYLE_DEFAULT, line: settings.lineStyle === 'points' ? 'none' : settings.lineStyle, symbol: settings.lineStyle === 'points' ? 'square' : 'none', errors: settings.showErrors }, { save: false });
+els.lineStyle.addEventListener('change', () => { plot.style = els.lineStyle.value; setPlotStyle(plot.plotStyle); });
+els.showErrors.addEventListener('change', () => setPlotStyle({ ...plot.plotStyle, errors: els.showErrors.checked }));
+
+let plotStyleDlg = null;
+$('plotStyleBtn').addEventListener('click', () => {
+  plotStyleDlg ??= initPlotStyleDialog({ white: () => settings.graphWhite, useForAll: (st) => setPlotStyle(st) });
+  plotStyleDlg.open({
+    title: 'The spectra', defaults: SPECTRUM_STYLE_DEFAULT, caps: { line: true, lineType: true, fill: true, symbols: true, errors: true },
+    note: 'The current spectrum is drawn a little thicker than the overlays. Draw as and Error band in DISPLAY are the same choices.',
+    get: () => plot.plotStyle, set: (st) => setPlotStyle(st), only: true,
+  });
+});
+document.addEventListener('change', (e) => {
+  if (e.target instanceof HTMLInputElement && e.target.classList.contains('graph-white')) { settings.graphWhite = e.target.checked; saveSettings(); }
+});
 
 // ---------------------------------------------------------------------------
 // Overlays
@@ -5242,11 +5274,259 @@ function saveSame() {
 }
 els.saveSame.addEventListener('click', saveSame);
 
+// ---------------------------------------------------------------------------
+// Pictures of the plot: White background (Plot style), Save SVG and the Publication plot (from Mira MX)
+
+/** The plot as a PNG data URL: as on the screen, or with White background in paper's colors at the screen's size. */
+function plotPicture() {
+  if (!settings.graphWhite) return plot.toPNG();
+  const root = document.documentElement;
+  root.classList.add('print-colors');
+  try { return plot.renderImage({ width: plot.canvas.clientWidth, height: plot.canvas.clientHeight, scale: window.devicePixelRatio || 1, ink: (c) => inkColor(c) }); } finally { root.classList.remove('print-colors'); plot.draw(); }
+}
+
+let svgScratch = null;
+/** What an SVG drawing context asks of the browser: text measured, colors read, pictures as PNG data. */
+function svgOptions() {
+  svgScratch ??= document.createElement('canvas').getContext('2d');
+  const g = svgScratch;
+  return {
+    measure: (font, text, baseline) => {
+      g.font = font; g.textBaseline = baseline;
+      const m = g.measureText(text);
+      return { width: m.width, ascent: m.actualBoundingBoxAscent, descent: m.actualBoundingBoxDescent };
+    },
+    color: (c) => { g.fillStyle = '#000000'; g.fillStyle = c; return g.fillStyle; },
+    imageUrl: (src, sx, sy, sw, sh) => {
+      try {
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(sw)); c.height = Math.max(1, Math.round(sh));
+        const x = c.getContext('2d');
+        if (typeof ImageData !== 'undefined' && src instanceof ImageData) x.putImageData(src, -sx, -sy); else x.drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
+        return c.toDataURL('image/png');
+      } catch { return null; }
+    },
+  };
+}
+
+/** The plot (each panel, stacked top to bottom, when Stacked or Side by side shows several) as SVG text. */
+function plotSvgText() {
+  const white = settings.graphWhite, root = document.documentElement;
+  const plots = [plot, ...activeFollowers.map((f) => f.plot)];
+  const at = (p) => [...els.plotTiles.querySelectorAll('canvas')].indexOf(p.canvas);
+  plots.sort((a, b) => at(a) - at(b));
+  if (white) root.classList.add('print-colors');
+  let parts, bg;
+  try {
+    parts = plots.map((p) => {
+      const width = p.canvas.clientWidth, height = p.canvas.clientHeight;
+      const c = document.createElement('canvas'); c.width = width; c.height = height;
+      const x = new SvgContext(c, svgOptions());
+      p.drawInto(x, { width, height, ink: white ? (col) => inkColor(col) : null });
+      return { ctx: x, width, height };
+    });
+    bg = getComputedStyle(root).getPropertyValue('--plot-bg').trim() || (white ? '#ffffff' : '#0b0e14');
+  } finally {
+    if (white) { root.classList.remove('print-colors'); for (const p of plots) p.draw(); }
+  }
+  const rgb = parseColor(svgOptions().color(bg));
+  const fill = rgb ? '#' + rgb.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, '0')).join('') : null;
+  return svgDocument(parts, { background: fill, title: state.spectrum?.name ?? 'Spectrum', gap: 8 });
+}
+
+$('saveSvg').addEventListener('click', async () => {
+  setSaveMenu(false);
+  if (!state.spectrum) return;
+  const text = plotSvgText();
+  await download(new Blob([text], { type: 'image/svg+xml' }), safeFileName(state.raw.name, 'svg'));
+});
+
+/**
+ * The Publication plot window: the plot's data (the spectra shown, with the continuum and fitted lines) drawn for a
+ * paper, with labeled axes, ticks on all sides, a journal's lettering and size, saved as SVG, PNG or printed
+ * (pubplot.js draws it). Its look is kept with the settings; the titles, limits and series names belong to each plot.
+ */
+const pub = { style: { ...PUB_DEFAULTS, ...(settings.pubplot ?? {}) }, spec: null, o: null };
+const pubSize = () => { const p = PUB_SIZES[pub.style.size]; return p?.w ? { w: p.w, h: p.h } : { w: pub.style.w, h: pub.style.h }; };
+const pubOptions = () => ({ ...pub.style, ...pub.o });
+const persistPub = () => { settings.pubplot = { ...pub.style }; saveSettings(); };
+
+/** The spectra shown as a publication plot's data: each visible layer, then the continuum and line fits. */
+function spectrumPubSpec() {
+  const s = state.spectrum;
+  if (!s) return null;
+  const map = plot.axisMap, X = (w) => (map ? map.to(w) : w);
+  const { x0, x1, y0, y1 } = plot.view;
+  const look = pubLook(plot.plotStyle);
+  const series = [];
+  for (const l of plot.visibleLayers()) {
+    const sp = l.spectrum, { from, to } = { from: 0, to: sp.wave.length };
+    const xs = [], ys = [], es = [];
+    for (let i = from; i < to; i++) {
+      if (!(sp.wave[i] >= Math.min(x0, x1) && sp.wave[i] <= Math.max(x0, x1))) continue;
+      xs.push(X(sp.wave[i])); ys.push(SpectrumPlot.y(l, i)); es.push(sp.error ? sp.error[i] * (l.scale ?? 1) : NaN);
+    }
+    series.push({ name: sp.name, x: xs, y: ys, ...(plot.showErrors && sp.error ? { yerr: es } : {}), style: look.style, ...(look.marker ? { marker: look.marker } : {}) });
+  }
+  for (const c of plot.curves) {
+    if (c.layer) continue;
+    const xs = [], ys = [];
+    for (let i = 0; i < c.wave.length; i++) if (c.wave[i] >= Math.min(x0, x1) && c.wave[i] <= Math.max(x0, x1)) { xs.push(X(c.wave[i])); ys.push(c.y[i]); }
+    if (xs.length > 1) series.push({ name: c.dash ? 'Continuum' : 'Fit', x: xs, y: ys, style: 'line' });
+  }
+  const xa = X(x0), xb = X(x1);
+  return {
+    source: s.name, file: (state.raw?.name ?? 'spectrum').replace(/\.[^.]*$/, ''),
+    xLabel: map ? map.title.replace('(Å)', '(\\AA)') : `${s.waveLabel ?? 'Wavelength'}${s.waveUnit && s.waveUnit !== 'pixel' ? ` (${s.waveUnit === 'Å' ? '\\AA' : s.waveUnit})` : ''}`,
+    yLabel: `${s.fluxLabel ?? 'Flux'}${s.fluxUnit ? ` (${s.fluxUnit})` : ''}`,
+    xMin: Math.min(xa, xb), xMax: Math.max(xa, xb), yMin: y0, yMax: y1, series,
+  };
+}
+
+function openPubPlot(spec) {
+  if (!spec?.series?.length || !spec.series.some((x) => x.x.some(Number.isFinite))) { setStatus('There is nothing to plot yet.', true); return; }
+  pub.spec = spec;
+  const lim = (v) => (Number.isFinite(v) ? +v.toPrecision(8) : null);
+  pub.o = { title: spec.title ?? '', xLabel: spec.xLabel ?? '', yLabel: spec.yLabel ?? '', xMin: lim(spec.xMin), xMax: lim(spec.xMax), yMin: lim(spec.yMin), yMax: lim(spec.yMax),
+    logX: !!spec.logX, logY: !!spec.logY, names: spec.series.map((x, i) => x.name ?? `Series ${i + 1}`), styles: spec.series.map((x) => x.style ?? 'line'),
+    markers: spec.series.map((x, i) => x.marker ?? PUB_MARKER_ORDER[i % PUB_MARKER_ORDER.length]) };
+  $('pubSub').textContent = spec.source ?? '';
+  $('pubTitleText').value = pub.o.title; $('pubXLabel').value = pub.o.xLabel; $('pubYLabel').value = pub.o.yLabel;
+  for (const k of ['xMin', 'xMax', 'yMin', 'yMax']) $(`pub${k[0].toUpperCase()}${k.slice(1)}`).value = pub.o[k] == null ? '' : String(pub.o[k]);
+  $('pubLogX').checked = pub.o.logX; $('pubLogY').checked = pub.o.logY;
+  showPubStyle();
+  $('pubStatus').textContent = '';
+  if (!$('pubDialog').open) $('pubDialog').show();
+  drawPub();
+}
+
+function showPubStyle() {
+  const st = pub.style;
+  $('pubSize').value = st.size;
+  const { w, h } = pubSize();
+  $('pubW').value = String(w); $('pubH').value = String(h);
+  $('pubW').disabled = $('pubH').disabled = st.size !== 'custom';
+  $('pubFont').value = st.font; $('pubFontSize').value = String(st.fontSize); $('pubTicks').value = st.ticks;
+  $('pubLine').value = String(st.lineWidth); $('pubMarker').value = String(st.markerSize); $('pubLegend').value = st.legend;
+  $('pubMinor').checked = st.minor; $('pubMirror').checked = st.mirror; $('pubGrid').checked = st.grid; $('pubDpi').value = String(st.dpi);
+  $('pubColors').value = st.colors;
+  if (pub.spec) renderPubSeries();
+}
+
+function renderPubSeries() {
+  const box = $('pubSeries');
+  const mono = pub.style.colors === 'mono';
+  box.replaceChildren(...pub.spec.series.map((x, i) => {
+    const row = document.createElement('div'); row.className = 'pub-row';
+    const sw = document.createElement('span'); sw.className = 'pub-swatch'; sw.style.background = mono ? '#000000' : PUB_COLORS[i % PUB_COLORS.length];
+    const name = document.createElement('input'); name.type = 'text'; name.value = pub.o.names[i]; name.spellcheck = false;
+    name.title = 'The name in the legend (shown with two or more series)'; name.setAttribute('aria-label', `Series ${i + 1} name`);
+    name.addEventListener('input', () => { pub.o.names[i] = name.value; drawPub(); });
+    const sel = document.createElement('select'); sel.setAttribute('aria-label', `Series ${i + 1} drawn as`);
+    sel.replaceChildren(...Object.entries(PUB_STYLES).map(([v, t]) => new Option(t, v)));
+    sel.value = pub.o.styles[i];
+    const mk = document.createElement('select'); mk.setAttribute('aria-label', `Series ${i + 1} point marker`);
+    mk.title = 'The point marker (with Points or Line + points)';
+    mk.replaceChildren(...Object.entries(PUB_MARKERS).map(([v, t]) => new Option(t, v)));
+    mk.value = pub.o.markers[i];
+    const points = () => { mk.disabled = !(pub.o.styles[i] === 'points' || pub.o.styles[i] === 'both'); };
+    points();
+    sel.addEventListener('change', () => { pub.o.styles[i] = sel.value; points(); drawPub(); });
+    mk.addEventListener('change', () => { pub.o.markers[i] = mk.value; drawPub(); });
+    row.append(sw, name, sel, mk);
+    return row;
+  }));
+}
+
+function drawPub() {
+  if (!pub.spec) return;
+  const c = $('pubCanvas'), { w, h } = pubSize();
+  const Wpt = w * 72, Hpt = h * 72;
+  const room = Math.max(240, c.parentElement.clientWidth || 640), maxH = Math.max(200, Math.min(560, window.innerHeight * 0.62));
+  let cssW = Math.min(room, w * 96 * 1.6); let cssH = cssW * h / w;
+  if (cssH > maxH) { cssH = maxH; cssW = cssH * w / h; }
+  const dpr = window.devicePixelRatio || 1;
+  c.style.width = `${Math.round(cssW)}px`; c.style.height = `${Math.round(cssH)}px`;
+  c.width = Math.round(cssW * dpr); c.height = Math.round(cssH * dpr);
+  const g = c.getContext('2d');
+  const k = c.width / Wpt;
+  g.setTransform(k, 0, 0, k, 0, 0);
+  drawPubPlot(g, pub.spec, pubOptions(), Wpt, Hpt);
+  $('pubSizeNote').textContent = `${w} × ${h} in, shown at ${Math.round((cssW / (w * 96)) * 100)}% of its printed size · lettering ${pub.style.fontSize} pt`;
+}
+
+function pubSvgText() {
+  const { w, h } = pubSize(), Wpt = w * 72, Hpt = h * 72;
+  const c = document.createElement('canvas'); c.width = Wpt; c.height = Hpt;
+  const x = new SvgContext(c, svgOptions());
+  drawPubPlot(x, pub.spec, pubOptions(), Wpt, Hpt);
+  const title = pub.o.title || pub.spec.source || 'Plot';
+  return svgDocument([{ ctx: x, width: Wpt, height: Hpt }], { background: '#ffffff', title })
+    .replace(/<svg ([^>]*?)width="[\d.]+" height="[\d.]+"/, `<svg $1width="${w}in" height="${h}in"`);
+}
+
+function pubPicture(dpi) {
+  const { w, h } = pubSize(), Wpt = w * 72, Hpt = h * 72;
+  const c = document.createElement('canvas'); c.width = Math.round(w * dpi); c.height = Math.round(h * dpi);
+  const g = c.getContext('2d'); g.setTransform(dpi / 72, 0, 0, dpi / 72, 0, 0);
+  drawPubPlot(g, pub.spec, pubOptions(), Wpt, Hpt);
+  return c;
+}
+const pubFileBase = () => (pub.spec?.file ?? 'plot').replace(/[^\w.-]+/g, '_');
+
+(function initPubPlot() {
+  $('pubSize').replaceChildren(...Object.entries(PUB_SIZES).map(([v, p]) => new Option(p.label, v)));
+  $('pubFont').replaceChildren(...Object.entries(PUB_FONTS).map(([v, p]) => new Option(p.label, v)));
+  $('pubLegend').replaceChildren(...Object.entries(PUB_LEGEND).map(([v, t]) => new Option(t, v)));
+  $('pubColors').replaceChildren(...Object.entries(PUB_COLOR_MODES).map(([v, t]) => new Option(t, v)));
+  const text = (id, key) => $(id).addEventListener('input', () => { pub.o[key] = $(id).value; drawPub(); });
+  text('pubTitleText', 'title'); text('pubXLabel', 'xLabel'); text('pubYLabel', 'yLabel');
+  const num = (id, key) => $(id).addEventListener('change', () => { const v = parseFloat($(id).value); pub.o[key] = Number.isFinite(v) ? v : null; drawPub(); });
+  num('pubXMin', 'xMin'); num('pubXMax', 'xMax'); num('pubYMin', 'yMin'); num('pubYMax', 'yMax');
+  $('pubLogX').addEventListener('change', () => { pub.o.logX = $('pubLogX').checked; drawPub(); });
+  $('pubLogY').addEventListener('change', () => { pub.o.logY = $('pubLogY').checked; drawPub(); });
+  const style = (id, key, read = (el) => el.value) => $(id).addEventListener('change', () => {
+    pub.style[key] = read($(id));
+    if (key === 'size' && pub.style.size !== 'custom') { const p = PUB_SIZES[pub.style.size]; pub.style.w = p.w; pub.style.h = p.h; }
+    showPubStyle(); drawPub(); persistPub();
+  });
+  style('pubSize', 'size');
+  style('pubW', 'w', (el) => Math.min(20, Math.max(1, parseFloat(el.value) || pub.style.w)));
+  style('pubH', 'h', (el) => Math.min(20, Math.max(1, parseFloat(el.value) || pub.style.h)));
+  style('pubFont', 'font'); style('pubTicks', 'ticks'); style('pubLegend', 'legend'); style('pubColors', 'colors');
+  style('pubFontSize', 'fontSize', (el) => Number(el.value)); style('pubLine', 'lineWidth', (el) => Number(el.value));
+  style('pubMarker', 'markerSize', (el) => Number(el.value)); style('pubDpi', 'dpi', (el) => Number(el.value));
+  style('pubMinor', 'minor', (el) => el.checked); style('pubMirror', 'mirror', (el) => el.checked); style('pubGrid', 'grid', (el) => el.checked);
+  $('pubSvg').addEventListener('click', async () => {
+    if (!pub.spec) return;
+    const ok = await download(new Blob([pubSvgText()], { type: 'image/svg+xml' }), `${pubFileBase()}.svg`);
+    $('pubStatus').textContent = ok ? 'Saved the SVG.' : '';
+  });
+  $('pubPng').addEventListener('click', async () => {
+    if (!pub.spec) return;
+    const blob = await new Promise((r) => pubPicture(pub.style.dpi).toBlob(r, 'image/png'));
+    const ok = await download(blob, `${pubFileBase()}.png`);
+    $('pubStatus').textContent = ok ? `Saved the PNG at ${pub.style.dpi} dpi.` : '';
+  });
+  $('pubPrint').addEventListener('click', async () => {
+    if (!pub.spec) return;
+    printing = true;
+    try { await printSheet(els.printSheet, { title: pub.o.title || pub.spec.source || 'Plot', sub: pub.o.title ? (pub.spec.source ?? '') : '', images: [{ src: pubPicture(300).toDataURL('image/png'), caption: '' }], details: [], table: null, foot: `Printed from Mira MX Spec, ${new Date().toLocaleString()}` }); } finally { printing = false; }
+  });
+  $('pubCsv').addEventListener('click', async () => {
+    if (!pub.spec) return;
+    try { await navigator.clipboard.writeText(pubCsv(pub.spec, pub.o)); $('pubStatus').textContent = 'Copied the values plotted as CSV.'; }
+    catch { $('pubStatus').textContent = 'The browser didn’t allow copying.'; }
+  });
+  new ResizeObserver(() => { if ($('pubDialog').open) drawPub(); }).observe($('pubDialog'));
+  $('pubOpen').addEventListener('click', () => { setSaveMenu(false); openPubPlot(spectrumPubSpec()); });
+})();
+
 els.copyPng.addEventListener('click', async () => {
   if (!state.spectrum) return;
   try {
     // The picture is made at once and handed over as a promise, so the copy still counts as the click's
-    const url = plot.toPNG();
+    const url = plotPicture();
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': fetch(url).then((r) => r.blob()) })]);
     setStatus('Copied a picture of the plot; paste it into a document or an email');
   } catch (err) {
@@ -5258,7 +5538,7 @@ els.savePng.addEventListener('click', async () => {
   setSaveMenu(false);
   if (!state.spectrum) return;
   // Made at once from the picture's data (no await first), so the Save As dialog may still open
-  const [head, b64] = plot.toPNG().split(',');
+  const [head, b64] = plotPicture().split(',');
   const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
   download(new Blob([bytes], { type: head.match(/:(.*?);/)?.[1] ?? 'image/png' }), safeFileName(state.raw.name, 'png'));
 });
@@ -6135,7 +6415,7 @@ function applySettings(next) {
   els.smoothShowOriginal.checked = settings.smoothShowOriginal;
   syncSmoothControls();
   els.lineStyle.value = plot.style = settings.lineStyle;
-  els.showErrors.checked = plot.showErrors = settings.showErrors;
+  setPlotStyle(settings.plotStyle ?? { ...plot.plotStyle, errors: settings.showErrors }, { save: false });
   els.plotLayout.value = settings.plotLayout;
   els.contMethod.value = settings.contMethod;
   els.contLow.value = String(settings.contLow);

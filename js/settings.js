@@ -10,7 +10,9 @@
  */
 
 import { SMOOTHERS } from './smooth.js';
-import { LINE_STYLES } from './plot.js';
+import { LINE_STYLES, SPECTRUM_STYLE_DEFAULT } from './plot.js';
+import { normalizeStyle } from './plot-style.js';
+import { PUB_DEFAULTS } from './pubplot.js';
 import { normalizeColor, DEFAULT_CURSOR_COLOR } from './cursor.js';
 import { SEARCH_BOXES, CENTROID_METHODS, CENTROID_DETECT } from './centroid.js';
 import { FIT_MODELS } from './profiles.js';
@@ -85,6 +87,11 @@ export const SCHEMA = {
   contHigh: [number(0.5, 10), 3],
   lineModel: [oneOf(Object.keys(FIT_MODELS)), 'gaussian'],
   statsOver: [oneOf(['view', 'all']), 'view'],
+  // The spectra's Plot style (null: from Draw as and Error band, as before December 2026), White background of PNG,
+  // SVG and Copy plot, and the Publication plot window's look (null: its defaults)
+  plotStyle: [{ check: (v) => (v === null ? null : v && typeof v === 'object' && !Array.isArray(v) ? normalizeStyle(v, SPECTRUM_STYLE_DEFAULT) : undefined), describe: 'a plot style' }, null],
+  graphWhite: [bool(), false],
+  pubplot: [{ check: (v) => (v === null ? null : v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(PUB_DEFAULTS).map(([k, d]) => [k, typeof v[k] === typeof d ? v[k] : d])) : undefined), describe: 'the look of a publication plot' }, null],
   axisKind: [oneOf(['', 'wave', 'freq', 'wavenumber', 'energy', 'vrad', 'vopt', 'velo', 'z']), ''],
   axisUnit: [{ check: (v) => (typeof v === 'string' && v.length <= 8 ? v : undefined), describe: 'a unit' }, ''],
   axisRest: [number(0, 1e12), 0],

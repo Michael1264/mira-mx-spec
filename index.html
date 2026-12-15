@@ -749,6 +749,7 @@
           <select id="lineStyle"></select>
         </label>
         <label class="check"><input type="checkbox" id="showErrors" checked><span>Error band (±1σ)</span></label>
+        <div class="field-row actions"><button class="btn small" id="plotStyleBtn" type="button" title="How the spectra are drawn: the line (joined, stepped or none), its thickness and a fill below it, a symbol at each point, the error band, and whether pictures and SVG drawings of the plot have a white background">Plot style…</button></div>
         <div class="field-row">
           <label class="field grow" title="What the plot's x axis is numbered in: the wavelengths as in the file, or (exactly, after FITS WCS Paper III) wavelength in another unit, frequency, wavenumber, energy, a velocity or the redshift relative to a rest wavelength. The spectrum keeps its wavelengths: lines are measured in them."><span>X axis</span>
             <select id="axisKind"><option value="">Wavelength (as in the file)</option><option value="wave">Wavelength</option><option value="freq">Frequency</option><option value="wavenumber">Wavenumber</option><option value="energy">Energy</option><option value="vrad">Radio velocity</option><option value="vopt">Optical velocity</option><option value="velo">Relativistic velocity</option><option value="z">Redshift</option></select>
@@ -859,7 +860,11 @@
           <button class="btn small" id="savePng" type="button" title="Save a picture of the plot as it is shown, as a PNG file">Plot as PNG…</button>
           <button class="btn small" id="copyPng" type="button" title="Copy a picture of the plot as it is shown, to paste into a document or an email">Copy plot</button>
         </div>
-        <p class="panel-hint">Print draws the plot on a white background. Plot as PNG and Copy plot keep the colors on the screen.</p>
+        <div class="field-row actions">
+          <button class="btn small" id="saveSvg" type="button" title="Save the plot as an SVG drawing: lines, points and lettering stay sharp at any size and can be edited in Inkscape or Illustrator">Plot as SVG…</button>
+          <button class="btn small" id="pubOpen" type="button" title="Open the plot in the Publication plot window: labeled axes, ticks on all sides, a journal's lettering and size, for a paper or a slide (Save SVG, Save PNG, Print)">Publication plot…</button>
+        </div>
+        <p class="panel-hint" id="printHint">Print draws the plot on a white background. Plot as PNG, Plot as SVG and Copy plot keep the colors on the screen, unless White background is ticked in Plot style.</p>
       </section>
 
       <section class="panel" id="sampPanel" data-tab="data">
@@ -1379,6 +1384,87 @@
       <button class="btn small" id="lineEdPaste" type="button" title="Paste lines as CSV (name, value, unit), from a handout, a spreadsheet or NIST">Paste CSV…</button>
       <button class="btn small" id="lineEdReset" type="button" title="Put back the list as shipped with Mira MX Spec">Reset to shipped list</button>
       <button class="btn small primary" id="lineEdDone" type="button">Done</button>
+    </div>
+  </dialog>
+
+  <dialog id="plotStyleDialog" class="header-dialog plot-style-dialog" aria-labelledby="psTitle">
+    <form method="dialog" class="dialog-head">
+      <h2 id="psTitle">Plot style</h2>
+      <span class="dialog-sub" id="psSub"></span>
+      <button class="btn icon" value="close" aria-label="Close">✕</button>
+    </form>
+    <div class="ps-body">
+      <fieldset class="ps-group" id="psLineGroup"><legend>Line</legend>
+        <label class="field"><span>Line type</span><select id="psLine" title="None: the points only. Line: the points joined in order. Stepped line: each point a flat step reaching halfway to its neighbors."></select></label>
+        <label class="field"><span>Line thickness</span><select id="psWidth" title="The line's thickness, in screen pixels"></select></label>
+        <label class="check" title="Fill the area below the line, down to the foot of the plot"><input type="checkbox" id="psFill"><span>Fill below the line</span></label>
+      </fieldset>
+      <fieldset class="ps-group" id="psSymbolGroup"><legend>Symbols</legend>
+        <label class="field"><span>Symbol type</span><select id="psSymbol" title="The mark drawn at each point"></select></label>
+        <label class="field"><span>Symbol size</span><select id="psSize" title="The symbol's size across, in screen pixels. Auto: the window's own size."></select></label>
+        <label class="check" title="Fill the symbols; unchecked, they are drawn as outlines"><input type="checkbox" id="psFilled"><span>Fill symbols</span></label>
+        <label class="check" id="psErrorsRow" title="Draw each point's 1σ uncertainty, where the data have one"><input type="checkbox" id="psErrors"><span>Error bars</span></label>
+      </fieldset>
+      <fieldset class="ps-group"><legend>PNG, SVG and printing</legend>
+        <label class="check" title="Plot as PNG, Plot as SVG and Copy plot draw the plot on a white background with dark lettering, for paper and documents; unchecked, as on the screen. (Print always uses white.)"><input type="checkbox" id="psWhite" class="graph-white"><span>White background</span></label>
+      </fieldset>
+      <p class="panel-hint" id="psNote"></p>
+    </div>
+    <div class="lc-foot ps-foot">
+      <button class="btn small" id="psReset" type="button" title="This graph's own style, as Mira MX Spec first draws it">Reset</button>
+      <button class="btn small" id="psAll" type="button" title="Give every graph window this style (their own symbols' colors stay)">Use for all plots</button>
+      <button class="btn small primary" id="psClose" type="button">Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="pubDialog" class="header-dialog aavso-dialog pub-dialog" data-floating aria-labelledby="pubTitle">
+    <form method="dialog" class="dialog-head">
+      <h2 id="pubTitle">Publication plot</h2>
+      <span class="dialog-sub" id="pubSub"></span>
+      <button class="btn icon" value="close" aria-label="Close">✕</button>
+    </form>
+    <div class="pub-body">
+      <div class="pub-preview"><canvas id="pubCanvas" role="img" aria-label="The plot as it will be saved"></canvas><p class="panel-hint" id="pubSizeNote"></p></div>
+      <div class="pub-controls">
+        <div class="pub-grid">
+          <label class="field pub-span4"><span>Title</span><input type="text" id="pubTitleText" spellcheck="false" placeholder="None" title="A title above the plot (most journals put it in the caption instead: leave it empty)"></label>
+          <label class="field pub-span4"><span>X axis</span><input type="text" id="pubXLabel" spellcheck="false" title="The X axis title. x^{2} or x^2: superscript; m_{V} or m_V: subscript; \lambda, \Delta, \odot, \AA, \deg, \pm…: Greek letters and symbols, as in TeX"></label>
+          <label class="field pub-span4"><span>Y axis</span><input type="text" id="pubYLabel" spellcheck="false" title="The Y axis title. x^{2} or x^2: superscript; m_{V} or m_V: subscript; \lambda, \Delta, \odot, \AA, \deg, \pm…: Greek letters and symbols, as in TeX"></label>
+          <p class="pub-hint pub-span4">In titles and names: <code>^{2}</code> superscript, <code>_{V}</code> subscript, <code>\alpha</code> <code>\Delta</code> <code>\odot</code> <code>\AA</code> <code>\deg</code> <code>\pm</code> Greek and symbols (TeX names).</p>
+          <label class="field"><span>X from</span><input type="number" id="pubXMin" step="any" inputmode="decimal" placeholder="auto"></label>
+          <label class="field"><span>X to</span><input type="number" id="pubXMax" step="any" inputmode="decimal" placeholder="auto"></label>
+          <label class="field"><span>Y from</span><input type="number" id="pubYMin" step="any" inputmode="decimal" placeholder="auto"></label>
+          <label class="field"><span>Y to</span><input type="number" id="pubYMax" step="any" inputmode="decimal" placeholder="auto"></label>
+        </div>
+        <div class="pub-checks">
+          <label class="check"><input type="checkbox" id="pubLogX"><span>Log X</span></label>
+          <label class="check"><input type="checkbox" id="pubLogY"><span>Log Y</span></label>
+          <label class="check" title="Minor ticks between the numbered ones"><input type="checkbox" id="pubMinor"><span>Minor ticks</span></label>
+          <label class="check" title="Ticks on all four sides of the frame, as most journals' figures have"><input type="checkbox" id="pubMirror"><span>All sides</span></label>
+          <label class="check"><input type="checkbox" id="pubGrid"><span>Grid</span></label>
+        </div>
+        <div class="pub-grid">
+          <label class="field pub-span2"><span>Size</span><select id="pubSize" title="The size of the figure as it will be printed: a journal's single or double column, a slide, or your own"></select></label>
+          <label class="field"><span>Width (in)</span><input type="number" id="pubW" min="1" max="20" step="0.1" inputmode="decimal"></label>
+          <label class="field"><span>Height (in)</span><input type="number" id="pubH" min="1" max="20" step="0.1" inputmode="decimal"></label>
+          <label class="field pub-span2"><span>Lettering</span><select id="pubFont"></select></label>
+          <label class="field"><span>Size (pt)</span><select id="pubFontSize"><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option><option>14</option><option>16</option><option>18</option><option>20</option></select></label>
+          <label class="field"><span>Ticks</span><select id="pubTicks"><option value="in">Inward</option><option value="out">Outward</option></select></label>
+          <label class="field pub-span2"><span>Colors</span><select id="pubColors" title="Color, or black only for journals printed in black and white: the series are then told apart by their dashes and point markers"></select></label>
+          <label class="field"><span>Line (pt)</span><select id="pubLine"><option value="0.5">0.5</option><option value="0.8">0.8</option><option value="1">1</option><option value="1.5">1.5</option><option value="2">2</option></select></label>
+          <label class="field"><span>Points (pt)</span><select id="pubMarker" title="The size of the point markers"><option value="1.5">1.5</option><option value="2.5">2.5</option><option value="3.5">3.5</option><option value="5">5</option><option value="7">7</option></select></label>
+          <label class="field pub-span2"><span>Legend</span><select id="pubLegend"></select></label>
+        </div>
+        <div class="pub-series" id="pubSeries" aria-label="The series: their names in the legend, how each is drawn, and its point marker"></div>
+      </div>
+    </div>
+    <div class="lc-foot">
+      <span class="mosaic-status" id="pubStatus"></span>
+      <button class="btn small" id="pubCsv" type="button" title="Copy the values plotted as CSV">Copy CSV</button>
+      <label class="pub-dpi" title="The resolution of Save PNG">PNG <select id="pubDpi"><option value="300">300 dpi</option><option value="600">600 dpi</option><option value="1200">1200 dpi</option></select></label>
+      <button class="btn small" id="pubPng" type="button" title="Save the plot as a PNG picture at the size and resolution chosen">Save PNG</button>
+      <button class="btn small" id="pubPrint" type="button" title="Print the plot (the print dialog can also save a PDF)">Print…</button>
+      <button class="btn small primary" id="pubSvg" type="button" title="Save the plot as an SVG drawing at the size chosen, for a paper: lines and lettering stay sharp and can be edited in Inkscape or Illustrator">Save SVG</button>
     </div>
   </dialog>
 
