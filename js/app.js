@@ -66,6 +66,7 @@ import { TableView, PRINT_FIRST_ROWS } from './table-view.js';
 import { isFileList, parseFileList } from './filelist.js';
 import { collapseCube, brightestSpaxel, planesBetween, apertureSpaxels } from './ifu.js';
 import { momentMaps, momentUnit, fitMaps, FIT_MAPS_MAX_VALUES } from './cube.js';
+import { initCardMover } from './card-move.js';
 import { computeStats, computeLimits } from './stats.js';
 import { getDisplayLUT } from './colormaps.js';
 import { headerBary, baryVelocity, headerTarget } from './barycentric.js';
@@ -201,9 +202,52 @@ const state = {
 // ---------------------------------------------------------------------------
 // Status line and number formatting
 
+/** The cards over the plot that can be moved (made with the cards, below). */
+let cardMover = null;
+
+/** The status bar's recent messages, newest first ({msg, time, isError}), for the Messages panel (click the status line; from Mira MX). */
+const statusLog = [];
+
 function setStatus(text, isError = false) {
   els.status.textContent = text;
+  els.status.title = `${text}\n(click to see the whole message and the ones before it)`;
   els.status.classList.toggle('error', isError);
+  if (text && statusLog[0]?.msg !== text) {
+    statusLog.unshift({ msg: String(text), time: new Date(), isError });
+    if (statusLog.length > 20) statusLog.length = 20;
+  } else if (statusLog[0]) statusLog[0].isError = isError;
+  if (!$('statusFull')?.hidden) renderStatusLog();
+}
+
+/** Fill the Messages panel from statusLog: the newest message first, each with its time. */
+function renderStatusLog() {
+  const two = (n) => String(n).padStart(2, '0');
+  $('statusLog').replaceChildren(...statusLog.map((e) => {
+    const li = document.createElement('li');
+    if (e.isError) li.className = 'error';
+    const t = document.createElement('time');
+    t.textContent = `${two(e.time.getHours())}:${two(e.time.getMinutes())}:${two(e.time.getSeconds())}`;
+    const m = document.createElement('span');
+    m.textContent = e.msg;
+    li.append(t, m);
+    return li;
+  }));
+}
+
+/** Show or hide the Messages panel (a click on the status line; Esc, ✕ or a click elsewhere closes it). */
+function toggleStatusFull(show = $('statusFull').hidden) {
+  $('statusFull').hidden = !show;
+  if (show) renderStatusLog();
+}
+{
+  els.status.addEventListener('click', () => toggleStatusFull());
+  $('statusFullClose').addEventListener('click', () => toggleStatusFull(false));
+  $('statusCopy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(statusLog[0]?.msg ?? ''); $('statusCopy').textContent = 'Copied'; setTimeout(() => { $('statusCopy').textContent = 'Copy'; }, 1200); }
+    catch { const r = document.createRange(); r.selectNodeContents($('statusLog').firstElementChild ?? $('statusLog')); getSelection().removeAllRanges(); getSelection().addRange(r); }
+  });
+  document.addEventListener('pointerdown', (e) => { if (!$('statusFull').hidden && !$('statusFull').contains(e.target) && e.target !== els.status) toggleStatusFull(false); }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('statusFull').hidden) { toggleStatusFull(false); e.stopPropagation(); } }, true);
 }
 
 function fmt(v) {
@@ -1212,6 +1256,7 @@ function placeKwCard() {
   if (settings.kwplotInSidebar && card.parentNode !== slot) slot.append(card);
   else if (!settings.kwplotInSidebar && card.parentNode !== home.parent) home.parent.insertBefore(card, home.next);
   card.classList.toggle('docked', !!settings.kwplotInSidebar);
+  cardMover?.applyCard(card);
   $('kwplotInSidebar').checked = !!settings.kwplotInSidebar;
 }
 function drawKw() {
@@ -2061,6 +2106,7 @@ function placeLineCard() {
   if (inSidebar && els.lineCard.parentNode !== els.lineDock) els.lineDock.append(els.lineCard);
   else if (!inSidebar && els.lineCard.parentNode !== lineCardHome.parent) lineCardHome.parent.insertBefore(els.lineCard, lineCardHome.next);
   els.lineCard.classList.toggle('docked', inSidebar);
+  cardMover?.applyCard(els.lineCard);
   els.lineInSidebar.checked = inSidebar;
   renderLines();
 }
@@ -3822,6 +3868,7 @@ function placeInspectCard() {
   if (settings.inspectInSidebar && card.parentNode !== slot) slot.append(card);
   else if (!settings.inspectInSidebar && card.parentNode !== home.parent) home.parent.insertBefore(card, home.next);
   card.classList.toggle('docked', !!settings.inspectInSidebar);
+  cardMover?.applyCard(card);
   card.hidden = !(inspectOn() && state.viewFrame);
   $('inspectRowcolPart').hidden = !settings.inspectRowcol;
   $('inspectTablePart').hidden = !settings.inspectTable;
@@ -4319,7 +4366,12 @@ function renderCalibration() {
     info.push(`In use: solution from ${a.from} (${a.sol.nPix} pixels${a.map ? ', along the slit' : ''})`);
   }
   els.calInfo.textContent = info.join('\n');
-  els.calUse.disabled = !cal.sol || !mine;
+  // Use this solution (Add this arc): grayed out once done, until the fit changes (as Mira MX's apply-once buttons)
+  const inUse = !!cal.sol && (settings.calTrend ? state.arcs.some((a) => a.sol === cal.sol) : state.arcs.length === 1 && state.arcs[0].sol === cal.sol);
+  els.calUse.disabled = !cal.sol || !mine || inUse;
+  if (inUse) els.calUse.title = 'Done: this solution is in use. Change the fit (or calibrate another arc) to use it again.';
+  $('calUseState').hidden = !inUse;
+  $('calUseState').textContent = inUse ? (settings.calTrend ? `✓ This arc is among the ${state.arcs.length} interpolated` : '✓ In use for spectra and frames of the same length with no wavelength scale') : '';
   const arcRectOk = !!(mine && cal.sol2d && state.frameRaw && nDispOf(state.frameRaw) === cal.sol2d.nPix && nSpatOf(state.frameRaw) === cal.sol2d.nSpat);
   els.calApply.disabled = !cal.sol || !mine;
   els.calRectify.disabled = !arcRectOk;
@@ -4411,6 +4463,7 @@ els.calUse.addEventListener('click', () => {
     setStatus(`Using the wavelength solution from ${state.uncal.name}; open the science frame to apply it`);
   }
   arcsChanged();
+  renderCalibration();
 });
 els.calPredict.addEventListener('change', () => { settings.calPredict = els.calPredict.checked; saveSettings(); renderCalibration(); });
 els.calReject.addEventListener('change', () => {
@@ -4445,7 +4498,7 @@ function setCalibrating(on) {
 els.calBtn.addEventListener('click', () => setCalibrating(!cal.on));
 els.calEnable.addEventListener('change', () => setCalibrating(els.calEnable.checked));
 
-els.calDrop.addEventListener('click', () => { state.arcs = []; arcsChanged(); });
+els.calDrop.addEventListener('click', () => { state.arcs = []; arcsChanged(); renderCalibration(); });
 els.calResample.addEventListener('change', () => setCurrent(state.uncal));
 
 plot.onClick = (x) => {
@@ -6296,6 +6349,33 @@ function updateCursorCard() {
   placeCards();
 }
 
+/**
+ * The cards over the plot can be dragged by their title bars (card-move.js, from Mira MX); each one's place is
+ * remembered on its own in this browser, like the theme, and is not one of the settings. Double-click a title bar to
+ * put that card back; Settings › Reset card positions puts them all back.
+ */
+cardMover = (() => {
+  let storage = null;
+  try { storage = window.localStorage; } catch { /* storage unavailable: places kept until the page is closed */ }
+  const m = initCardMover({ viewport: $('plotPane'), storage, onChange: () => requestAnimationFrame(() => { placeCards(); syncCardReset(); }) });
+  const names = new Map([[els.cursorCard, 'cursor'], [$('centroidCard'), 'centroid'], [$('kwCard'), 'kwplot'], [$('inspectCard'), 'inspect'], [els.lineCard, 'lines']]);
+  for (const [card, name] of names) m.attach(card, name, { heads: ['.region-head'], onReset: () => placeCards() });
+  m.applyCard = (card) => { const n = names.get(card); if (n) m.apply(n); };
+  return m;
+})();
+/** The Settings button that puts every card back, and its note. */
+function syncCardReset() {
+  const n = cardMover.count();
+  $('cardsReset').disabled = n === 0;
+  $('cardsResetNote').textContent = n ? `${n} card${n === 1 ? '' : 's'} moved` : 'No cards moved';
+}
+$('cardsReset').addEventListener('click', () => {
+  const n = cardMover.count();
+  if (!n) return;
+  confirmFirst('Put the cards back?', `This puts the ${n === 1 ? 'card' : `${n} cards`} you moved back where Mira MX Spec places ${n === 1 ? 'it' : 'them'} over the plot. (Double-click a card’s title bar to put just that one back.)`, 'Put them back', () => { cardMover.resetAll(); syncCardReset(); });
+});
+syncCardReset();
+
 /** The cursor and centroid cards sit over the plot, or at the top of the sidebar, under its tabs. */
 const cardDock = $('cardDock');
 const cardHomes = new Map();
@@ -6308,6 +6388,7 @@ function dockCard(card, inSidebar) {
   } else if (!inSidebar && card.parentNode !== home.parent) home.parent.insertBefore(card, home.next);
   card.classList.toggle('docked', inSidebar);
   card.style.top = '';
+  cardMover?.applyCard(card);
 }
 function placeSidebarCards() {
   placeKwCard();
@@ -6323,9 +6404,10 @@ function placeSidebarCards() {
 /** Stack the cursor and centroid cards in the upper right, with the overlays' legend below them. */
 function placeCards() {
   let top = 0;
-  if (!els.cursorCard.hidden && !settings.cursorInSidebar) top += els.cursorCard.offsetHeight + 8;
+  const moved = (card) => card.classList.contains('card-moved');
+  if (!els.cursorCard.hidden && !settings.cursorInSidebar && !moved(els.cursorCard)) top += els.cursorCard.offsetHeight + 8;
   const c = $('centroidCard');
-  if (!settings.centroidInSidebar) {
+  if (!settings.centroidInSidebar && !moved(c)) {
     c.style.top = `${22 + top}px`;
     if (!c.hidden) top += c.offsetHeight + 8;
   }
