@@ -67,6 +67,7 @@ import { isFileList, parseFileList } from './filelist.js';
 import { collapseCube, brightestSpaxel, planesBetween, apertureSpaxels } from './ifu.js';
 import { momentMaps, momentUnit, fitMaps, FIT_MAPS_MAX_VALUES } from './cube.js';
 import { initCardMover } from './card-move.js';
+import { floatBitpix } from './pixels.js';
 import { computeStats, computeLimits } from './stats.js';
 import { getDisplayLUT } from './colormaps.js';
 import { headerBary, baryVelocity, headerTarget } from './barycentric.js';
@@ -248,6 +249,14 @@ function toggleStatusFull(show = $('statusFull').hidden) {
   });
   document.addEventListener('pointerdown', (e) => { if (!$('statusFull').hidden && !$('statusFull').contains(e.target) && e.target !== els.status) toggleStatusFull(false); }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('statusFull').hidden) { toggleStatusFull(false); e.stopPropagation(); } }, true);
+}
+
+/** A 64-bit value (pixels.js) with up to 15 significant digits, so 100000001 isn't shown as 1.0000e+8 (as Mira MX). */
+function fmtWide(v) {
+  if (!Number.isFinite(v)) return fmt(v);
+  if (v === 0) return '0';
+  const a = Math.abs(v);
+  return a >= 1e15 || a < 1e-4 ? v.toExponential(14).replace(/\.?0+e/, 'e') : String(Number(v.toPrecision(15)));
 }
 
 function fmt(v) {
@@ -2640,7 +2649,7 @@ function comparedFrame(raw) {
     const centre = (d) => { const v = []; for (let y = Math.floor(H * 0.3); y < Math.ceil(H * 0.7); y++) for (let x = Math.floor(W * 0.45); x < Math.ceil(W * 0.55); x++) v.push(d[y * W + x]); return clippedMedian(v); };
     const a = scaleFactors(images.map((f) => centre(f.data))), b = a.map(() => 0);
     const skies = images.map((f) => skyOf(f.data));
-    const out = new Float32Array(W * H), mask = new Uint8Array(W * H);
+    const out = new (raw.data instanceof Float64Array ? Float64Array : Float32Array)(W * H), mask = new Uint8Array(W * H);
     compareCosmic(images.map((f) => arraySource(f.data, W, H)), {
       a, b, sky: a[0] * skies[0].median, skyNoise: skies.map((g, k) => a[k] * g.sigma), gain: o.gain, sigma: o.sigma, tolerance: o.tolerance, cycles: o.cycles,
       onStrip: (k, y0, rows, m) => { if (k === 0) { out.set(rows, y0 * W); mask.set(m, y0 * W); } },
@@ -3520,7 +3529,8 @@ async function runArith() {
       if (g.width !== f.width || g.height !== f.height) throw new SyntaxError(`${name.toUpperCase()} (${g.name}) is ${g.width} × ${g.height}, not the frame's ${f.width} × ${f.height}.`);
       return { data: g.data, header: g.header, ...(g.variance ? { variance: g.variance } : {}) };
     });
-    const out = c.evaluate(new Float32Array(f.width * f.height));
+    // 64-bit when any frame used is (pixels.js, from Mira MX), so 32-bit integer and BITPIX −64 frames keep every digit
+    const out = c.evaluate(new (c.images.some((n) => frameOf(n).data instanceof Float64Array) ? Float64Array : Float32Array)(f.width * f.height));
     // With a variance image for every frame used, the result gets one too (first-order error propagation)
     const vout = c.withVariance ? c.evaluateVariance(new Float32Array(f.width * f.height)) : null;
     const used = c.images.map((n) => `${n.toUpperCase()} = ${frameOf(n).name}`);
@@ -3735,7 +3745,7 @@ frameView.onHover = (p) => {
   if (!p) { setStatus(state.fileName || 'Ready'); return; }
   const f = state.frame;
   const [x, y] = f.dispAxis === 1 ? [p.disp + 1, p.spat + 1] : [p.spat + 1, p.disp + 1];
-  setStatus(`Frame pixel X ${x}, Y ${y} · value ${fmt(p.value)} · ${bpm.marking ? `click to mark a ${settings.pmShape === 'box' ? 'bad pixel, or drag a box' : settings.pmShape === 'column' ? 'bad column' : 'bad row'}; Shift+click clears` : 'click to extract here'}`);
+  setStatus(`Frame pixel X ${x}, Y ${y} · value ${f.data instanceof Float64Array ? fmtWide(p.value) : fmt(p.value)} · ${bpm.marking ? `click to mark a ${settings.pmShape === 'box' ? 'bad pixel, or drag a box' : settings.pmShape === 'column' ? 'bad column' : 'bad row'}; Shift+click clears` : 'click to extract here'}`);
 };
 
 
@@ -4144,7 +4154,7 @@ els.calHdrSave.addEventListener('click', async () => {
   if (f && !cards.some(([k]) => k === 'DISPAXIS')) cards.push(['DISPAXIS', axis, 'dispersion axis']);
   cards.push(...solutionCards(cal.sol, two ? cal.sol2d : null, { axis, from: state.fileName }));
   const hdu = f
-    ? imageHDU({ data: f.data, axes: [f.width, f.height], bitpix: -32, cards })
+    ? imageHDU({ data: f.data, axes: [f.width, f.height], bitpix: floatBitpix(f.data), cards })
     : imageHDU({ data: u.flux, axes: [u.flux.length], bitpix: -32, cards });
   const name = safeFileName(`${state.fileName.replace(/\.(fits?|fts)(\.gz)?$/i, '')} calibrated`, 'fits');
   if ((await download(new Blob([writeFITSFile([hdu])], { type: 'application/fits' }), name)) === false) return;

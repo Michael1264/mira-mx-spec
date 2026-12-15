@@ -96,7 +96,7 @@ export function cubeNoise(readPlane, n) {
  * @param {number} W
  * @param {number} H
  * @param {Float64Array} values  the axis's value for each plane (the unit of the moments)
- * @returns {{m0: Float32Array, m1: Float32Array, m2: Float32Array, used: number}}
+ * @returns {{m0: Float64Array, m1: Float64Array, m2: Float64Array, used: number}}
  */
 export function momentMaps(readPlane, W, H, values, { k0 = 0, k1 = values.length - 1, threshold = null } = {}) {
   const N = W * H;
@@ -113,7 +113,7 @@ export function momentMaps(readPlane, W, H, values, { k0 = 0, k1 = values.length
       s0[i] += I * dv; s1[i] += I * v * dv; s2[i] += I * v * v * dv;
     }
   }
-  const m0 = new Float32Array(N), m1 = new Float32Array(N), m2 = new Float32Array(N);
+  const m0 = new Float64Array(N), m1 = new Float64Array(N), m2 = new Float64Array(N); // (64-bit: a mean frequency of 1.42 GHz keeps its hertz)
   for (let i = 0; i < N; i++) {
     m0[i] = s0[i];
     if (s0[i] > 0) { const mean = s1[i] / s0[i]; m1[i] = mean; m2[i] = Math.sqrt(Math.max(0, s2[i] / s0[i] - mean * mean)); }

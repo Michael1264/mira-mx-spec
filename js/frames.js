@@ -18,6 +18,7 @@
  * No DOM dependencies.
  */
 
+import { pixelsLike, widest } from './pixels.js';
 import { winsorizedClip, esdReject } from './rejection.js';
 
 /** Ways of combining the values of one pixel across frames. */
@@ -251,12 +252,12 @@ export function combineFrames(frames, { method = 'median', sigma = 3, scale = 'n
     else throw new Error('A frame has no exposure time (EXPTIME) in its header, so the frames cannot be scaled by exposure.');
   }
   const src = frames.map((f, j) => {
-    if (scales[j] === 1 && f.data instanceof Float32Array) return f.data;
-    const d = new Float32Array(len), s = scales[j];
+    if (scales[j] === 1 && (f.data instanceof Float32Array || f.data instanceof Float64Array)) return f.data;
+    const d = pixelsLike(f.data, len), s = scales[j];
     for (let i = 0; i < len; i++) d[i] = f.data[i] * s;
     return d;
   });
-  const out = new Float32Array(len);
+  const out = new (widest(...src))(len); // (64-bit when any frame is: pixels.js)
   if (n === 1) { out.set(src[0]); return { data: out, width, height, scales, noise: 0, rejected: 0, method }; }
   const noise = isRejecting(method) ? stripNoise(src) : 0;
   const v = new Float32Array(n), dev = new Float32Array(n), keepFlags = new Uint8Array(n), work = new Float64Array(n);
@@ -274,7 +275,7 @@ export function combineFrames(frames, { method = 'median', sigma = 3, scale = 'n
 
 /** a − b, pixel by pixel, into a new array (b times a factor). */
 function minus(a, b, f = 1) {
-  const out = new Float32Array(a.length);
+  const out = new (widest(a, b))(a.length);
   for (let i = 0; i < a.length; i++) out[i] = a[i] - f * b[i];
   return out;
 }
@@ -410,7 +411,7 @@ export function calibrateFrame(frame, masters) {
   for (const [k, mm] of Object.entries({ bias, dark, flat })) {
     if (mm && (mm.width !== frame.width || mm.height !== frame.height)) throw new Error(`The master ${k} is ${mm.width} × ${mm.height} but the frame is ${frame.width} × ${frame.height}.`);
   }
-  const n = frame.width * frame.height, out = new Float32Array(n), src = frame.data;
+  const n = frame.width * frame.height, out = pixelsLike(frame.data, n), src = frame.data; // (the frame's precision)
   const b = bias?.data, d = dark?.data, f = flat?.data;
   const df = dark ? darkScale(dark, exposureOf(frame.header)) : null;
   for (let i = 0; i < n; i++) {

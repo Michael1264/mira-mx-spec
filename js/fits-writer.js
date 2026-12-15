@@ -52,7 +52,7 @@ export function formatCard(keyword, value, comment = '') {
  * @param {Object} opts
  * @param {ArrayLike<number>} opts.data  Pixel values, row-major, first row = bottom row
  * @param {number[]} opts.axes           [NAXIS1, NAXIS2, (NAXIS3...)]
- * @param {8|16|32|-32|-64} [opts.bitpix=-32]
+ * @param {8|16|32|64|-32|-64} [opts.bitpix=-32]
  * @param {Array<[string, any, string?]>} [opts.cards]  Extra header cards
  * @returns {ArrayBuffer}
  */
@@ -84,6 +84,7 @@ export function writeFITS({ data, axes, bitpix = -32, cards = [] }) {
       case 8: view.setUint8(i, v); break;
       case 16: view.setInt16(i * 2, v, false); break;
       case 32: view.setInt32(i * 4, v, false); break;
+      case 64: view.setBigInt64(i * 8, BigInt(Math.round(v)), false); break;
       case -32: view.setFloat32(i * 4, v, false); break;
       case -64: view.setFloat64(i * 8, v, false); break;
       default: throw new Error(`Unsupported BITPIX ${bitpix}`);

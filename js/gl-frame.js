@@ -9,6 +9,8 @@
  * WebGL2 / OpenGL ES 3.0 specifications; no libraries.
  */
 
+import { referenceLevel, relativeFloat32 } from './pixels.js';
+
 const VERT = `#version 300 es
 in vec2 p;
 void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
@@ -100,7 +102,10 @@ export class GLFrame {
     if (this.dataFor !== data) {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.tImg);
-      const f32 = data instanceof Float32Array ? data : Float32Array.from(data);
+      // 64-bit values (pixels.js, as Mira MX) go to the card less a level near their middle, so small differences on a
+      // large level (32-bit integers near 10^9, say) survive the card's 32-bit floats
+      this.offset = data instanceof Float64Array ? referenceLevel(data) : 0;
+      const f32 = data instanceof Float32Array ? data : this.offset ? relativeFloat32(data, this.offset) : Float32Array.from(data);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, width, height, 0, gl.RED, gl.FLOAT, f32);
       this.dataFor = data;
     }
@@ -129,7 +134,7 @@ export class GLFrame {
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.tLut);
     gl.uniform1i(this.u.img, 0); gl.uniform1i(this.u.stretch, 1); gl.uniform1i(this.u.lut, 2);
     const top = table.length - 1;
-    gl.uniform1f(this.u.vmin, min);
+    gl.uniform1f(this.u.vmin, min - (this.offset ?? 0));
     gl.uniform1f(this.u.scale, max > min ? top / (max - min) : 0);
     gl.uniform1i(this.u.top, top);
     gl.uniform1i(this.u.transposed, dispAxis === 1 ? 0 : 1);
