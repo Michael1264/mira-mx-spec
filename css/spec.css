@@ -1055,3 +1055,4 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 /* What an apply-once button (Use this solution, Use for calibration, Use as rest λ, Use as redshift) has done: shown while it is grayed out (from Mira MX) */
 .done-state { margin: 2px 0 6px; font-size: 11px; line-height: 1.4; color: var(--ok); }
 .done-state[hidden] { display: none; }
+.pl-plot-bar { display: flex; justify-content: flex-end; align-items: center; gap: 6px; margin: 4px 0 2px; }

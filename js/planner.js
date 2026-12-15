@@ -191,6 +191,42 @@ export function moonAt(jd, site) {
   return { ra: m.ra, dec: m.dec, alt: h.alt - m.parallax * Math.cos(h.alt * D), az: h.az, illuminated: (1 - Math.cos(elong * D)) / 2 };
 }
 
+/** The Moon's topocentric altitude of its center at rising and setting: refraction (34′) and its semidiameter (15.5′) below the horizon. */
+export const MOON_RISE_ALT = -0.833;
+
+/**
+ * Moonrise and moonset between two Julian Dates (UT) at a site, in time order, each to about a minute
+ * (the low-precision Moon of moonAt is good to a few minutes), with the Moon's phase at the middle of the span.
+ * @returns {{events: {kind: 'rise'|'set', jd: number}[], up: boolean, illuminated: number, waxing: boolean, phase: string}}
+ *   up: whether the Moon is above the horizon at the start
+ */
+export function moonEvents(jd0, jd1, site) {
+  const alt = (jd) => moonAt(jd, site).alt - MOON_RISE_ALT;
+  const step = 10 / 1440, events = [];
+  let ja = jd0, a = alt(ja);
+  const up = a >= 0;
+  while (ja < jd1) {
+    const jb = Math.min(jd1, ja + step), b = alt(jb);
+    if ((a < 0) !== (b < 0)) {
+      let lo = ja, hi = jb, alo = a;
+      for (let k = 0; k < 12; k++) { const mid = (lo + hi) / 2, am = alt(mid); if ((am < 0) === (alo < 0)) { lo = mid; alo = am; } else hi = mid; }
+      events.push({ kind: a < 0 ? 'rise' : 'set', jd: (lo + hi) / 2 });
+    }
+    ja = jb; a = b;
+  }
+  const mid = (jd0 + jd1) / 2, m = moonAt(mid, site), later = moonAt(mid + 0.25, site);
+  const waxing = later.illuminated > m.illuminated;
+  return { events, up, illuminated: m.illuminated, waxing, phase: moonPhaseName(m.illuminated, waxing) };
+}
+
+/** The usual name of the Moon's phase from the fraction lit and whether it is growing. */
+export function moonPhaseName(f, waxing) {
+  if (f < 0.03) return 'new Moon';
+  if (f > 0.97) return 'full Moon';
+  if (Math.abs(f - 0.5) < 0.06) return waxing ? 'first quarter' : 'last quarter';
+  return `${waxing ? 'waxing' : 'waning'} ${f < 0.5 ? 'crescent' : 'gibbous'}`;
+}
+
 /** Altitudes of the Sun that bound the night: sunset and the three twilights. */
 export const SUN_LIMITS = { sun: -0.833, civil: -6, nautical: -12, astronomical: -18 };
 

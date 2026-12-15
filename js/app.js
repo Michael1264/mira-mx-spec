@@ -22,7 +22,7 @@ import { SpectrumPlot, LINE_STYLES, SPECTRUM_STYLE_DEFAULT } from './plot.js';
 import { normalizeStyle, describeStyle, pubLook } from './plot-style.js';
 import { initPlotStyleDialog } from './plot-style-panel.js';
 import { SvgContext, svgDocument } from './svg-context.js';
-import { parseColor } from './theme-colors.js';
+import { parseColor, onWhitePixel } from './theme-colors.js';
 import { drawPubPlot, pubCsv, PUB_SIZES, PUB_FONTS, PUB_STYLES, PUB_LEGEND, PUB_COLORS, PUB_MARKERS, PUB_MARKER_ORDER, PUB_COLOR_MODES, PUB_DEFAULTS } from './pubplot.js';
 import { makeDialogsMovable } from './dialog-move.js';
 import { initListMaker } from './list-maker.js';
@@ -5272,6 +5272,22 @@ const planner = initPlanner({
   setStatus,
 });
 $('plannerOpenBtn').addEventListener('click', () => planner.open());
+// Save PNG of the airmass plot (from Mira MX): as shown, or on white with White background (Plot style)
+$('plPng').addEventListener('click', async () => {
+  const c = $('plPlot');
+  if (!(c.width > 1)) { setStatus('There is no plot to save yet.', true); return; }
+  let pic = c;
+  if (settings.graphWhite) {
+    pic = document.createElement('canvas'); pic.width = c.width; pic.height = c.height;
+    const g = pic.getContext('2d');
+    g.fillStyle = '#0b0e14'; g.fillRect(0, 0, c.width, c.height); g.drawImage(c, 0, 0);
+    const id = g.getImageData(0, 0, c.width, c.height), d = id.data;
+    for (let i = 0; i < d.length; i += 4) { const [r, gg, b] = onWhitePixel(d[i], d[i + 1], d[i + 2]); d[i] = r; d[i + 1] = gg; d[i + 2] = b; d[i + 3] = 255; }
+    g.putImageData(id, 0, 0);
+  }
+  const blob = await new Promise((r) => pic.toBlob(r, 'image/png'));
+  if (blob) await download(blob, 'airmass-plan.png');
+});
 // ---------------------------------------------------------------------------
 // Printing: the plot (each panel, in Stacked and Side by side), the 2-D frame
 // when it is shown, the spectrum's details, and the line measurements
