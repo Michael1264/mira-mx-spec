@@ -930,6 +930,10 @@
         <label class="field settings-field" title="The colors of the window: Dark (the default, easy on the eyes at night), Light (for daylight and classroom projectors), or as your computer is set. In Light, the spectra are drawn in darker colors so they read on white."><span>Theme</span>
           <select id="themeSelect"><option value="dark" selected>Dark</option><option value="light">Light</option><option value="system">As the computer is set</option></select>
         </label>
+        <label class="field settings-field" title="How the 2-D frame's picture is drawn (as in Mira MX). Graphics card (the default): the frame's values go to the graphics card once, and it turns them into colors for every pixel, so changing the limits, stretch, color map, contrast or brightness is immediate even for a large frame. Standard: drawn without the graphics card, as before; choose it if the picture looks wrong on this computer. Long calculations (the Gaussian fit maps of a cube) run in the background either way. Kept on its own, not one of the settings."><span>Drawing</span>
+          <select id="drawingSelect"><option value="gpu" selected>Graphics card</option><option value="standard">Standard</option></select>
+        </label>
+        <p class="settings-startup-note" id="drawingNote"></p>
         <div class="cache-box" title="Online answers kept in this browser, so they can be used again without the internet (after Mira MX's offline catalogs)">
           <span class="cache-title">Offline answers</span>
           <label class="check" title="Keep what the online tools fetch: line lists, standard stars, archive spectra, name and redshift lookups, archive searches and Horizons positions. A lookup or search is still asked online first, and the kept answer is used only when the service can't be reached."><input type="checkbox" id="cacheKeep" checked><span>Keep what is fetched online</span></label>

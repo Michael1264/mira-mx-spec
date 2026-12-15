@@ -65,7 +65,7 @@ import { FITSTable, isTableHDU, tableFitsFile } from './fits-table.js';
 import { TableView, PRINT_FIRST_ROWS } from './table-view.js';
 import { isFileList, parseFileList } from './filelist.js';
 import { collapseCube, brightestSpaxel, planesBetween, apertureSpaxels } from './ifu.js';
-import { momentMaps, momentUnit, fitMaps } from './cube.js';
+import { momentMaps, momentUnit, fitMaps, FIT_MAPS_MAX_VALUES } from './cube.js';
 import { computeStats, computeLimits } from './stats.js';
 import { getDisplayLUT } from './colormaps.js';
 import { headerBary, baryVelocity, headerTarget } from './barycentric.js';
@@ -4610,10 +4610,13 @@ async function startCubeFit(hdu, key) {
   try {
     const p = cubePrep(hdu, k0, k1);
     const stop = new Error('stopped');
-    const r = await fitMaps(p.readPlane, p.W, p.H, p.wave, {
-      k0: p.lo, k1: p.hi, order: 0, threshold: p.threshold, yieldEvery: 4,
-      progress: (row, H) => { if (cubeFit.running !== key || state.fits !== fits) throw stop; if (row % 4 === 0 || row === H) setStatus(`Fitting a Gaussian at each spaxel: row ${row} of ${H}…`); },
-    });
+    const progress = (row, H) => { if (cubeFit.running !== key || state.fits !== fits) throw stop; if (row % 4 === 0 || row === H) setStatus(`Fitting a Gaussian at each spaxel: row ${row} of ${H}…`); };
+    let r = null;
+    // In a background worker where the browser allows it (the page stays free to use), else here a few rows at a time
+    if (typeof Worker === 'function' && (p.hi - p.lo + 1) * p.W * p.H <= FIT_MAPS_MAX_VALUES) {
+      try { r = await fitInWorker(p, progress); } catch (err) { if (err === stop) throw err; r = null; }
+    }
+    if (!r) r = await fitMaps(p.readPlane, p.W, p.H, p.wave, { k0: p.lo, k1: p.hi, order: 0, threshold: p.threshold, yieldEvery: 4, progress });
     cubeFit = { fits, key, running: null, maps: { ...r, width: p.W, height: p.H, k0: p.lo, k1: p.hi, threshold: p.threshold, contSub: p.contSub } };
     setStatus(`Gaussian fit maps: ${r.fitted} of ${r.tried} spaxels fitted (the rest blank).`);
     drawCube();
@@ -4631,6 +4634,25 @@ function cubeMoments(hdu, k0, k1) {
   const p = cubePrep(hdu, k0, k1);
   const r = momentMaps(p.readPlane, p.W, p.H, p.wave, { k0: p.lo, k1: p.hi, threshold: p.threshold });
   return { ...r, width: p.W, height: p.H, k0: p.lo, k1: p.hi, noise: p.noise, threshold: p.threshold, contSub: p.contSub };
+}
+
+/** The Gaussian fit maps in a background worker (fit-worker.js); stopped when `progress` throws (a later choice). */
+let fitWorker = null;
+function fitInWorker(p, progress) {
+  return new Promise((resolve, reject) => {
+    fitWorker?.terminate();
+    const w = new Worker(new URL('./fit-worker.js', import.meta.url), { type: 'module' });
+    fitWorker = w;
+    const done = (fn, v) => { w.terminate(); if (fitWorker === w) fitWorker = null; fn(v); };
+    w.onmessage = ({ data }) => {
+      if (data.progress) { try { progress(...data.progress); } catch (err) { done(reject, err); } return; }
+      if (data.error) done(reject, new Error(data.error)); else done(resolve, data.maps);
+    };
+    w.onerror = (e) => { e.preventDefault?.(); done(reject, new Error(e.message || 'the worker failed')); };
+    const planes = [];
+    for (let k = p.lo; k <= p.hi; k++) planes.push(new Float32Array(p.readPlane(k))); // (copies: the file's buffer stays)
+    w.postMessage({ planes, W: p.W, H: p.H, values: Float64Array.from(p.wave), k0: p.lo, k1: p.hi, order: 0, threshold: p.threshold }, planes.map((a) => a.buffer));
+  });
 }
 
 /** The planes, the reader of each (its continuum taken off when asked) and the clip threshold, for the moment and fit maps. */
@@ -6419,6 +6441,29 @@ function applyTheme() {
   queueMicrotask(() => { try { updatePlotExtras(); frameView.draw(); if (!$('cubePanel').hidden) drawCube(); } catch { /* not ready yet */ } });
 }
 $('themeSelect').addEventListener('change', (e) => { settings.theme = e.target.value; saveSettings(); applyTheme(); });
+// Drawing (as Mira MX): the frame's picture by the graphics card (WebGL2) or the standard way; kept on its own
+{
+  const DRAWING_STORE = 'miraSpec.drawing';
+  let choice = 'gpu';
+  try { if (localStorage.getItem(DRAWING_STORE) === 'standard') choice = 'standard'; } catch { /* storage off */ }
+  const note = () => {
+    const by = frameView.drawnBy;
+    $('drawingNote').textContent = choice === 'standard' ? 'The frame is drawn without the graphics card.'
+      : by === 'cpu' ? 'The graphics card could not draw the frame here (no WebGL2, or the frame is too large), so it is drawn the standard way.'
+        : by === 'gpu' ? `Drawn by the graphics card${frameView._gl ? ` (${frameView._gl.rendererName()})` : ''}.` : 'The graphics card draws the frame when one is shown.';
+  };
+  frameView.setGPU(choice === 'gpu');
+  $('drawingSelect').value = choice;
+  $('drawingSelect').addEventListener('change', (e) => {
+    choice = e.target.value === 'standard' ? 'standard' : 'gpu';
+    try { localStorage.setItem(DRAWING_STORE, choice); } catch { /* storage off */ }
+    frameView.setGPU(choice === 'gpu');
+    note();
+    setStatus(`Drawing: ${e.target.selectedOptions[0].textContent}`);
+  });
+  $('gearBtn')?.addEventListener('click', () => setTimeout(note, 0));
+  note();
+}
 themeMedia?.addEventListener?.('change', () => { if (settings.theme === 'system') applyTheme(); });
 
 // Settings › Offline answers: what the online tools fetch, kept in the browser (answer-cache.js)
