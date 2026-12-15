@@ -39,6 +39,8 @@ import { SMOOTHERS, smooth, oddWidth } from './smooth.js';
 import { spectrumToCSV, spectrumToFITS, safeFileName, saveAllNames, fitsUnit } from './export.js';
 import { fitContinuum, measureLine, velocity, C_KMS, REST_LINES, measurementsToCSV } from './measure.js';
 import { FIT_MODELS } from './profiles.js';
+import { fitMarkedLines, markedFitCsv } from './linefit.js';
+import { LINES, onLinesChanged, loadLines, initLineEditor, openLineEditor, linesForSettings, linesFromSettings } from './line-editor.js';
 import { initOnline } from './online.js';
 import { initHeaderWindow } from './header-window.js';
 import { recordHeaderChange, stepHeaderHistory, headerHistoryLabels } from './header-history.js';
@@ -1809,10 +1811,26 @@ let lineRows = [];
 /** Measurements made since the card was last copied or saved (asked about when leaving the page). */
 let linesUnsaved = false;
 
-for (const [w, name] of REST_LINES) { const o = document.createElement('option'); o.value = String(w); o.label = name; els.restLines.append(o); }
+/** The Rest λ choices: the lines in use (Edit lines…), and those added from an online list. */
+const onlineRestLines = [];
+function fillRestLines() {
+  els.restLines.innerHTML = '';
+  const have = new Set();
+  for (const [w, name] of [...LINES, ...onlineRestLines]) {
+    const v = String(+Number(w).toFixed(3));
+    if (have.has(v)) continue;
+    have.add(v);
+    const o = document.createElement('option'); o.value = v; o.label = name; els.restLines.append(o);
+  }
+}
+fillRestLines();
 for (const [k, v] of Object.entries(FIT_MODELS)) els.lineModel.add(new Option(v, k));
 els.lineModel.value = settings.lineModel;
 const FIT_KEYS = Object.keys(FIT_MODELS).filter((k) => k !== 'none');
+/** The models fitted to a new line: all of them, but three to five Gaussians only when one of them is chosen (each
+ * starts from the fit with one fewer, so those are fitted first). */
+const MANY_GAUSS = ['gauss3', 'gauss4', 'gauss5'];
+const fitKeysFor = (model = settings.lineModel) => FIT_KEYS.filter((k) => !MANY_GAUSS.includes(k) || MANY_GAUSS.indexOf(k) <= MANY_GAUSS.indexOf(model));
 /** The chosen model's fit of a measurement, or null (None, or a fit that failed). */
 const fitOf = (m, model = settings.lineModel) => (model === 'none' ? null : m.fits?.[model] ?? null);
 const modelName = (model = settings.lineModel) => FIT_MODELS[model] ?? model;
@@ -1899,7 +1917,7 @@ async function measure(x0, x1) {
 
 /** Measure spectrum s between x0 and x1 (continuum c, or null for a line between the ends) as a row of the card. */
 function measureRow(s, c, x0, x1, normalized) {
-  const m = measureLine(s.wave, s.flux, s.error, c, x0, x1, { gaussian: true, models: FIT_KEYS });
+  const m = measureLine(s.wave, s.flux, s.error, c, x0, x1, { gaussian: true, models: fitKeysFor() });
   if (!m) return null;
   const curves = {};
   const n = 300, wave = Float64Array.from({ length: n }, (_, i) => m.x0 + ((m.x1 - m.x0) * i) / (n - 1));
@@ -1909,6 +1927,13 @@ function measureRow(s, c, x0, x1, normalized) {
 }
 
 const unitSuffix = (s) => (s.waveUnit && s.waveUnit !== 'pixel' ? ` ${s.waveUnit}` : '');
+
+/** W50 and W20 of a measured line (model-free, between the outermost crossings of 50% and 20% of its peak). */
+function widthsText(m, unit) {
+  const u = unit && unit !== 'pixel' ? ` ${unit}` : '';
+  const w = (x) => (Number.isFinite(x?.width) ? `${fmt(x.width)}${u}` : '— (the line is cut off)');
+  return m.w50 ? `\nW50 ${w(m.w50)}, W20 ${w(m.w20)}` : '';
+}
 
 /** Value and error, with digits to suit the error. */
 function pm(v, e) {
@@ -1940,7 +1965,7 @@ function renderLines() {
     const spec = document.createElement('td'); spec.className = 'spec-col'; spec.textContent = short(r.spectrum); spec.title = r.spectrum;
     if (r.spectrum !== cur) tr.className = 'other';
     else if (k === lineRows.length - 1) tr.className = 'latest';
-    tr.title = `${r.spectrum}\n${m.kind}, ${fmt(m.x0)} – ${fmt(m.x1)}${r.waveUnit !== 'pixel' ? ` ${r.waveUnit}` : ''}${Number.isFinite(r.rest) ? `\nRest λ ${fmt(r.rest)}${r.z ? `, velocity relative to z = ${r.z}` : ''}${Number.isFinite(r.bc) ? `, barycentric (${signed(r.bc)} km/s added)` : ''}` : ''}${g ? `\n${modelName(model)} fit${r.hasErrors ? `: χ²ᵣ ${fmt(g.chi2r)}` : ''}${g.notes.length ? `\n${g.notes.join('\n')}` : ''}` : model !== 'none' ? `\nThe ${modelName(model)} fit did not converge: direct values shown` : ''}${Number.isFinite(m.noise) ? `\nDirect errors estimated from the scatter of the data (noise ${fmt(m.noise)} per point)` : ''}\nClick to show it`;
+    tr.title = `${r.spectrum}\n${m.kind}, ${fmt(m.x0)} – ${fmt(m.x1)}${r.waveUnit !== 'pixel' ? ` ${r.waveUnit}` : ''}${Number.isFinite(r.rest) ? `\nRest λ ${fmt(r.rest)}${r.z ? `, velocity relative to z = ${r.z}` : ''}${Number.isFinite(r.bc) ? `, barycentric (${signed(r.bc)} km/s added)` : ''}` : ''}${g ? `\n${modelName(model)} fit${r.hasErrors ? `: χ²ᵣ ${fmt(g.chi2r)}` : ''}${g.notes.length ? `\n${g.notes.join('\n')}` : ''}` : model !== 'none' ? `\nThe ${modelName(model)} fit did not converge: direct values shown` : ''}${Number.isFinite(m.noise) ? `\nDirect errors estimated from the scatter of the data (noise ${fmt(m.noise)} per point)` : ''}${widthsText(m, r.waveUnit)}\nClick to show it`;
     const cell = ([v, e]) => { const td = document.createElement('td'); td.textContent = v; if (e) { const sm = document.createElement('small'); sm.textContent = e; td.append(sm); } return td; };
     const center = g ? g.center : m.center;
     const v0 = Number.isFinite(r.rest) ? velocity(center, r.rest, r.z) : NaN;
@@ -1962,6 +1987,7 @@ function renderLines() {
     if (g) {
       const sm = document.createElement('small');
       const parts = [...g.brief, ...(r.hasErrors && Number.isFinite(g.chi2r) ? [`χ²ᵣ ${fmt(g.chi2r)}`] : [])];
+      if (Number.isFinite(m.w50?.width)) parts.push(`W50 ${fmt(m.w50.width)}${Number.isFinite(m.w20?.width) ? `, W20 ${fmt(m.w20.width)}` : ''}`);
       // A Double Gaussian lists each component on its own line
       if (g.components) for (const part of parts) { const s = document.createElement('small'); s.textContent = part; fitTd.append(s); }
       else { sm.textContent = parts.join(' · '); fitTd.append(sm); }
@@ -2080,6 +2106,7 @@ function updatePlotExtras() {
     if (cont.fit && !isNormalized()) curves.push({ wave: s.wave, y: cont.fit.continuum, color: cssVar('--continuum', '#ff6fb5'), dash: [7, 4], width: 1.4 });
     if (isNormalized()) curves.push({ wave: [s.wave[0], s.wave[s.wave.length - 1]], y: [1, 1], color: cssVar('--continuum', '#ff6fb5'), dash: [7, 4], width: 1 });
     lineMarksOn(s.name, isNormalized(), spans, curves);
+    markedFitCurves(s, curves);
     // Apply to all spectra: the lines measured on the overlays drawn on the plot (Overlay)
     if (settings.lineMeasureAll && !multiPanel() && settings.plotLayout !== 'single') {
       state.overlays.forEach((o, k) => {
@@ -2109,7 +2136,18 @@ function updatePlotExtras() {
 // Redshift and expected lines
 
 /** Line lists that can be marked on the plot: key → {label, lines: [λ (Å, air), name][]} */
-const markLists = { common: { label: 'Common lines', lines: REST_LINES.map(([w, n]) => [w, n.replace(/ \d+$/, '')]) } };
+const markLists = { common: { label: 'Common lines', lines: [] } };
+/** Common lines: the lines in use (Edit lines…), their names without a trailing wavelength. */
+const commonMarks = () => LINES.map(([w, n]) => [w, n.replace(/ \d+$/, '')]);
+markLists.common.lines = commonMarks();
+onLinesChanged(() => {
+  markLists.common.lines = commonMarks();
+  fillRestLines();
+  if (els.lineMarkSet.value === 'common') updatePlotExtras();
+});
+initLineEditor({ confirm: (title, text, ok) => new Promise((res) => confirmFirst(title, text, ok, () => res(true), () => res(false))) });
+loadLines();
+$('editLinesBtn').addEventListener('click', openLineEditor);
 
 function redshift() {
   const z = Number(els.lineZ.value);
@@ -2143,15 +2181,84 @@ function setMarkList(label, lines) {
 }
 
 function addRestLines(lines) {
-  const have = new Set([...els.restLines.options].map((o) => o.value));
-  for (const [w, name] of lines) {
-    const v = String(+w.toFixed(3));
-    if (have.has(v)) continue;
-    const o = document.createElement('option');
-    o.value = v; o.label = name;
-    els.restLines.append(o);
-  }
+  onlineRestLines.push(...lines);
+  fillRestLines();
 }
+
+// ---------------------------------------------------------------------------
+// Fit marked lines (as Mira MX's Line fit): the marked lines in the part shown, fitted together
+
+/** The latest fit: {fit, spectrum (name), waveUnit, fluxUnit, z, x0, x1}, drawn on the plot while it is the current spectrum's. */
+let markedFit = null;
+const TO_ANGSTROM = { 'Å': 1, nm: 10, 'µm': 1e4 };
+
+function runMarkedFit() {
+  const s = state.spectrum, dlg = $('markedFitDialog');
+  if (!s) { setStatus('Open a spectrum first', true); return; }
+  const list = markLists[els.lineMarkSet.value];
+  const toRest = TO_ANGSTROM[s.waveUnit];
+  if (!toRest) { setStatus('Fit marked lines needs wavelengths in Å, nm or µm', true); return; }
+  if (!list) { setStatus('Choose the lines to mark first (Mark lines), then zoom to the lines to fit', true); return; }
+  const { x0, x1 } = plot.view;
+  let k0 = -1, k1 = -1;
+  for (let k = 0; k < s.wave.length; k++) if (s.wave[k] >= Math.min(x0, x1) && s.wave[k] <= Math.max(x0, x1)) { if (k0 < 0) k0 = k; k1 = k; }
+  const z = redshift();
+  const fit = fitMarkedLines(s.wave, s.flux, { lines: (els.lineMarkSet.value === 'common' ? LINES : list.lines).map(([rest, name]) => ({ name, rest })), toRest, z, k0: Math.max(0, k0), k1, order: 1, tied: $('markedFitTied').checked });
+  if (!fit.ok) { setStatus(fit.message, true); if (!dlg.open) return; }
+  markedFit = fit.ok ? { fit, spectrum: s.name, waveUnit: s.waveUnit, fluxUnit: s.fluxUnit, z } : null;
+  renderMarkedFit(fit);
+  if (fit.ok) {
+    if (!dlg.open) dlg.show();
+    setStatus(`Fitted ${fit.lines.length} marked line${fit.lines.length === 1 ? '' : 's'}${fit.tied ? `: v ${pm(fit.v, fit.err.v).join(' ')} km/s, FWHM ${pm(fit.fwhm, fit.err.fwhm).join(' ')} km/s` : ''}`);
+  }
+  updatePlotExtras();
+}
+
+function renderMarkedFit(fit) {
+  const tb = $('markedFitTable').tBodies[0];
+  tb.innerHTML = '';
+  const s = state.spectrum, wu = s?.waveUnit && s.waveUnit !== 'pixel' ? s.waveUnit : '';
+  $('markedFitSub').textContent = fit.ok ? `${s?.name ?? ''} · ${fit.tied ? 'tied' : 'untied'} · z = ${markedFit?.z ?? 0}` : '';
+  $('markedFitCopy').disabled = $('markedFitClear').disabled = !fit.ok;
+  if (!fit.ok) { $('markedFitNote').textContent = fit.message; return; }
+  const cell = (tr, [v, e]) => { const td = document.createElement('td'); td.textContent = v; if (e) { const sm = document.createElement('small'); sm.textContent = e; td.append(sm); } tr.append(td); };
+  for (const o of fit.lines) {
+    const tr = document.createElement('tr');
+    cell(tr, [o.name, '']);
+    cell(tr, [fmt(o.rest), '']);
+    cell(tr, pm(o.v, o.err.v));
+    cell(tr, pm(o.fwhm, o.err.fwhm));
+    cell(tr, pm(o.center, o.err.center));
+    cell(tr, pm(o.peak, o.err.peak));
+    cell(tr, pm(o.flux, o.err.flux));
+    cell(tr, [Number.isFinite(o.ratio) ? o.ratio.toFixed(3) : '—', '']);
+    tb.append(tr);
+  }
+  const skipped = fit.skipped.length ? ` Not fitted (outside the part shown): ${fit.skipped.slice(0, 8).map((l) => l.name).join(', ')}${fit.skipped.length > 8 ? '…' : ''}.` : '';
+  $('markedFitNote').textContent = `${fit.lines.length} line${fit.lines.length === 1 ? '' : 's'} fitted together on a straight-line baseline, ${fit.iterations} iterations, rms ${fmt(fit.rms)}${s?.fluxUnit ? ` ${s.fluxUnit}` : ''}. Velocities relative to z = ${markedFit?.z ?? 0}; center in ${wu || 'pixels'}; flux = peak integrated over wavelength${s?.fluxUnit && wu ? ` (${s.fluxUnit} × ${wu})` : ''}; ratio to the strongest line.${skipped}`;
+}
+
+/** The fit's curves for the plot: the whole model, and each line's Gaussian alone when there are several. */
+function markedFitCurves(s, curves) {
+  if (!markedFit || !s || markedFit.spectrum !== s.name) return;
+  const { fit } = markedFit, n = 600;
+  const w0 = Math.min(...fit.lines.map((o) => o.center)) - 4 * Math.max(...fit.lines.map((o) => o.center * o.sigma / C_KMS));
+  const w1 = Math.max(...fit.lines.map((o) => o.center)) + 4 * Math.max(...fit.lines.map((o) => o.center * o.sigma / C_KMS));
+  const wave = Float64Array.from({ length: n }, (_, i) => w0 + ((w1 - w0) * i) / (n - 1));
+  curves.push({ wave, y: Float64Array.from(wave, (w) => fit.at(w)), color: cssVar('--line-fit', '#5fe0c8'), width: 1.6 });
+  if (fit.lines.length > 1) fit.lines.forEach((_, l) => curves.push({ wave, y: Float64Array.from(wave, (w) => fit.at(w, l)), color: cssVar('--line-fit', '#5fe0c8'), width: 1, dash: [3, 3] }));
+}
+
+$('markedFitBtn').addEventListener('click', runMarkedFit);
+$('markedFitAgain').addEventListener('click', runMarkedFit);
+$('markedFitTied').addEventListener('change', () => { if ($('markedFitDialog').open) runMarkedFit(); });
+$('markedFitClear').addEventListener('click', () => { markedFit = null; renderMarkedFit({ ok: false, message: 'Cleared.' }); updatePlotExtras(); });
+$('markedFitCopy').addEventListener('click', () => {
+  if (!markedFit) return;
+  navigator.clipboard?.writeText(markedFitCsv(markedFit.fit, markedFit))
+    .then(() => setStatus(`Copied the fit of ${markedFit.fit.lines.length} lines as CSV`))
+    .catch(() => setStatus('The browser would not let the page copy', true));
+});
 
 els.lineZ.addEventListener('input', () => { renderLines(); updatePlotExtras(); });
 els.lineMarkSet.addEventListener('change', updatePlotExtras);
@@ -5964,13 +6071,13 @@ const settingsStatus = (text, bad = false) => {
 
 $('settingsSave').addEventListener('click', () => {
   saveSettings();
-  download(new Blob([serializeSettings(settings)], { type: 'application/json' }), settingsFileName());
+  download(new Blob([serializeSettings(settings, new Date(), { spectralLines: linesForSettings() })], { type: 'application/json' }), settingsFileName());
   settingsStatus('Settings saved.');
 });
 $('settingsCopy').addEventListener('click', async () => {
   saveSettings();
   try {
-    await navigator.clipboard.writeText(serializeSettings(settings));
+    await navigator.clipboard.writeText(serializeSettings(settings, new Date(), { spectralLines: linesForSettings() }));
     settingsStatus('Settings copied. Paste them into a file to keep them.');
   } catch {
     settingsStatus('The browser did not allow copying.', true);
@@ -5981,8 +6088,11 @@ $('settingsFile').addEventListener('change', async (e) => {
   e.target.value = '';
   if (!file) return;
   try {
-    const { settings: s, rejected } = parseSettingsFile(await file.text());
+    const text = await file.text();
+    const { settings: s, rejected } = parseSettingsFile(text);
     applySettings(s);
+    // The user's spectral lines, kept apart from the settings (Edit lines…)
+    try { const raw = JSON.parse(text); if (Array.isArray(raw.spectralLines)) linesFromSettings(raw.spectralLines); } catch { /* */ }
     settingsStatus(rejected.length ? `Settings restored from ${file.name}, except: ${rejected.join('; ')}.` : `Settings restored from ${file.name}.`, rejected.length > 0);
   } catch (err) {
     settingsStatus(err.message, true);

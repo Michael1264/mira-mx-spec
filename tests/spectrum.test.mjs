@@ -590,6 +590,9 @@ test('profiles: the Voigt function, and each fitting model recovers a line of it
     pseudovoigt: (v) => { const d2 = ((v - 4850) / 6) ** 2; return -5 * (0.4 / (1 + 4 * d2) + 0.6 * Math.exp(-4 * Math.LN2 * d2)); },
     gausshermite: (v) => { const w = (v - 4850) / 3; return 5 * Math.exp(-w * w / 2) * (1 + 0.1 * H3(w) + 0.05 * H4(w)); },
     gauss2: (v) => 4 * Math.exp(-0.5 * ((v - 4845) / 2) ** 2) + 3 * Math.exp(-0.5 * ((v - 4856) / 2.5) ** 2),
+    gauss3: (v) => [[4, 4835, 2], [3, 4848, 2.5], [2, 4862, 2]].reduce((s, [a, c, w]) => s + a * Math.exp(-0.5 * ((v - c) / w) ** 2), 0),
+    gauss4: (v) => [[4, 4825, 2], [3, 4840, 2.5], [-2.5, 4855, 2], [2, 4870, 3]].reduce((s, [a, c, w]) => s + a * Math.exp(-0.5 * ((v - c) / w) ** 2), 0),
+    gauss5: (v) => [[4, 4820, 2], [3, 4833, 2.5], [2, 4848, 2], [3.5, 4862, 3], [1.5, 4878, 2]].reduce((s, [a, c, w]) => s + a * Math.exp(-0.5 * ((v - c) / w) ** 2), 0),
     lorentz2: (v) => -4 / (1 + ((v - 4845) / 2) ** 2) - 3 / (1 + ((v - 4856) / 2.5) ** 2),
     voigt2: (v) => -40 * voigt(v - 4845, 1.5, 1) - 30 * voigt(v - 4856, 2, 1),
   };
@@ -621,6 +624,24 @@ test('profiles: the Voigt function, and each fitting model recovers a line of it
   assert.ok(Math.abs(c1.flux - 4 * 2 * Math.sqrt(2 * Math.PI)) < 0.3 && Math.abs(c2.flux - 3 * 2.5 * Math.sqrt(2 * Math.PI)) < 0.3, `${c1.flux} ${c2.flux}`);
   assert.ok(Math.abs(c1.ew + c1.flux / 10) < 1e-9 && Math.abs(c1.ew + c2.ew - two10.ew) < 1e-6 && c1.ewErr > 0 && c2.ewErr > 0);
   assert.ok(two10.brief.every((b) => /EW/.test(b)) && two10.notes.every((s) => /EW/.test(s)));
+  // Three to five Gaussians: each component found, bluest first, the fluxes adding up
+  for (const [model, centers] of [['gauss3', [4835, 4848, 4862]], ['gauss4', [4825, 4840, 4855, 4870]], ['gauss5', [4820, 4833, 4848, 4862, 4878]]]) {
+    const yy = x.map((v) => truth[model](v) + 0.05 * rnd());
+    const pk = yy.reduce((b, v, i) => (Math.abs(v) > Math.abs(yy[b]) ? i : b), 0);
+    const fit = fitProfile(model, x, yy, err, { amp: yy[pk], center: x[pk], sigma: 3 }, 10);
+    assert.ok(fit && fit.components.length === centers.length, model);
+    assert.ok(fit.components.every((c, i) => Math.abs(c.center - centers[i]) < 0.2), `${model} ${fit.components.map((c) => c.center.toFixed(2))}`);
+    assert.ok(Math.abs(fit.components.reduce((t, c) => t + c.flux, 0) - fit.flux) < 1e-6 * Math.abs(fit.flux) + 1e-9);
+  }
+  // W50 and W20, model-free: for a Gaussian, 2.3548 σ and 3.5882 σ, emission or absorption
+  for (const sign of [1, -1]) {
+    const wm = measureLine(x, x.map((v) => 10 + sign * 5 * Math.exp(-0.5 * ((v - 4850) / 3) ** 2)), null, null, 4810, 4890, { gaussian: false });
+    assert.ok(Math.abs(wm.w50.width - 2.3548 * 3) < 0.05 && Math.abs(wm.w20.width - 3.5882 * 3) < 0.05, `${wm.w50.width} ${wm.w20.width}`);
+    assert.ok(Math.abs((wm.w50.lo + wm.w50.hi) / 2 - 4850) < 0.01);
+  }
+  // A line cut off by the window has no W20
+  const cut = measureLine(x, x.map((v) => 10 + 5 * Math.exp(-0.5 * ((v - 4850) / 3) ** 2)), null, x.map(() => 10), 4846, 4890, { gaussian: false });
+  assert.ok(Number.isNaN(cut.w20.width));
   // measureLine fits the models it is asked for
   const m = measureLine(x, x.map((v) => 10 + truth.voigt(v)), null, null, 4810, 4890, { models: ['voigt', 'lorentzian'] });
   assert.ok(Math.abs(m.fits.voigt.center - 4850) < 0.01 && m.fits.lorentzian && !('gaussian' in m.fits));
@@ -1062,4 +1083,57 @@ test('calibration: the rejection level sets which lines are left out, and 0 keep
   assert.ok(all.points.every((p) => p.used));
   const some = fitSolution2D(points, 3, 1, nPix, 50, { reject: 3, minResidual: 0.2 });
   assert.ok(some.points.some((p) => !p.used));
+});
+
+import { fitMarkedLines, markedFitCsv } from '../js/linefit.js';
+
+test('Fit marked lines: Hα and [N II] tied in velocity and width, or each on its own', () => {
+  const z = 0.01, v = 120, sig = 60, C = 299792.458;
+  const lines = [{ name: '[N II]', rest: 6548.05 }, { name: 'Hα', rest: 6562.80 }, { name: '[N II]b', rest: 6583.45 }, { name: '[S II]', rest: 6716.44 }];
+  const peaks = [1.5, 8, 4.5];
+  const wave = Array.from({ length: 1000 }, (_, i) => 6570 + i * 0.12); // Å, covering the three lines at z
+  let seed = 5;
+  const rnd = () => { let t = 0; for (let i = 0; i < 12; i++) { seed = (seed * 16807) % 2147483647; t += seed / 2147483647; } return t - 6; };
+  const flux = wave.map((w) => 2 + 0.001 * (w - 6600) + lines.slice(0, 3).reduce((s, L, l) => {
+    const vel = C * ((w / L.rest) / (1 + z) - 1);
+    return s + peaks[l] * Math.exp(-0.5 * ((vel - v) / sig) ** 2);
+  }, 0) + 0.03 * rnd());
+  const fit = fitMarkedLines(wave, flux, { lines, z, tied: true });
+  assert.ok(fit.ok, fit.message);
+  assert.equal(fit.lines.length, 3);
+  assert.deepEqual(fit.skipped.map((l) => l.name), ['[S II]']);
+  assert.ok(Math.abs(fit.v - v) < 2 * fit.err.v + 0.5, `${fit.v} ± ${fit.err.v}`);
+  assert.ok(Math.abs(fit.fwhm - sig * 2.35482) < 3 * fit.err.fwhm + 0.5, `${fit.fwhm}`);
+  fit.lines.forEach((o, l) => assert.ok(Math.abs(o.peak - peaks[l]) < 4 * o.err.peak + 0.02, `${o.name} ${o.peak}`));
+  // The flux in flux × Å is the peak × σ√(2π) at the line, and the strongest line has ratio 1
+  const ha = fit.lines[1];
+  assert.ok(Math.abs(ha.flux - ha.peak * (ha.center * ha.sigma / C) * Math.sqrt(2 * Math.PI)) < 1e-9 * ha.flux);
+  assert.equal(ha.ratio, 1);
+  assert.ok(Math.abs(ha.center - 6562.80 * (1 + z) * (1 + v / C)) < 0.05);
+  // Untied: each line its own velocity, near the true one
+  const un = fitMarkedLines(wave, flux, { lines, z, tied: false });
+  assert.ok(un.ok && un.lines.every((o) => Math.abs(o.v - v) < 4 * o.err.v + 1), un.lines.map((o) => o.v).join());
+  // nm works the same as Å
+  const nm = fitMarkedLines(wave.map((w) => w / 10), flux, { lines, z, toRest: 10, tied: true });
+  assert.ok(Math.abs(nm.v - fit.v) < 1e-6 && Math.abs(nm.lines[1].center * 10 - ha.center) < 1e-6);
+  assert.match(markedFitCsv(fit, { spectrum: 'a', waveUnit: 'Å' }), /\nspectrum,line,rest,z,tied,velocity_kms/);
+  // No marked line in range
+  assert.equal(fitMarkedLines(wave, flux, { lines: [lines[3]], z }).ok, false);
+});
+
+import { parseLinesCsv, linesCsv, makeLines, isShippedLines, SHIPPED_LINES, lineAngstrom } from '../js/line-editor.js';
+
+test('Edit lines: CSV read and written, units turned to Å, the shipped list recognized', () => {
+  const { rows, bad } = parseLinesCsv('name,value,unit\nHe II 4686, 4685.68, Å\n"[Fe X], coronal", 637.454, nm\nPa β\t1.28181\tum\nH I 21 cm, 211061140, Å\nnonsense here\n# a comment\nBr γ 2.16553 µm');
+  assert.deepEqual(rows.map((r) => r.unit), ['Å', 'nm', 'µm', 'Å', 'µm']);
+  assert.equal(rows[1].name, '[Fe X], coronal');
+  assert.deepEqual(bad, [6]);
+  const list = makeLines(rows);
+  assert.deepEqual(list.map((l) => l[1]), ['He II 4686', '[Fe X], coronal', 'Pa β', 'Br γ', 'H I 21 cm']);
+  assert.ok(Math.abs(list[1][0] - 6374.54) < 1e-9 && Math.abs(lineAngstrom('1.28181', 'µm') - 12818.1) < 1e-6);
+  // Written and read back, each in the unit it was typed in
+  const again = makeLines(parseLinesCsv(linesCsv(list)).rows);
+  assert.deepEqual(again.map((l) => [l[0], l[1], l.unit]), list.map((l) => [l[0], l[1], l.unit]));
+  assert.ok(isShippedLines(makeLines(SHIPPED_LINES.map(([w, name]) => ({ name, value: w, unit: 'Å' })))));
+  assert.ok(!isShippedLines(list));
 });

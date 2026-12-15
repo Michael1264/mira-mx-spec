@@ -947,3 +947,29 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 #pmPanel .pm-mark-row .field { flex: 1 1 160px; }
 #pmPanel .pm-mark-row > .btn { margin-bottom: 10px; }
 #pmMark[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink, #fff); }
+
+/* Edit lines… (as Mira MX's Spectral lines window) */
+.header-dialog.line-ed-dialog { width: min(700px, calc(100vw - 32px)); height: min(84vh, 680px); max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); min-width: 480px; min-height: 340px; resize: both; overflow: hidden; display: none; flex-direction: column; }
+.header-dialog.line-ed-dialog[open] { display: flex; }
+.line-ed-body { flex: 1; min-height: 0; padding: 10px 14px; display: flex; flex-direction: column; gap: 10px; }
+.line-ed-wrap { flex: 1 1 auto; min-height: 8em; overflow: auto; scrollbar-gutter: stable; border: 1px solid var(--border); border-radius: var(--radius); }
+.line-ed-table { table-layout: fixed; width: 100%; min-width: 34em; border-collapse: collapse; font-size: 12px; }
+.line-ed-table th { position: sticky; top: 0; background: var(--panel, var(--bg)); text-align: left; padding: 4px 6px; font-weight: 600; z-index: 1; }
+.line-ed-table td { padding: 2px 4px; }
+.line-ed-table input[type="text"] { width: 100%; min-width: 0; height: 26px; padding: 0 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); color: var(--text); font: 12px var(--sans, inherit); box-sizing: border-box; }
+.line-ed-table th:nth-child(2) { width: 10em; }
+.line-ed-table th:nth-child(3) { width: 5.5em; }
+.line-ed-table th:nth-child(4) { width: 7.5em; }
+.line-ed-table th:nth-child(5) { width: 1.6em; }
+.line-ed-table th:nth-child(6) { width: 2.6em; }
+.line-ed-table td:nth-child(3) select { width: 100%; }
+.line-ed-table .le-val { font-family: var(--mono, ui-monospace, monospace) !important; }
+.line-ed-table .le-freq { font-family: var(--mono, ui-monospace, monospace); color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.line-ed-table .le-warn { color: var(--warn); text-align: center; cursor: help; }
+.line-ed-table tr.bad input { border-color: var(--warn); }
+.line-ed-paste textarea { width: 100%; box-sizing: border-box; font-family: var(--mono, ui-monospace, monospace); font-size: 12px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); }
+.line-ed-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.marked-fit-row { align-items: center; gap: 8px; flex-wrap: wrap; }
+.marked-fit-row .check { margin: 0; }
+.marked-fit-dialog { width: min(820px, 96vw); }
+.marked-fit-dialog td small { display: block; color: var(--text-dim); }

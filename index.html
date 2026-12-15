@@ -662,6 +662,11 @@
             </select>
           </label>
         </div>
+        <div class="field-row marked-fit-row">
+          <button class="btn small" id="markedFitBtn" type="button" title="Fit every marked line in the part of the spectrum shown together, one Gaussian each on a straight-line baseline, in velocity relative to the redshift: Tied gives them one velocity and one width, so the strong lines pin down the weak ones ([N II] beside Hα, the [S II] doublet)">Fit marked lines</button>
+          <label class="check" title="One velocity and one width (km/s) for every line, a peak for each; untick to let each line have its own"><input type="checkbox" id="markedFitTied" checked><span>Tied</span></label>
+          <button class="btn small" id="editLinesBtn" type="button" title="Change, delete or add the lines of the Common lines list (also the Rest λ choices), paste them as CSV, or put back the list as shipped; your list is kept for next time">Edit lines…</button>
+        </div>
         <label class="check" title="Refer the velocities of the next lines measured to the solar-system barycenter: the observer's velocity toward the target at mid-exposure (the Earth's orbit and rotation) is added. Needs the time (DATE-OBS…), the target (RA/DEC…) and, for the rotation, the site (SITELAT/SITELONG…) in the header."><input type="checkbox" id="lineBary"><span>Barycentric velocities</span></label>
         <p class="panel-hint" id="lineBaryNote" aria-live="polite"></p>
         <p class="panel-hint">Results are listed in the <strong>Line measurements</strong> card.</p>
@@ -1296,6 +1301,55 @@
         </table>
       </div>
       <p class="panel-hint" id="netNote">The test is run by the program on this computer, the way it makes its own requests.</p>
+    </div>
+  </dialog>
+
+  <dialog id="markedFitDialog" data-floating class="header-dialog net-dialog marked-fit-dialog" aria-labelledby="markedFitTitle">
+    <form method="dialog" class="dialog-head">
+      <h2 id="markedFitTitle">Fit of marked lines</h2>
+      <span class="dialog-sub" id="markedFitSub"></span>
+      <button class="btn small" id="markedFitAgain" type="button" title="Fit the marked lines in the part shown again (after zooming or changing the redshift)">Fit again</button>
+      <button class="btn small" id="markedFitCopy" type="button" title="Copy the table as CSV">Copy CSV</button>
+      <button class="btn small" id="markedFitClear" type="button" title="Take the fit off the plot">Clear</button>
+      <button class="btn icon" value="close" aria-label="Close">✕</button>
+    </form>
+    <div class="net-body">
+      <div class="table-wrap">
+        <table class="net-table" id="markedFitTable">
+          <thead><tr><th scope="col">Line</th><th scope="col">Rest λ</th><th scope="col">Velocity (km/s)</th><th scope="col">FWHM (km/s)</th><th scope="col">Center</th><th scope="col">Peak</th><th scope="col">Flux</th><th scope="col">Ratio</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="panel-hint" id="markedFitNote"></p>
+    </div>
+  </dialog>
+
+  <dialog id="lineEdDialog" class="header-dialog line-ed-dialog" aria-labelledby="lineEdTitle">
+    <form method="dialog" class="dialog-head">
+      <h2 id="lineEdTitle">Spectral lines</h2>
+      <span class="dialog-sub" id="lineEdSub"></span>
+      <button class="btn icon" value="close" aria-label="Close">✕</button>
+    </form>
+    <div class="line-ed-body">
+      <p class="panel-hint">The <strong>Common lines</strong> of LINE MEASUREMENT: marked on the plot (Mark lines), fitted by Fit marked lines, and offered as Rest λ. Change a name or a rest wavelength (in air, as the shipped list), delete a line with ✕, or add your own. Every change is used and kept at once, for next time, and goes into a settings file you save. The list is sorted by wavelength.</p>
+      <div class="line-ed-wrap"><table class="line-ed-table" id="lineEdTable" aria-label="Spectral lines"></table></div>
+      <div id="lineEdPastePane" class="line-ed-paste" hidden>
+        <p class="panel-hint">Paste lines, one on each row: name, wavelength, unit (Å, nm or µm; Å when none), separated by commas or tabs, as from a spreadsheet or a NIST table.</p>
+        <textarea id="lineEdPasteText" rows="6" spellcheck="false" aria-label="Lines to paste" placeholder="He II 4686, 4685.68, Å&#10;&quot;[Fe X] 637.4 nm&quot;, 637.454, nm"></textarea>
+        <div class="line-ed-buttons">
+          <button class="btn small primary" id="lineEdPasteAdd" type="button" title="Add these lines to the list">Add these lines</button>
+          <button class="btn small" id="lineEdPasteReplace" type="button" title="Use these lines in place of the whole list">Replace the list</button>
+          <button class="btn small" id="lineEdPasteCancel" type="button">Cancel</button>
+        </div>
+      </div>
+    </div>
+    <div class="lc-foot">
+      <span class="mosaic-status" id="lineEdStatus" role="status"></span>
+      <button class="btn small" id="lineEdAdd" type="button" title="Add an empty row for a line of your own">Add line</button>
+      <button class="btn small" id="lineEdCopy" type="button" title="Copy the list as CSV (name, value, unit), for a handout or a spreadsheet">Copy as CSV</button>
+      <button class="btn small" id="lineEdPaste" type="button" title="Paste lines as CSV (name, value, unit), from a handout, a spreadsheet or NIST">Paste CSV…</button>
+      <button class="btn small" id="lineEdReset" type="button" title="Put back the list as shipped with Mira MX Spec">Reset to shipped list</button>
+      <button class="btn small primary" id="lineEdDone" type="button">Done</button>
     </div>
   </dialog>
 

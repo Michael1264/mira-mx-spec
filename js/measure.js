@@ -254,11 +254,37 @@ export function measureLine(wave, flux, error, continuum, x0, x1, { gaussian = t
   Object.defineProperty(m, 'contAt', { value: (x) => interpolate(W, C, x) });
   const start = { amp: R[pk], center, sigma: (Number.isFinite(fwhm) && fwhm > 0 ? fwhm : (hi - lo) / 4) / 2.3548 };
   if (gaussian) m.gauss = fitGaussian(W, R, Efile, start, contAt);
+  // W50 and W20 (as Mira MX's Line fit): the width between the outermost points where the line crosses 50% and 20%
+  // of its peak height or depth, model-free
+  const V = R.map((v) => sgn * v);
+  m.w50 = lineWidth(W, V, 0.5);
+  m.w20 = lineWidth(W, V, 0.2);
   if (models.length) {
     m.fits = {};
-    for (const k of models) m.fits[k] = fitProfile(k, W, R, Efile, start, contAt);
+    const cache = new Map(); // (fits of fewer components start those of more)
+    for (const k of models) { m.fits[k] = fitProfile(k, W, R, Efile, start, contAt, cache); cache.set(k, m.fits[k]); }
   }
   return m;
+}
+
+/**
+ * The width of a line where it crosses `frac` of its peak (`y` with the continuum taken off, an absorption line
+ * turned over), between the outermost crossings, found from each end of the window inward and interpolated
+ * linearly between points: W50 for frac 0.5, W20 for 0.2 (as in H I surveys, and Mira MX's Line fit). NaN when the
+ * line does not fall below that level inside the window on both sides.
+ * @returns {{width: number, lo: number, hi: number}}
+ */
+export function lineWidth(x, y, frac) {
+  const n = x.length;
+  let kp = -1;
+  for (let k = 0; k < n; k++) if (Number.isFinite(y[k]) && (kp < 0 || y[k] > y[kp])) kp = k;
+  if (kp < 0 || !(y[kp] > 0)) return { width: NaN, lo: NaN, hi: NaN };
+  const level = frac * y[kp];
+  const cross = (k, j) => x[k] + ((level - y[k]) / (y[j] - y[k])) * (x[j] - x[k]);
+  let lo = NaN, hi = NaN;
+  for (let k = 1; k <= kp; k++) if (Number.isFinite(y[k]) && Number.isFinite(y[k - 1]) && y[k - 1] < level && y[k] >= level) { lo = cross(k - 1, k); break; }
+  for (let k = n - 2; k >= kp; k--) if (Number.isFinite(y[k]) && Number.isFinite(y[k + 1]) && y[k + 1] < level && y[k] >= level) { hi = cross(k + 1, k); break; }
+  return { width: Math.abs(hi - lo), lo: Math.min(lo, hi), hi: Math.max(lo, hi) };
 }
 
 function interpolate(xs, ys, x) {
@@ -411,6 +437,9 @@ export function measurementsToCSV(rows, defaultModel = 'gaussian', { heading = t
     'fit_model', 'fit_center', 'fit_center_err', 'fit_fwhm', 'fit_fwhm_err', 'fit_flux', 'fit_flux_err', 'fit_ew', 'fit_ew_err', 'fit_chi2r', 'fit_notes',
     'rest', 'z', 'velocity_kms', 'velocity_err_kms', 'barycorr_kms', 'noise_estimated',
     'comp1_flux', 'comp1_flux_err', 'comp1_ew', 'comp1_ew_err', 'comp2_flux', 'comp2_flux_err', 'comp2_ew', 'comp2_ew_err',
+    'w50', 'w20',
+    ...[3, 4, 5].flatMap((c) => [`comp${c}_flux`, `comp${c}_flux_err`, `comp${c}_ew`, `comp${c}_ew_err`]),
+    ...[1, 2, 3, 4, 5].flatMap((c) => [`comp${c}_center`, `comp${c}_center_err`, `comp${c}_fwhm`, `comp${c}_fwhm_err`]),
   ];
   const units = rows[0] ? `# wavelengths in ${rows[0].waveUnit || 'pixels'}; flux = (line - continuum) integrated over wavelength${rows[0].fluxUnit ? ` (${rows[0].fluxUnit} x ${rows[0].waveUnit})` : ''}; ew positive for absorption\n` : '';
   const lines = rows.map(({ spectrum, rest, z = 0, m, model: rowModel, bc = null }) => {
@@ -426,6 +455,9 @@ export function measurementsToCSV(rows, defaultModel = 'gaussian', { heading = t
       model === 'none' ? '' : q(FIT_MODELS[model] ?? model), num(g?.center), num(g?.centerErr), num(g?.fwhm), num(g?.fwhmErr), num(g?.flux), num(g?.fluxErr), num(g?.ew), num(g?.ewErr), num(g?.chi2r), q((g?.notes ?? []).join('; ')),
       num(rest), num(z || 0), num(v), num(ve), num(bc), num(m.noise),
       ...[0, 1].flatMap((k) => { const c = g?.components?.[k]; return [num(c?.flux), num(c?.fluxErr), num(c?.ew), num(c?.ewErr)]; }),
+      num(m.w50?.width), num(m.w20?.width),
+      ...[2, 3, 4].flatMap((k) => { const c = g?.components?.[k]; return [num(c?.flux), num(c?.fluxErr), num(c?.ew), num(c?.ewErr)]; }),
+      ...[0, 1, 2, 3, 4].flatMap((k) => { const c = g?.components?.[k]; return [num(c?.center), num(c?.centerErr), num(c?.fwhm), num(c?.fwhmErr)]; }),
     ].join(',');
   });
   return (heading ? units + head.join(',') + '\n' : '') + lines.map((l) => l + '\n').join('');

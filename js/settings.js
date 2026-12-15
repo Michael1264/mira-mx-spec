@@ -216,10 +216,14 @@ export function validateSettings(raw) {
   return { settings, rejected };
 }
 
-/** The text of a settings file. */
-export function serializeSettings(settings, now = new Date()) {
+/**
+ * The text of a settings file. `extra`: what is kept apart from the settings but goes into the file too (the user's
+ * spectral lines, as spectralLines), each left out when null.
+ */
+export function serializeSettings(settings, now = new Date(), extra = {}) {
   const { settings: clean } = validateSettings(settings);
-  return `${JSON.stringify({ app: SETTINGS_APP, version: SETTINGS_VERSION, saved: now.toISOString(), settings: clean }, null, 2)}\n`;
+  const more = Object.fromEntries(Object.entries(extra ?? {}).filter(([, v]) => v != null));
+  return `${JSON.stringify({ app: SETTINGS_APP, version: SETTINGS_VERSION, saved: now.toISOString(), settings: clean, ...more }, null, 2)}\n`;
 }
 
 /** The file name a settings file is saved under. */

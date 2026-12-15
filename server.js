@@ -372,6 +372,41 @@ export function isOpenableLocalPath(p, pathApi = path) {
 }
 
 /** True when the request is addressed to this machine (guards against DNS rebinding). */
+/** The user's own spectral lines (Edit lines…), kept as CSV in Mira MX Spec's folder of the user's settings (beside the
+ * license), so the list comes back at start whatever the browser keeps. */
+export const userLinesPath = (folder = licenseFolder()) => path.join(folder, 'spectral-lines.csv');
+const USER_LINES_MAX = 1 << 20;
+
+/** GET: the list as CSV (204, no content, when the user has none: the list as shipped); POST: keep the CSV sent (empty: forget it). */
+function userLinesRequest(req, res, file = userLinesPath()) {
+  if (!isLocalHost(req) || req.headers['x-mira-viewer'] !== '1') { sendJSON(res, 403, { error: 'Only for the viewer itself.' }); req.resume(); return; }
+  if (req.method === 'GET') {
+    fs.promises.readFile(file, 'utf8').then(
+      (text) => { res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'no-store' }).end(text); },
+      () => { res.writeHead(204, { 'Cache-Control': 'no-store' }).end(); }); // (none: the list as shipped)
+    return;
+  }
+  if (req.method !== 'POST') { sendJSON(res, 405, { error: 'GET or POST.' }); req.resume(); return; }
+  const chunks = []; let size = 0;
+  req.on('data', (c) => { size += c.length; if (size > USER_LINES_MAX) { sendJSON(res, 413, { error: 'Too large.' }); req.destroy(); return; } chunks.push(c); });
+  req.on('end', async () => {
+    if (res.headersSent) return;
+    const text = Buffer.concat(chunks).toString('utf8');
+    try {
+      if (!text.trim()) await fs.promises.rm(file, { force: true });
+      else {
+        await fs.promises.mkdir(path.dirname(file), { recursive: true });
+        const tmp = `${file}.saving-${process.pid}`;
+        await fs.promises.writeFile(tmp, text, 'utf8');
+        await fs.promises.rename(tmp, file);
+      }
+      sendJSON(res, 200, { ok: true, path: file });
+    } catch {
+      sendJSON(res, 500, { error: 'The list could not be kept.' });
+    }
+  });
+}
+
 function isLocalHost(req) {
   const host = (req.headers.host ?? '').toLowerCase().replace(/:\d+$/, '');
   return host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
@@ -1024,6 +1059,7 @@ export function createServer() {
       return;
     }
     if (url.pathname === '/license') { licenseRequest(req, res); return; }
+    if (url.pathname === '/user-lines') { userLinesRequest(req, res); return; }
     const unlicensed = LICENSE_REQUIRED && !accessAllowsUse(access());
     if (req.method === 'POST' && (url.pathname === '/local-save' || url.pathname === '/local-create' || url.pathname === '/local-pick-files' || url.pathname === '/local-pick-folder' || url.pathname === '/samp-share') && unlicensed) { sendJSON(res, 403, { error: NEEDS_LICENSE }); req.resume(); return; }
     if (req.method === 'POST' && url.pathname === '/samp-share') { sampShare(req, res, url.searchParams.get('name') ?? 'spectrum.fits'); return; }
