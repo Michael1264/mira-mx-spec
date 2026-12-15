@@ -53,7 +53,10 @@
  *      frames and cosmic-ray removal (FITS files), only in a folder named
  *      Masters, Calibrated, Cleaned or Combined, inside or above such a
  *      folder. Never replacing a file; same guard.
- *   (4 to 9 are ported from Mira MX.)
+ *  10. Says whether another program still has a file open for writing at
+ *      /local-busy?path=... ({busy, known}; Windows only), for Live
+ *      processing. Same guard as /local-file.
+ *   (4 to 10 are ported from Mira MX.)
  *
  * The server listens on 127.0.0.1 only, so other computers can't use it.
  *
@@ -410,6 +413,35 @@ function userLinesRequest(req, res, file = userLinesPath()) {
 function isLocalHost(req) {
   const host = (req.headers.host ?? '').toLowerCase().replace(/:\d+$/, '');
   return host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+}
+
+/**
+ * Whether another program still has a file open for writing (a camera program saving it): on Windows, an attempt to
+ * open it for writing (nothing is written) is refused while a program that doesn't share writing has it open.
+ * Elsewhere, and when the file is read-only, it can't be told: { busy: false, known: false }.
+ */
+export async function fileBusy(file, { platform = process.platform, fsApi = fs.promises } = {}) {
+  if (platform !== 'win32') return { busy: false, known: false };
+  try {
+    const h = await fsApi.open(file, 'r+');
+    await h.close();
+    return { busy: false, known: true };
+  } catch (err) {
+    if (err.code === 'EBUSY') return { busy: true, known: true };
+    if (err.code === 'EPERM' || err.code === 'EACCES') {
+      // A read-only file refuses writing too: then nothing can be told
+      try { await fsApi.access(file, fs.constants.W_OK); return { busy: true, known: true }; } catch { return { busy: false, known: false }; }
+    }
+    if (err.code === 'ENOENT') return { busy: false, known: true, gone: true };
+    return { busy: false, known: false };
+  }
+}
+
+/** GET /local-busy?path=…: { busy, known } for a file Mira MX Spec may open (see fileBusy). */
+async function localBusyRequest(req, res, p) {
+  if (!isLocalHost(req) || req.headers['x-mira-viewer'] !== '1') { res.writeHead(403, { 'Content-Type': 'text/plain' }).end('Only for the viewer itself.'); return; }
+  if (!isOpenableLocalPath(p)) { res.writeHead(403, { 'Content-Type': 'text/plain' }).end('Only full paths to files Mira MX Spec opens.'); return; }
+  sendJSON(res, 200, await fileBusy(path.normalize(p)));
 }
 
 function serveLocalFile(req, res, p) {
@@ -1088,6 +1120,10 @@ export function createServer() {
     }
     if (url.pathname === '/alive') {
       alive(req, res, { guide: url.searchParams.has('guide') });
+      return;
+    }
+    if (url.pathname === '/local-busy') {
+      localBusyRequest(req, res, url.searchParams.get('path') ?? '');
       return;
     }
     if (url.pathname === '/local-folder') {

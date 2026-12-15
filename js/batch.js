@@ -920,7 +920,7 @@ export function newStep(op, params = {}) {
 export const defaultPipeline = () => ({
   name: 'New batch',
   steps: [newStep('save')],
-  input: { pattern: '*', keyword: '', value: '' },
+  input: { pattern: '*', keyword: '', value: '', watch: false },
   output: { folder: DEFAULT_OUTPUT_FOLDER, add: '' },
 });
 
@@ -1056,10 +1056,13 @@ export async function runPipeline(pipeline, sources, env) {
       return files.get(name);
     },
   };
-  for (let i = 0; i < sources.length; i++) {
+  // (sources: a list, or an async iterable that yields the files as they come, as when watching a folder: Live processing)
+  const total = Array.isArray(sources) ? sources.length : null;
+  let i = -1;
+  for await (const src of sources) {
+    i++;
     if (canceled()) break;
-    const src = sources[i];
-    env.progress?.(i, sources.length, src.name);
+    env.progress?.(i, total, src.name);
     let items;
     try {
       items = [await src.read()];
@@ -1099,7 +1102,7 @@ export async function runPipeline(pipeline, sources, env) {
     try { const saved = await ctxBase.writeText(`${name}.csv`, toCSV(rows)); log(`Table ${saved ?? `${name}.csv`}: ${rows.length} row${rows.length === 1 ? '' : 's'}.`, 'ok'); }
     catch (err) { log(`The table ${name}.csv could not be written: ${err.message ?? err}.`, 'error'); }
   }
-  env.progress?.(sources.length, sources.length, '');
+  if (total != null) env.progress?.(total, total, '');
   return { done, failed, skipped, stopped, tables, seconds: (Date.now() - t0) / 1000 };
 }
 

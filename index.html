@@ -1721,6 +1721,9 @@
             <label class="field" title="Only files with this keyword (and, if you type one, this value; several separated by |)">Only if <input id="btKey" type="text" placeholder="keyword" spellcheck="false" size="9"></label>
             <label class="field" title="The value the keyword must have (any, when empty); not case-sensitive">is <input id="btValue" type="text" placeholder="any value" spellcheck="false" size="10"></label>
           </div>
+          <div class="solar-row" id="btWatchRow">
+            <label class="check" title="Run: process each new file as it is saved into the folder (once the program writing it has finished), until Stop. The files already there are left alone. As Mira MX's Live processing, similar to File Event Scripting in Mira Pro x64."><input type="checkbox" id="btWatch"><span>Live processing: process each new file as it arrives</span></label>
+          </div>
           <h3 class="solar-h">Steps <span class="panel-hint">(in order, for each file)</span></h3>
           <ol class="batch-steps" id="btSteps" aria-label="Steps"></ol>
           <div class="solar-row">
