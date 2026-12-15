@@ -1157,3 +1157,38 @@ test('Statistics over a range: robust σ, noise, points beyond N σ, and the int
   assert.ok(Math.abs(part.integralErr - 0.5 * Math.sqrt(98 + 0.5)) < 0.05, `${part.integralErr}`);
   assert.equal(rangeStats(wave, flux, null, 1, 2).points, 0);
 });
+
+import { makeAxisMap, airToVacuum, vacuumToAir, headerSaysAir } from '../js/spectral-axis.js';
+
+test('Spectral axis: exact conversions from wavelength, and back', () => {
+  const C = 299792.458;
+  // Frequency of 5000 Å in vacuum: 599.585 THz
+  const f = makeAxisMap('freq', { waveUnit: 'Å', sample: 5000 });
+  assert.equal(f.unit, 'THz');
+  assert.ok(Math.abs(f.to(5000) - 599.584916) < 1e-5 && Math.abs(f.from(f.to(5123.4)) - 5123.4) < 1e-9);
+  // Velocities relative to Hα (vacuum 6564.61 Å): radio, optical and relativistic differ as they should
+  const w = 6564.61 * 1.01;
+  const vopt = makeAxisMap('vopt', { waveUnit: 'Å', rest: 6564.61 }).to(w);
+  const vrad = makeAxisMap('vrad', { waveUnit: 'Å', rest: 6564.61 }).to(w);
+  const velo = makeAxisMap('velo', { waveUnit: 'Å', rest: 6564.61 }).to(w);
+  assert.ok(Math.abs(vopt - 0.01 * C) < 1e-6, `${vopt}`);
+  assert.ok(Math.abs(vrad - C * (1 - 1 / 1.01)) < 1e-6);
+  assert.ok(Math.abs(velo - C * (1.01 ** 2 - 1) / (1.01 ** 2 + 1)) < 1e-6);
+  assert.ok(Math.abs(makeAxisMap('z', { waveUnit: 'nm', rest: 656.461 }).to(656.461 * 1.5) - 0.5) < 1e-12);
+  for (const kind of ['vrad', 'vopt', 'velo', 'z', 'wavenumber', 'energy']) {
+    const m = makeAxisMap(kind, { waveUnit: 'nm', rest: 500, air: true, sample: 600 });
+    assert.ok(Math.abs(m.from(m.to(612.345)) - 612.345) < 1e-9, kind);
+  }
+  // Air to vacuum: Hα 6562.80 Å in air is 6564.61 Å in vacuum
+  assert.ok(Math.abs(airToVacuum(6562.80e-10) * 1e10 - 6564.61) < 0.01);
+  assert.ok(Math.abs(vacuumToAir(airToVacuum(5e-7)) - 5e-7) < 1e-18);
+  // Air wavelengths: the same line at rest reads 0 km/s, whatever the medium, when the rest is in the same medium
+  assert.ok(Math.abs(makeAxisMap('vopt', { waveUnit: 'Å', rest: 6562.80, air: true }).to(6562.80)) < 1e-9);
+  // Energy and wavenumber
+  assert.ok(Math.abs(makeAxisMap('energy', { waveUnit: 'Å', unit: 'eV' }).to(12398.4198) - 1) < 1e-6);
+  assert.ok(Math.abs(makeAxisMap('wavenumber', { waveUnit: 'µm', unit: 'cm⁻¹' }).to(2) - 5000) < 1e-9);
+  assert.equal(makeAxisMap('vrad', { waveUnit: 'Å' }), null);
+  assert.equal(makeAxisMap('freq', { waveUnit: 'pixel' }), null);
+  const hdr = (o) => ({ get: (k) => o[k] });
+  assert.ok(headerSaysAir(hdr({ CTYPE1: 'AWAV' })) && headerSaysAir(hdr({ AIRORVAC: 'air' })) && !headerSaysAir(hdr({ CTYPE1: 'WAVE' })));
+});

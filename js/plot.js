@@ -158,6 +158,11 @@ export class SpectrumPlot {
      * @type {{x0: number, x1: number, x?: number, y?: number, color?: string}|null}
      */
     this.centroid = null;
+    /**
+     * The x axis shown in another quantity (spectral-axis.js makeAxisMap: frequency, velocity…): {title, to(λ), from(v)};
+     * null for the wavelengths themselves. Only the numbers and the title change.
+     */
+    this.axisMap = null;
     /** Draw the wavelength axis title (off for the upper panels of a stack). */
     this.showXTitle = true;
     /** Label the wavelength ticks (off for the upper panels of a stack, which share the bottom one's). */
@@ -472,16 +477,26 @@ export class SpectrumPlot {
       g.left = left;
       for (const p of g.needs.keys()) if (p !== this && p.margin.left !== left) p.draw();
     }
-    const xt = niceTicks(this.view.x0, this.view.x1, Math.max(3, Math.floor(a.w / 90)));
+    // The x axis's numbers: wavelengths, or (axisMap) another quantity placed exactly at the wavelength it falls on
+    const map = this.axisMap;
+    let xt, xAt = (v) => v, xref;
+    if (map) {
+      const u0 = map.to(this.view.x0), u1 = map.to(this.view.x1);
+      xt = Number.isFinite(u0) && Number.isFinite(u1) ? niceTicks(Math.min(u0, u1), Math.max(u0, u1), Math.max(3, Math.floor(a.w / 90))) : { ticks: [], step: 1 };
+      xAt = (v) => map.from(v);
+      xref = Math.max(Math.abs(u0), Math.abs(u1));
+    } else {
+      xt = niceTicks(this.view.x0, this.view.x1, Math.max(3, Math.floor(a.w / 90)));
+      xref = Math.max(Math.abs(this.view.x0), Math.abs(this.view.x1));
+    }
     ctx.strokeStyle = colGrid;
     ctx.beginPath();
-    for (const v of xt.ticks) { const x = Math.round(this.toScreenX(v)) + 0.5; ctx.moveTo(x, a.y); ctx.lineTo(x, a.y + a.h); }
+    for (const v of xt.ticks) { const x = Math.round(this.toScreenX(xAt(v))) + 0.5; ctx.moveTo(x, a.y); ctx.lineTo(x, a.y + a.h); }
     for (const v of yt.ticks) { const y = Math.round(this.toScreenY(v)) + 0.5; ctx.moveTo(a.x, y); ctx.lineTo(a.x + a.w, y); }
     ctx.stroke();
     ctx.fillStyle = colText;
-    const xref = Math.max(Math.abs(this.view.x0), Math.abs(this.view.x1));
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-    if (this.showXTicks) for (const v of xt.ticks) ctx.fillText(formatTick(v, xt.step, xref), this.toScreenX(v), a.y + a.h + 6);
+    if (this.showXTicks) for (const v of xt.ticks) ctx.fillText(formatTick(v, xt.step, xref), this.toScreenX(xAt(v)), a.y + a.h + 6);
     ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
     // In a short panel, leave out labels that would run into the one above
     let lastY = Infinity;
@@ -492,7 +507,7 @@ export class SpectrumPlot {
 
     // Axis titles
     ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-    if (this.showXTitle) ctx.fillText(`${s.waveLabel}${s.waveUnit && s.waveUnit !== 'pixel' ? ` (${s.waveUnit})` : ''}`, a.x + a.w / 2, H - 4);
+    if (this.showXTitle) ctx.fillText(map ? map.title : `${s.waveLabel}${s.waveUnit && s.waveUnit !== 'pixel' ? ` (${s.waveUnit})` : ''}`, a.x + a.w / 2, H - 4);
     ctx.save();
     ctx.translate(9, a.y + a.h / 2);
     ctx.rotate(-Math.PI / 2);

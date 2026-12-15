@@ -101,6 +101,7 @@
             <dt id="curXLabel">λ</dt><dd id="curX">—</dd>
             <dt>Flux</dt><dd id="curY">—</dd>
             <dt>Pixel</dt><dd id="curPix">—</dd>
+            <dt id="curAxisLabel" hidden title="The x axis's reading at the cursor (Display › X axis)">v</dt><dd id="curAxis" hidden>—</dd>
             <dt id="curFitLabel" hidden title="The wavelength the calibration fit so far gives at the cursor (not applied to the spectrum yet)">Fit λ</dt><dd id="curFit" hidden>—</dd>
           </dl>
         </div>
@@ -748,6 +749,19 @@
           <select id="lineStyle"></select>
         </label>
         <label class="check"><input type="checkbox" id="showErrors" checked><span>Error band (±1σ)</span></label>
+        <div class="field-row">
+          <label class="field grow" title="What the plot's x axis is numbered in: the wavelengths as in the file, or (exactly, after FITS WCS Paper III) wavelength in another unit, frequency, wavenumber, energy, a velocity or the redshift relative to a rest wavelength. The spectrum keeps its wavelengths: lines are measured in them."><span>X axis</span>
+            <select id="axisKind"><option value="">Wavelength (as in the file)</option><option value="wave">Wavelength</option><option value="freq">Frequency</option><option value="wavenumber">Wavenumber</option><option value="energy">Energy</option><option value="vrad">Radio velocity</option><option value="vopt">Optical velocity</option><option value="velo">Relativistic velocity</option><option value="z">Redshift</option></select>
+          </label>
+          <label class="field narrow-field" title="The unit of the axis (Auto: one that keeps the numbers readable)"><span>Unit</span><select id="axisUnit"></select></label>
+        </div>
+        <div class="field-row" id="axisRestRow">
+          <label class="field rest-field" title="The rest wavelength the velocity or redshift is measured from, in the spectrum's unit (a line of Edit lines… can be chosen)"><span>Rest λ</span><input type="number" id="axisRest" step="any" list="restLines" placeholder="none"></label>
+          <label class="field grow" title="Whether the spectrum's wavelengths are in air or in vacuum: the frequency is c over the vacuum wavelength, so air wavelengths are turned to vacuum first (the IAU standard, Morton 2000). Auto: as the header says (CTYPE1 AWAV, AIRORVAC), else vacuum."><span>Wavelengths in</span>
+            <select id="axisAir"><option value="auto">Auto (header)</option><option value="air">Air</option><option value="vacuum">Vacuum</option></select>
+          </label>
+        </div>
+        <p class="panel-hint" id="axisNote"></p>
       </section>
 
       <section class="panel" id="framePanel" data-tab="data" hidden>

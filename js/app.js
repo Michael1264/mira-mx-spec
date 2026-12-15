@@ -41,6 +41,7 @@ import { fitContinuum, measureLine, velocity, C_KMS, REST_LINES, measurementsToC
 import { FIT_MODELS } from './profiles.js';
 import { fitMarkedLines, markedFitCsv } from './linefit.js';
 import { rangeStats } from './spec-stats.js';
+import { AXIS_KINDS, makeAxisMap, headerSaysAir } from './spectral-axis.js';
 import { LINES, onLinesChanged, loadLines, initLineEditor, openLineEditor, linesForSettings, linesFromSettings } from './line-editor.js';
 import { initOnline } from './online.js';
 import { initHeaderWindow } from './header-window.js';
@@ -2130,7 +2131,7 @@ function updatePlotExtras() {
     f.plot.draw();
   }
   plot.lineMarks = s ? expectedLineMarks(s) : [];
-  plot.draw();
+  applyAxis();
   queueStats();
 }
 
@@ -4466,7 +4467,61 @@ plot.onHover = (i) => {
   els.curX.textContent = `${fmt(s.wave[i])}${u}`;
   els.curY.textContent = `${fmt(s.flux[i])}${s.error && Number.isFinite(s.error[i]) ? ` ± ${fmt(s.error[i])}` : ''}`;
   els.curPix.textContent = String(i + 1);
+  if (plot.axisMap) $('curAxis').textContent = `${fmt(plot.axisMap.to(s.wave[i]))}${plot.axisMap.unit ? ` ${plot.axisMap.unit}` : ''}`;
 };
+
+// ---------------------------------------------------------------------------
+// The x axis in another spectral quantity (as Mira MX's spectral axis): frequency, velocity, redshift…
+
+/** Whether the current spectrum's wavelengths are in air (Wavelengths in: Auto reads the header). */
+function wavesInAir() {
+  if (settings.axisAir !== 'auto') return settings.axisAir === 'air';
+  return headerSaysAir(state.fits?.hdus[state.source?.hdu ?? 0]?.header);
+}
+/** The map for the plots, or null (the file's wavelengths); `why` says what is missing. */
+function currentAxisMap() {
+  const s = state.spectrum, kind = settings.axisKind;
+  if (!s || !kind) return { map: null, why: '' };
+  const K = AXIS_KINDS[kind];
+  if (!['Å', 'nm', 'µm'].includes(s.waveUnit)) return { map: null, why: 'The spectrum has no wavelengths in Å, nm or µm: its own axis is shown.' };
+  if (K.rest && !(settings.axisRest > 0)) return { map: null, why: `${K.name} needs a rest wavelength.` };
+  const map = makeAxisMap(kind, { waveUnit: s.waveUnit, rest: settings.axisRest, air: wavesInAir(), unit: settings.axisUnit, sample: s.wave[s.wave.length >> 1] });
+  return { map, why: map ? '' : 'This axis cannot be shown for the spectrum.' };
+}
+function fillAxisUnits() {
+  const K = AXIS_KINDS[settings.axisKind];
+  const sel = $('axisUnit');
+  sel.innerHTML = '';
+  sel.add(new Option('Auto', ''));
+  for (const u of Object.keys(K?.units ?? {})) if (u) sel.add(new Option(u, u));
+  sel.value = K && settings.axisUnit in K.units ? settings.axisUnit : '';
+  sel.disabled = !K || Object.keys(K.units).length <= 1;
+}
+function applyAxis() {
+  const { map, why } = currentAxisMap();
+  const K = AXIS_KINDS[settings.axisKind];
+  $('axisRestRow').hidden = !settings.axisKind;
+  $('axisRest').disabled = !K?.rest;
+  const air = wavesInAir();
+  $('axisNote').textContent = why || (map ? `${map.title}${K?.rest ? ` from rest λ ${settings.axisRest} ${state.spectrum.waveUnit}` : ''}; wavelengths taken as in ${air ? 'air' : 'vacuum'}. Lines are still measured in wavelength.` : '');
+  for (const p of [plot, ...activeFollowers.map((f) => f.plot)]) { p.axisMap = map; p.draw(); }
+  const show = !!map;
+  $('curAxisLabel').hidden = $('curAxis').hidden = !show;
+  if (show) { $('curAxisLabel').textContent = map.kind === 'z' ? 'z' : map.kind.startsWith('v') ? 'v' : map.kind === 'freq' ? 'ν' : map.kind === 'energy' ? 'E' : map.kind === 'wavenumber' ? 'σ' : 'λ'; $('curAxis').textContent = '—'; }
+}
+$('axisKind').value = settings.axisKind;
+$('axisRest').value = settings.axisRest > 0 ? String(settings.axisRest) : '';
+$('axisAir').value = settings.axisAir;
+fillAxisUnits();
+$('axisKind').addEventListener('change', () => {
+  settings.axisKind = $('axisKind').value; settings.axisUnit = '';
+  // A velocity without a rest wavelength yet: the one in LINE MEASUREMENT's Rest λ, if any
+  if (AXIS_KINDS[settings.axisKind]?.rest && !(settings.axisRest > 0) && Number(els.lineRest.value) > 0) { settings.axisRest = Number(els.lineRest.value); $('axisRest').value = els.lineRest.value; }
+  fillAxisUnits(); saveSettings(); applyAxis();
+});
+$('axisUnit').addEventListener('change', () => { settings.axisUnit = $('axisUnit').value; saveSettings(); applyAxis(); });
+$('axisRest').addEventListener('change', () => { const v = Number($('axisRest').value); settings.axisRest = v > 0 ? v : 0; saveSettings(); applyAxis(); });
+$('axisAir').addEventListener('change', () => { settings.axisAir = $('axisAir').value; saveSettings(); applyAxis(); });
 
 // ---------------------------------------------------------------------------
 // IFU cubes
@@ -6087,6 +6142,9 @@ function applySettings(next) {
   els.contHigh.value = String(settings.contHigh);
   syncContControls();
   els.lineModel.value = settings.lineModel;
+  $('statsOver').value = settings.statsOver; $('statsN').value = String(settings.statsN);
+  $('axisKind').value = settings.axisKind; $('axisRest').value = settings.axisRest > 0 ? String(settings.axisRest) : ''; $('axisAir').value = settings.axisAir;
+  fillAxisUnits();
   els.lineMeasureAll.checked = settings.lineMeasureAll;
   renderBaryNote();
   els.smoothAll.checked = settings.smoothAll;
