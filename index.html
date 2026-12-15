@@ -726,6 +726,21 @@
         <p class="panel-hint">Plots a header keyword's value across the spectra in the Spectra list: a trend such as Airmass, temperature or the barycentric correction. Only spectra that have the keyword are plotted. Values marked (computed) are worked out by Mira MX Spec from the header.</p>
       </section>
 
+      <section class="panel" id="statsPanel" data-tab="analyze" hidden>
+        <h2>Statistics</h2>
+        <div class="field-row">
+          <label class="field grow" title="The points measured: those in the part of the spectrum shown (zoom or pan and the values follow), or the whole spectrum"><span>Over</span>
+            <select id="statsOver"><option value="view">The part shown</option><option value="all">The whole spectrum</option></select>
+          </label>
+          <label class="field narrow-field" title="Count the points more than this many σ above or below the median (σ: the robust scatter of the points)"><span>Beyond N σ</span><input type="number" id="statsN" min="0" max="50" step="0.5" value="3"></label>
+        </div>
+        <table class="stats-table" id="statsTable" aria-label="Statistics of the spectrum"><tbody></tbody></table>
+        <div class="field-row actions">
+          <button class="btn small" id="statsCopy" type="button" title="Copy the values as CSV (name, value)">Copy</button>
+        </div>
+        <p class="panel-hint">As Mira MX's Channel statistics: σ is 1.4826 × the median absolute deviation of the points (lines widen it); the noise is the point-to-point scatter (DER_SNR), which lines barely change; S/N is the median over the noise. The integral is the flux summed over wavelength, with its error from the errors in the file or else from the noise.</p>
+      </section>
+
       <section class="panel" id="displayPanel" data-tab="data" hidden>
         <h2>Display</h2>
         <label class="inline-field">

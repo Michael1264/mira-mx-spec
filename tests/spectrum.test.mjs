@@ -1137,3 +1137,23 @@ test('Edit lines: CSV read and written, units turned to Å, the shipped list rec
   assert.ok(isShippedLines(makeLines(SHIPPED_LINES.map(([w, name]) => ({ name, value: w, unit: 'Å' })))));
   assert.ok(!isShippedLines(list));
 });
+
+import { rangeStats } from '../js/spec-stats.js';
+
+test('Statistics over a range: robust σ, noise, points beyond N σ, and the integral', () => {
+  const wave = Array.from({ length: 1001 }, (_, i) => 5000 + i);
+  let seed = 9;
+  const rnd = () => { let t = 0; for (let i = 0; i < 12; i++) { seed = (seed * 16807) % 2147483647; t += seed / 2147483647; } return t - 6; };
+  const flux = wave.map((w) => 10 + 0.5 * rnd() + (w === 5500 ? 20 : 0));
+  const st = rangeStats(wave, flux, null, 4000, 6000, { n: 5 });
+  assert.equal(st.points, 1001);
+  assert.ok(Math.abs(st.sigma - 0.5) < 0.05 && Math.abs(st.noise - 0.5) < 0.06, `${st.sigma} ${st.noise}`);
+  assert.ok(Math.abs(st.median - 10) < 0.05 && Math.abs(st.snr - 20) < 3);
+  assert.equal(st.above, 1); assert.equal(st.maxAt, 5500);
+  assert.ok(Math.abs(st.integral - (10 * 1000 + 20)) < 40 && st.integralErr > 0);
+  // A part of the range, and errors from the file
+  const part = rangeStats(wave, flux, wave.map(() => 0.5), 5100.5, 5200.5);
+  assert.equal(part.points, 100); assert.equal(part.from, 5101); assert.equal(part.errorsFrom, 'file');
+  assert.ok(Math.abs(part.integralErr - 0.5 * Math.sqrt(98 + 0.5)) < 0.05, `${part.integralErr}`);
+  assert.equal(rangeStats(wave, flux, null, 1, 2).points, 0);
+});

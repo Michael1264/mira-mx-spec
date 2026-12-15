@@ -40,6 +40,7 @@ import { spectrumToCSV, spectrumToFITS, safeFileName, saveAllNames, fitsUnit } f
 import { fitContinuum, measureLine, velocity, C_KMS, REST_LINES, measurementsToCSV } from './measure.js';
 import { FIT_MODELS } from './profiles.js';
 import { fitMarkedLines, markedFitCsv } from './linefit.js';
+import { rangeStats } from './spec-stats.js';
 import { LINES, onLinesChanged, loadLines, initLineEditor, openLineEditor, linesForSettings, linesFromSettings } from './line-editor.js';
 import { initOnline } from './online.js';
 import { initHeaderWindow } from './header-window.js';
@@ -599,7 +600,7 @@ function showNothing() {
   frameView.setFrame(null);
   els.stage.classList.remove('with-frame');
   els.framePane.hidden = true;
-  for (const p of [$('cubePanel'), $('framePanel'), els.infoPanel, els.extractPanel, $('calibFrameBox'), $('pmPanel'), els.crPanel, els.arithPanel, els.calPanel, els.smoothPanel, els.centroidPanel, els.contPanel, els.linePanel, els.displayPanel, els.overlayPanel, els.printPanel, $('kwplotPanel'), $('inspectPanel')]) p.hidden = true;
+  for (const p of [$('cubePanel'), $('framePanel'), els.infoPanel, els.extractPanel, $('calibFrameBox'), $('pmPanel'), els.crPanel, els.arithPanel, els.calPanel, els.smoothPanel, els.centroidPanel, els.contPanel, els.linePanel, els.displayPanel, els.overlayPanel, els.printPanel, $('kwplotPanel'), $('statsPanel'), $('inspectPanel')]) p.hidden = true;
   $('cubeFrom').value = $('cubeTo').value = '';
   els.extractBtn.disabled = true;
   lastOverlay = null;
@@ -733,7 +734,7 @@ function setToolsEnabled(on) {
 }
 
 function showPanels() {
-  for (const p of [els.smoothPanel, els.centroidPanel, els.contPanel, els.linePanel, els.displayPanel, els.overlayPanel, els.printPanel, $('kwplotPanel')]) p.hidden = false;
+  for (const p of [els.smoothPanel, els.centroidPanel, els.contPanel, els.linePanel, els.displayPanel, els.overlayPanel, els.printPanel, $('kwplotPanel'), $('statsPanel')]) p.hidden = false;
   setToolsEnabled(true);
   updateCursorCard();
 }
@@ -2130,6 +2131,7 @@ function updatePlotExtras() {
   }
   plot.lineMarks = s ? expectedLineMarks(s) : [];
   plot.draw();
+  queueStats();
 }
 
 // ---------------------------------------------------------------------------
@@ -4748,7 +4750,59 @@ function afterView(v) {
 plot.onView = (v) => {
   afterView(v);
   if (!syncing) syncFollowers();
+  queueStats();
 };
+
+// ---------------------------------------------------------------------------
+// Statistics (as Mira MX's Channel statistics): over the part shown or the whole spectrum, kept up to date
+
+let statsRows = [];
+let statsTimer = 0;
+function queueStats() { clearTimeout(statsTimer); statsTimer = setTimeout(updateStats, 60); }
+function updateStats() {
+  const tb = $('statsTable').tBodies[0], s = state.spectrum;
+  if (!s || $('statsPanel').hidden) { tb.innerHTML = ''; statsRows = []; return; }
+  const all = settings.statsOver === 'all';
+  const { x0, x1 } = plot.view;
+  const st = rangeStats(s.wave, s.flux, s.error, all ? -Infinity : x0, all ? Infinity : x1, { n: settings.statsN });
+  const wu = s.waveUnit && s.waveUnit !== 'pixel' ? ` ${s.waveUnit}` : '', fu = s.fluxUnit ? ` ${s.fluxUnit}` : '';
+  const num = (v) => (Number.isFinite(v) ? fmt(v) : '—');
+  statsRows = [
+    ['Points', String(st.points), ''],
+    ['Range', st.points ? `${num(st.from)} – ${num(st.to)}${wu}` : '—', ''],
+    ['Mean', num(st.mean), ''],
+    ['Median', num(st.median), ''],
+    ['σ (robust)', num(st.sigma), ''],
+    ['Noise (point to point)', num(st.noise), ''],
+    ['S/N', Number.isFinite(st.snr) ? st.snr.toFixed(1) : '—', ''],
+    ['Minimum', st.points ? `${num(st.min)} at ${num(st.minAt)}${wu}` : '—', ''],
+    ['Maximum', st.points ? `${num(st.max)} at ${num(st.maxAt)}${wu}` : '—', ''],
+    [`Above ${st.n}σ`, String(st.above), ' points'],
+    [`Below ${st.n}σ`, String(st.below), ' points'],
+    ['Integral', Number.isFinite(st.integral) ? `${pm(st.integral, st.integralErr).join(' ')}` : '—', wu ? ` ×${wu}` : ''],
+  ];
+  if (fu) statsRows.unshift(['Flux unit', fu.trim(), '']);
+  if (Number.isFinite(st.meanError)) statsRows.splice(6, 0, ['Mean error (file)', num(st.meanError), '']);
+  tb.innerHTML = '';
+  for (const [k, v, u] of statsRows) {
+    const tr = document.createElement('tr');
+    const th = document.createElement('th'); th.scope = 'row'; th.textContent = k;
+    const td = document.createElement('td'); td.textContent = v + (v !== '—' ? u : '');
+    tr.append(th, td); tb.append(tr);
+  }
+  $('statsTable').title = `${all ? 'The whole spectrum' : 'The part shown'}${st.errorsFrom === 'file' ? '; the integral\'s error from the errors in the file' : st.errorsFrom === 'noise' ? '; the integral\'s error from the noise' : ''}`;
+}
+$('statsOver').value = settings.statsOver;
+$('statsN').value = String(settings.statsN);
+$('statsOver').addEventListener('change', () => { settings.statsOver = $('statsOver').value; saveSettings(); updateStats(); });
+$('statsN').addEventListener('change', () => { const v = Number($('statsN').value); if (v >= 0 && v <= 50) { settings.statsN = v; saveSettings(); } else $('statsN').value = String(settings.statsN); updateStats(); });
+$('statsCopy').addEventListener('click', () => {
+  const q = (t) => (/[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t);
+  navigator.clipboard?.writeText(['name,value', ...statsRows.map(([k, v, u]) => `${q(k)},${q(v + (v !== '—' ? u : ''))}`)].join('\n') + '\n')
+    .then(() => setStatus('Copied the statistics as CSV'))
+    .catch(() => setStatus('The browser would not let the page copy', true));
+});
+new MutationObserver(() => queueStats()).observe($('statsPanel'), { attributes: true, attributeFilter: ['hidden'] });
 
 // ---------------------------------------------------------------------------
 // Saving

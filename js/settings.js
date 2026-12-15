@@ -40,7 +40,7 @@ export const PROCESS_SECTIONS = ['reducePanel', 'pmPanel', 'combinePanel', 'crPa
 export const SIDEBAR_SECTIONS = [
   'dataPanel', 'cubePanel', 'infoPanel', 'displayPanel', 'framePanel', 'inspectPanel', 'overlayPanel', 'printPanel', 'sampPanel', 'cursorReadoutPanel',
   'extractPanel', 'calPanel', 'smoothPanel', 'centroidPanel',
-  'contPanel', 'linePanel', 'kwplotPanel',
+  'contPanel', 'linePanel', 'kwplotPanel', 'statsPanel',
   'reducePanel', 'pmPanel', 'combinePanel', 'crPanel', 'arithPanel', 'batchPanel', 'scriptPanel', 'plannerPanel',
 ];
 
@@ -84,6 +84,8 @@ export const SCHEMA = {
   contLow: [number(0.5, 10), 2],
   contHigh: [number(0.5, 10), 3],
   lineModel: [oneOf(Object.keys(FIT_MODELS)), 'gaussian'],
+  statsOver: [oneOf(['view', 'all']), 'view'],
+  statsN: [number(0, 50), 3],
   lineIgnoreRegions: [bool(), false],
   lineMeasureAll: [bool(), false],
   smoothAll: [bool(), false],

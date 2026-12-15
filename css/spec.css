@@ -973,3 +973,8 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .marked-fit-row .check { margin: 0; }
 .marked-fit-dialog { width: min(820px, 96vw); }
 .marked-fit-dialog td small { display: block; color: var(--text-dim); }
+
+/* Statistics */
+.stats-table { width: 100%; border-collapse: collapse; font-size: 12px; margin: 4px 0 6px; }
+.stats-table th { text-align: left; font-weight: normal; color: var(--text-dim); padding: 2px 8px 2px 0; white-space: nowrap; }
+.stats-table td { text-align: right; font-family: var(--mono, ui-monospace, monospace); padding: 2px 0; }
