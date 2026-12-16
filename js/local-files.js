@@ -97,6 +97,14 @@ export async function listLocalFolder(p) {
   return j;
 }
 
+/** Whether another program still has a file open for writing ({busy, known}; Windows only), or null when it can't be asked. */
+export async function localFileBusy(p) {
+  try {
+    const r = await fetch(`local-busy?path=${encodeURIComponent(p)}`, { headers: HEADERS, cache: 'no-store' });
+    return r.ok ? await r.json() : null;
+  } catch { return null; }
+}
+
 /** A file by its full path, as a Blob (read whole when asked for). */
 export async function localFileBlob(p) {
   return new Blob([await readLocalFile(p)]);

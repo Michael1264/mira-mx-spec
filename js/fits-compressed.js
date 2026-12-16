@@ -19,6 +19,7 @@
  */
 
 import { inflate } from './inflate.js';
+import { precisionFor } from './pixels.js';
 
 export const SUPPORTED_COMPRESSION = new Set(['RICE_1', 'RICE_ONE', 'GZIP_1', 'GZIP_2', 'NOCOMPRESS']);
 
@@ -307,7 +308,7 @@ function decodeTile(ctx, row, n) {
     }
   }
 
-  const out = new Float32Array(n);
+  const out = new ctx.Values(n);
   if (floats) {
     out.set(floats);
     return out;
@@ -373,6 +374,8 @@ function compressedContext(hdu, bytes, rowStart, heapStart) {
     params,
     quantize: String(th.get('ZQUANTIZ', 'NO_DITHER')).trim().toUpperCase(),
     zdither0: Number(th.get('ZDITHER0', 1)),
+    // values held in 64 bits when the original's type needs them (pixels.js precisionFor)
+    Values: precisionFor({ bitpix: hdu.bitpix, bscale: Number(hdu.header.get('BSCALE', 1)), bzero: Number(hdu.header.get('BZERO', 0)) }) === 64 ? Float64Array : Float32Array,
   };
 }
 
@@ -413,7 +416,7 @@ function tilesForRows(hdu, plane, y0, y1) {
 function decodeRows(ctx, hdu, tiles, y0, y1) {
   const width = hdu.axes[0];
   const ndim = hdu.axes.length;
-  const out = new Float32Array(width * (y1 - y0));
+  const out = new ctx.Values(width * (y1 - y0));
   for (const { row, start, size, coord } of tiles) {
     const n = size.reduce((a, b) => a * b, 1);
     const values = decodeTile(ctx, row, n);
@@ -436,7 +439,7 @@ function decodeRows(ctx, hdu, tiles, y0, y1) {
  * @param {ArrayBuffer} buffer
  * @param {import('./fits-parser.js').HDU} hdu  (hdu.tableHeader, hdu.header = image header)
  * @param {number} plane
- * @returns {{data: Float32Array, width: number, height: number}}
+ * @returns {{data: Float32Array|Float64Array, width: number, height: number}}  64-bit as the parser's planePrecision says
  */
 export function readCompressedPlane(buffer, hdu, plane) {
   const th = hdu.tableHeader;
@@ -457,7 +460,7 @@ const tableRows = new WeakMap();
  * the compressed bytes of the tiles that hold those rows.
  * @param {Blob} blob
  * @param {import('./fits-parser.js').HDU} hdu  with offsets in the file
- * @returns {Promise<Float32Array>}  (y1 − y0) rows of hdu.axes[0] pixels
+ * @returns {Promise<Float32Array|Float64Array>}  (y1 − y0) rows of hdu.axes[0] pixels
  */
 export async function readCompressedRows(blob, hdu, plane, y0, y1) {
   const th = hdu.tableHeader;

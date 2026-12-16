@@ -6,7 +6,7 @@
  */
 
 import {
-  OBSERVATORIES, parseAngle, sexagesimal, jdFromDate, dateFromJd, nightOf, plan, summary, planTable, SUN_LIMITS,
+  OBSERVATORIES, parseAngle, sexagesimal, jdFromDate, dateFromJd, nightOf, plan, summary, planTable, SUN_LIMITS, moonEvents,
 } from './planner.js';
 import { parseCoordinates } from './coords.js';
 
@@ -172,13 +172,18 @@ export function initPlanner(ctx) {
     const off = Number(el.utc.value) || 0;
     if (!s) { last = null; draw(); el.sumList.replaceChildren(); renderTable(); say('Give the site’s latitude and longitude (east positive), or choose an observatory.', true); return; }
     const sp = span(s);
+    let moon = null;
     if (sp.night) {
       const n = sp.night, t = (k) => (n[k] === null ? '—' : fmtTime(n[k], off));
-      el.nightLine.textContent = `Local times (UTC${off >= 0 ? '+' : '−'}${Math.abs(off)}): sunset ${t('sunSet')}, nautical twilight ends ${t('nauticalSet')}, astronomical ${t('astronomicalSet')}; morning astronomical twilight ${t('astronomicalRise')}, nautical ${t('nauticalRise')}, sunrise ${t('sunRise')}.`;
+      // The Moon from local noon to noon (from Mira MX): when it rises and sets, and its phase
+      moon = moonEvents(n.noon, n.noon + 1, s);
+      const ev = moon.events.map((e) => `${e.kind === 'rise' ? 'rises' : 'sets'} ${fmtTime(e.jd, off)}`);
+      const moonText = ev.length ? `the Moon ${ev.join(', ')}` : moon.up ? 'the Moon is up all night' : 'the Moon stays below the horizon';
+      el.nightLine.textContent = `Local times (UTC${off >= 0 ? '+' : '−'}${Math.abs(off)}): sunset ${t('sunSet')}, nautical twilight ends ${t('nauticalSet')}, astronomical ${t('astronomicalSet')}; morning astronomical twilight ${t('astronomicalRise')}, nautical ${t('nauticalRise')}, sunrise ${t('sunRise')}; ${moonText} (${Math.round(moon.illuminated * 100)}% lit, ${moon.phase}).`;
     }
     if (sp.error) { last = null; draw(); el.sumList.replaceChildren(); renderTable(); say(sp.error, true); return; }
     const step = Math.max(1, Math.min(120, +el.step.value || 15));
-    last = { ...plan(state.targets, s, sp.jd0, sp.jd1, step), jd0: sp.jd0, jd1: sp.jd1, off, night: sp.night };
+    last = { ...plan(state.targets, s, sp.jd0, sp.jd1, step), jd0: sp.jd0, jd1: sp.jd1, off, night: sp.night, moonEvents: moon?.events ?? [] };
     el.sub.textContent = `${state.targets.length} target${state.targets.length === 1 ? '' : 's'} · ${el.date.value}`;
     draw(); renderSummary(s, sp); renderTable();
     say(sp.note || (state.targets.length ? '' : 'Add a target: type a name or coordinates and press Enter, or use the shown spectrum.'));
@@ -300,6 +305,16 @@ export function initPlanner(ctx) {
     };
     const moonX = last.moon.map((m) => (m.alt >= 3 ? 1 / Math.sin(m.alt * Math.PI / 180) : null));
     curve(moonX, dim, 1.2, [5, 4]);
+    // Moonrise and moonset in the span: a tick at the foot of the plot and the time
+    g.font = '11px system-ui, sans-serif'; g.fillStyle = dim; g.strokeStyle = dim; g.lineWidth = 1;
+    for (const e of last.moonEvents ?? []) {
+      if (e.jd <= last.jd0 || e.jd >= last.jd1) continue;
+      const x = Math.round(tx(e.jd)) + 0.5, label = `Moon ${e.kind === 'rise' ? 'rises' : 'sets'} ${fmtTime(e.jd, last.off)}`;
+      g.setLineDash([2, 2]); g.beginPath(); g.moveTo(x, T + ph); g.lineTo(x, T + ph - 34); g.stroke(); g.setLineDash([]);
+      const w = g.measureText(label).width;
+      g.textAlign = x + 4 + w > L + pw ? 'right' : 'left';
+      g.fillText(label, g.textAlign === 'right' ? x - 4 : x + 4, T + ph - 24);
+    }
     last.targets.forEach((t, i) => curve(t.rows.map((r) => r.airmass), COLORS[i % COLORS.length], 2, []));
     // Now
     const now = jdFromDate(new Date());

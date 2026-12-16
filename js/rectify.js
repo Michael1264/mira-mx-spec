@@ -64,7 +64,7 @@ export function rectifyFrame(frame, sol, { method = 'bilinear', unit = 'Å' } = 
   const mid = (nS - 1) / 2;
   const start = evaluate2D(sol, 0, mid), end = evaluate2D(sol, nD - 1, mid);
   const step = (end - start) / (nD - 1);
-  const data = new Float32Array(frame.width * frame.height);
+  const data = new (frame.data instanceof Float64Array ? Float64Array : Float32Array)(frame.width * frame.height); // (the frame's precision)
   const put = frame.dispAxis === 1 ? (s, d, v) => { data[s * frame.width + d] = v; } : (s, d, v) => { data[d * frame.width + s] = v; };
   const lam = new Float64Array(nD);
   for (let s = 0; s < nS; s++) {
@@ -111,5 +111,5 @@ export function rectifiedFITS(frame, { history = [] } = {}) {
     ['HISTORY', undefined, `Rectified by Mira MX Spec (${RECTIFY_METHODS[r.method] ?? r.method} resampling)`],
     ...history.map((h) => ['HISTORY', undefined, String(h).slice(0, 72)]),
   ];
-  return writeFITSFile([imageHDU({ data: frame.data, axes: [frame.width, frame.height], bitpix: -32, cards })]);
+  return writeFITSFile([imageHDU({ data: frame.data, axes: [frame.width, frame.height], bitpix: frame.data instanceof Float64Array ? -64 : -32, cards })]);
 }

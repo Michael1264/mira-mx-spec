@@ -21,7 +21,7 @@ export function initSolarPane(ctx) {
   const $ = (id) => document.getElementById(id);
   const el = {
     target: $('hzTarget'), code: $('hzCode'), start: $('hzStart'), exp: $('hzExp'), fromSpec: $('hzFromSpec'),
-    get: $('hzGet'), useZ: $('hzUseZ'), csv: $('hzCsv'), wrap: $('hzResultsWrap'), body: $('hzResults').querySelector('tbody'), note: $('hzNote'),
+    get: $('hzGet'), useZ: $('hzUseZ'), useState: $('hzUseState'), csv: $('hzCsv'), wrap: $('hzResultsWrap'), body: $('hzResults').querySelector('tbody'), note: $('hzNote'),
   };
   let last = null; // {target, row, shift, name, start, exposure, mid}
   let busy = null;
@@ -67,6 +67,7 @@ export function initSolarPane(ctx) {
       el.body.append(tr);
       el.wrap.hidden = false;
       el.useZ.disabled = !shift;
+      el.useZ.title = useZTitle; el.useState.hidden = true;
       el.csv.disabled = false;
       const seen = r.observer ? ` seen from ${r.observer}` : code ? ` seen from observatory ${code}` : site ? ' seen from the site in the header' : ' seen from the center of the Earth';
       const kept = lastAnswer.from === 'cache' ? ` From the offline answers (JPL Horizons couldn’t be reached)${lastAnswer.when ? `, kept ${new Date(lastAnswer.when).toLocaleString()}` : ''}.` : '';
@@ -82,11 +83,19 @@ export function initSolarPane(ctx) {
   el.fromSpec.addEventListener('click', () => fromSpectrum(false));
   el.get.addEventListener('click', get);
   for (const i of [el.target, el.code, el.start, el.exp]) i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); get(); } });
+  const useZTitle = el.useZ.title;
   el.useZ.addEventListener('click', () => {
     if (!last?.shift) return;
     ctx.setRedshift(last.shift.z, `JPL Horizons: ${last.target}, ṙ + Δ̇ = ${last.shift.v.toFixed(3)} km/s`);
     ctx.setStatus(`Redshift set to ${last.shift.z.toExponential(4)}: the shift of sunlight reflected by ${last.target} (ṙ + Δ̇ = ${last.shift.v.toFixed(3)} km/s)`);
+    // Grayed out once done (as Mira MX's apply-once buttons), until another answer or another redshift is typed
+    el.useZ.disabled = true;
+    el.useZ.title = 'Done: LINE MEASUREMENT’s redshift is this one. Get another position, or change the redshift, to use it again.';
+    el.useState.textContent = `✓ LINE MEASUREMENT’s redshift is z = ${last.shift.z.toExponential(4)}`;
+    el.useState.hidden = false;
   });
+  const zBox = document.getElementById('lineZ');
+  zBox?.addEventListener('input', () => { if (last?.shift && el.useZ.disabled) { el.useZ.disabled = false; el.useZ.title = useZTitle; el.useState.hidden = true; } });
   el.csv.addEventListener('click', async () => {
     if (!last) return;
     const csv = ephemerisCsv([{ ...last.row, name: last.name, start: last.start, exposure: last.exposure, mid: last.mid }]);

@@ -21,6 +21,7 @@
  * ctx.table(name).push(row) instead).
  */
 
+import { floatBitpix, pixelArray, pixelsLike } from './pixels.js';
 import { parseFITS, FITSHeader } from './fits-parser.js';
 import { toFitsBuffer } from './io.js';
 import { findSpectra, readSpectrum, read2DFrame, wavelengthAxis, spatialProfile, quickAperture, normalizeUnit } from './spectrum.js';
@@ -102,7 +103,7 @@ const cardsOf = (header) => (header?.cards ?? []).map((c) => [c.keyword, c.value
 export function makeFrame({ name = 'frame.fits', data, width, height, dispAxis = 1, cards = [], history = [] }) {
   return {
     kind: 'frame', name, width, height, dispAxis: dispAxis === 2 ? 2 : 1, suffix: '',
-    data: data instanceof Float32Array ? data : Float32Array.from(data),
+    data: data instanceof Float32Array || data instanceof Float64Array ? data : Float32Array.from(data), // (64-bit values stay 64-bit)
     cards: cards.filter(([k]) => k && !STRUCTURE.test(k)).map(([k, v, c]) => [k, v, c ?? '']), history: [...history],
   };
 }
@@ -198,7 +199,7 @@ export function itemBytes(item, { table = false } = {}) {
   const hist = item.history.flatMap(wrap72).map((h) => ['HISTORY', undefined, h]);
   if (item.kind === 'frame') {
     const cards = [...item.cards.filter(([k]) => !STRUCTURE.test(k)), ...hist];
-    return new Uint8Array(writeFITSFile([imageHDU({ data: item.data, axes: [item.width, item.height], bitpix: -32, cards })]));
+    return new Uint8Array(writeFITSFile([imageHDU({ data: item.data, axes: [item.width, item.height], bitpix: floatBitpix(item.data), cards })]));
   }
   const calibrated = item.waveUnit !== 'pixel';
   const base = item.cards.filter(([k]) => !STRUCTURE.test(k) && !AXIS_KEY.test(k) && !(calibrated && WS_KEY.test(k)) && k !== 'BUNIT');
@@ -475,7 +476,7 @@ export const BATCH_STEPS = {
         // A dark with its bias still in it: the bias is taken out of it here when one is given, else it is used unscaled
         const hasBias = !/B/i.test(String(getCard(dark, 'CALSTAT') ?? ''));
         let data = dark.data;
-        if (hasBias && bias) { data = Float32Array.from(dark.data, (v, i) => v - bias.data[i]); }
+        if (hasBias && bias) { data = pixelArray(dark.data).from(dark.data, (v, i) => v - bias.data[i]); }
         const exposure = exposureOf(headerOf(dark));
         m.dark = { ...dark, data, exposure, withBias: !p.scaleDark || (hasBias && !bias) };
       }
@@ -920,7 +921,7 @@ export function newStep(op, params = {}) {
 export const defaultPipeline = () => ({
   name: 'New batch',
   steps: [newStep('save')],
-  input: { pattern: '*', keyword: '', value: '' },
+  input: { pattern: '*', keyword: '', value: '', watch: false },
   output: { folder: DEFAULT_OUTPUT_FOLDER, add: '' },
 });
 
@@ -1056,10 +1057,13 @@ export async function runPipeline(pipeline, sources, env) {
       return files.get(name);
     },
   };
-  for (let i = 0; i < sources.length; i++) {
+  // (sources: a list, or an async iterable that yields the files as they come, as when watching a folder: Live processing)
+  const total = Array.isArray(sources) ? sources.length : null;
+  let i = -1;
+  for await (const src of sources) {
+    i++;
     if (canceled()) break;
-    const src = sources[i];
-    env.progress?.(i, sources.length, src.name);
+    env.progress?.(i, total, src.name);
     let items;
     try {
       items = [await src.read()];
@@ -1099,7 +1103,7 @@ export async function runPipeline(pipeline, sources, env) {
     try { const saved = await ctxBase.writeText(`${name}.csv`, toCSV(rows)); log(`Table ${saved ?? `${name}.csv`}: ${rows.length} row${rows.length === 1 ? '' : 's'}.`, 'ok'); }
     catch (err) { log(`The table ${name}.csv could not be written: ${err.message ?? err}.`, 'error'); }
   }
-  env.progress?.(sources.length, sources.length, '');
+  if (total != null) env.progress?.(total, total, '');
   return { done, failed, skipped, stopped, tables, seconds: (Date.now() - t0) / 1000 };
 }
 

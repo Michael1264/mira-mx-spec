@@ -97,7 +97,7 @@ const COMPRESSION = /^(ZIMAGE|ZBITPIX|ZNAXIS\d{0,3}|ZTILE\d+|ZCMPTYPE|ZNAME\d+|Z
  *   keep false: only the extra cards (a mask)
  * @returns {Uint8Array}
  */
-export function imageFile(cards, data, axes, { bitpix = -32, extra = [], history = [], extname = '', keep = true, now = new Date() } = {}) {
+export function imageFile(cards, data, axes, { bitpix = data instanceof Float64Array ? -64 : -32, extra = [], history = [], extname = '', keep = true, now = new Date() } = {}) {
   const rest = keep ? cards.filter((c) => !STRUCTURE.test(c.keyword) && !COMPRESSION.test(c.keyword) && c.keyword !== 'EXTNAME') : [];
   const head = [
     card('SIMPLE', true, 'conforms to the FITS standard'),
@@ -111,8 +111,9 @@ export function imageFile(cards, data, axes, { bitpix = -32, extra = [], history
     ...history.map((h) => card('HISTORY', undefined, String(h).slice(0, 72))),
   ];
   const n = axes.reduce((a, b) => a * b, 1);
-  const out = new Uint8Array(n * (bitpix === 8 ? 1 : 4));
+  const out = new Uint8Array(n * (bitpix === 8 ? 1 : bitpix === -64 ? 8 : 4));
   if (bitpix === 8) for (let i = 0; i < n; i++) out[i] = data[i] ? 1 : 0;
+  else if (bitpix === -64) { const view = new DataView(out.buffer); for (let i = 0; i < n; i++) view.setFloat64(i * 8, data[i], false); } // (64-bit values kept: from Mira MX)
   else { const view = new DataView(out.buffer); for (let i = 0; i < n; i++) view.setFloat32(i * 4, data[i], false); }
   return hduBytes(head, out);
 }
@@ -160,7 +161,7 @@ export function imageCards(cards, { bitpix, axes, keepScaling, singlePlane = fal
 /**
  * Save one image HDU as a FITS file of its own, optionally cropped: the stored
  * bytes copied exactly (integer images keep their values and BSCALE/BZERO/BLANK),
- * or, for a tile-compressed image, the pixels given written as 32-bit floating point.
+ * or, for a tile-compressed image, the pixels given written as floating point (64-bit for 64-bit values).
  * @param {{buffer: ArrayBuffer, hdu: any, plane: number|null, crop?: {x0: number, y0: number, width: number, height: number}|null,
  *   pixels?: {data: ArrayLike<number>, width: number, height: number}|null, history?: string[], now?: Date}} o
  *   plane: 0-based plane of a cube, or null for every plane; crop: 0-based, rows from the bottom
@@ -171,13 +172,20 @@ export function saveImage({ buffer, hdu, plane, crop = null, pixels = null, hist
   const planes = more.reduce((a, b) => a * b, 1);
   const c = crop ?? { x0: 0, y0: 0, width: pixels?.width ?? W, height: pixels?.height ?? H };
   if (pixels) {
-    const out = new Uint8Array(c.width * c.height * 4);
+    // Floating point from the pixels given: 64-bit for 64-bit values (pixels.js, from Mira MX), else 32-bit
+    const bitpix = pixels.data instanceof Float64Array ? -64 : -32, bpp = -bitpix / 8;
+    const out = new Uint8Array(c.width * c.height * bpp);
     const view = new DataView(out.buffer);
     let o = 0;
-    for (let y = c.y0; y < c.y0 + c.height; y++) for (let x = c.x0; x < c.x0 + c.width; x++, o += 4) view.setFloat32(o, pixels.data[y * pixels.width + x], false);
-    return hduBytes(imageCards(hdu.header.cards, { bitpix: -32, axes: [c.width, c.height], keepScaling: false, singlePlane: true, crop: c, history, now }), out);
+    for (let y = c.y0; y < c.y0 + c.height; y++) {
+      for (let x = c.x0; x < c.x0 + c.width; x++, o += bpp) {
+        const v = pixels.data[y * pixels.width + x];
+        if (bpp === 8) view.setFloat64(o, v, false); else view.setFloat32(o, v, false);
+      }
+    }
+    return hduBytes(imageCards(hdu.header.cards, { bitpix, axes: [c.width, c.height], keepScaling: false, singlePlane: true, crop: c, history, now }), out);
   }
-  if (hdu.compressed) throw new Error('A compressed image is saved from its pixels (32-bit floating point).');
+  if (hdu.compressed) throw new Error('A compressed image is saved from its pixels (floating point).');
   const bpp = Math.abs(hdu.bitpix) / 8;
   const src = new Uint8Array(buffer);
   const list = plane === null ? [...Array(planes).keys()] : [plane];

@@ -15,7 +15,11 @@ import {
   pipelineProblems, formatPipeline, parsePipeline, nameMatches, readItem, runPipeline, batchLogText, pipelineToScript, pipelineFiles,
 } from './batch.js';
 import { FOLDER_IMAGE_NAME as IMAGE_NAME } from './io.js'; // folders: PNG previews left out
-import { localFilesAvailable, localFileBlob, listLocalFolder, createLocalFile, pickLocalFolder } from './local-files.js';
+import { localFilesAvailable, localFileBlob, listLocalFolder, createLocalFile, pickLocalFolder, localFileBusy } from './local-files.js';
+import { createWatcher, fileReady } from './file-watch.js';
+
+/** Live processing: how long a new file must stay unchanged before it is taken, and how often the folder is looked at. */
+const WATCH_SETTLE_MS = 3000, WATCH_POLL_MS = 2000;
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'mira-spec-batch-pipeline';
@@ -54,6 +58,13 @@ export async function chooseWorkFolder({ key = 'mira-spec-batch-folder', id = 'm
         return out.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
       },
       file: async (name) => { try { return await localFileBlob(abs(name)); } catch { return null; } },
+      // For Live processing: the files with their sizes and times, without reading them; and whether one is still open elsewhere
+      entries: async () => {
+        const listing = await listLocalFolder(root);
+        if (!listing) throw new Error(`${root} is not there`);
+        return (listing.files ?? []).filter((f) => IMAGE_NAME.test(f.name) && !f.name.startsWith('.')).map((f) => ({ name: f.name, size: f.size, mtime: f.mtime }));
+      },
+      busy: (name) => localFileBusy(abs(name)),
       write: async (sub, name, bytes) => {
         try { await createLocalFile(abs(`${sub}/${name}`), new Blob([bytes])); } catch (err) {
           if (/already there/.test(err.message)) throw new Error(`${sub}/${name} is already there (Mira MX Spec never replaces a file: choose another folder for the results)`);
@@ -81,6 +92,15 @@ export async function chooseWorkFolder({ key = 'mira-spec-batch-folder', id = 'm
       return out.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
     },
     file: async (name) => { try { return await (await dir.getFileHandle(name)).getFile(); } catch { return null; } },
+    entries: async () => {
+      const out = [];
+      for await (const [name, h] of dir.entries()) {
+        if (h.kind !== 'file' || !IMAGE_NAME.test(name) || name.startsWith('.')) continue;
+        try { const f = await h.getFile(); out.push({ name, size: f.size, mtime: f.lastModified }); } catch { out.push({ name, size: null, mtime: null }); }
+      }
+      return out;
+    },
+    busy: null, // (the browser can't tell)
     write: async (sub, name, bytes) => {
       const d = await dir.getDirectoryHandle(sub, { create: true });
       let exists = false;
@@ -108,6 +128,7 @@ export function initBatchPanel(ctx) {
     pattern: $('btPattern'), key: $('btKey'), value: $('btValue'), steps: $('btSteps'), addOp: $('btAddOp'), add: $('btAdd'),
     out: $('btOut'), addName: $('btAddName'), outBtn: $('btOutFolder'), outName: $('btOutName'), settings: $('btSettings'),
     log: $('btLog'), status: $('btStatus'), progress: $('btProgress'), run: $('btRun'), open: $('btOpenFile'), openInput: $('btOpenInput'),
+    watch: $('btWatch'), watchRow: $('btWatchRow'),
     save: $('btSave'), view: $('btView'), script: $('btScript'), openCount: $('btOpenCount'), clear: $('btClear'),
   };
   const inputs = [...document.querySelectorAll('input[name="btInput"]')];
@@ -157,6 +178,7 @@ export function initBatchPanel(ctx) {
   function renderAll() {
     el.name.value = pipeline.name;
     el.pattern.value = pipeline.input.pattern ?? '*';
+    el.watch.checked = !!pipeline.input.watch;
     el.key.value = pipeline.input.keyword ?? '';
     el.value.value = pipeline.input.value ?? '';
     el.out.value = pipeline.output.folder ?? DEFAULT_OUTPUT_FOLDER;
@@ -169,6 +191,7 @@ export function initBatchPanel(ctx) {
   function renderInput() {
     const open = inputKind() === 'open';
     el.folderRow.hidden = open;
+    el.watchRow.hidden = open;
     el.pattern.disabled = open;
     const n = ctx.openSpectra().length;
     el.openCount.textContent = `(${n})`;
@@ -372,25 +395,62 @@ export function initBatchPanel(ctx) {
     const target = open ? outFolder : folder;
     if (!open && !folder) { say('Choose the folder of files first.', 'error'); return; }
     if (open && writes && !outFolder) { say('Choose where the folder of results goes (Choose where…), or only Show in Mira MX Spec.', 'error'); return; }
-    let sources;
+    const watching = !open && !!pipeline.input.watch;
+    if (watching && !folder.entries) { say('This folder can’t be watched: choose it again.', 'error'); return; }
+    const used = new Set(pipelineFiles(pipeline));
+    const wanted = (name) => nameMatches(name, pipeline.input.pattern) && !used.has(name);
+    let sources, watcher = null;
     try {
       if (open) sources = ctx.openSpectra();
-      else {
-        const used = new Set(pipelineFiles(pipeline));
-        sources = (await folder.list()).filter((x) => nameMatches(x.name, pipeline.input.pattern) && !used.has(x.name))
+      else if (watching) {
+        // Only the files saved from now on: those already there are left alone
+        watcher = createWatcher({ settle: WATCH_SETTLE_MS });
+        watcher.skip((await folder.entries()).filter((x) => wanted(x.name)));
+      } else {
+        sources = (await folder.list()).filter((x) => wanted(x.name))
           .map((x) => ({ name: x.name, read: async () => readItem(await x.blob(), x.name) }));
       }
     } catch (err) { say(`The files couldn’t be listed: ${err.message ?? err}.`, 'error'); return; }
-    if (!sources.length) { say(open ? 'No spectra are shown.' : `No file in ${folder.name} matches “${pipeline.input.pattern}”.`, 'error'); return; }
+    if (!watching && !sources.length) { say(open ? 'No spectra are shown.' : `No file in ${folder.name} matches “${pipeline.input.pattern}”.`, 'error'); return; }
     running = true; stop = false;
     el.run.textContent = 'Stop'; el.run.classList.remove('primary');
     el.log.replaceChildren();
-    el.progress.hidden = false; el.progress.max = sources.length; el.progress.value = 0;
+    el.progress.hidden = watching; el.progress.max = sources?.length ?? 1; el.progress.value = 0;
     const lines = [];
     const log = (t, kind) => { lines.push(t); logLine(t, kind); };
+    if (watching) {
+      const sleep = async (ms) => { for (let t = 0; t < ms && !stop; t += 200) await new Promise((r) => setTimeout(r, 200)); };
+      let processed = 0;
+      const showWatch = () => {
+        const c = watcher.counts();
+        say(`Live processing: watching ${folder.name} for new files${pipeline.input.pattern !== '*' ? ` (${pipeline.input.pattern})` : ''}: ${processed} processed${c.waiting ? `, ${c.waiting} being written` : ''}${c.failed ? `, ${c.failed} set aside` : ''}. Stop ends the watch.`);
+      };
+      log(`Live processing: watching ${folder.name} from ${new Date().toLocaleTimeString()}: each new file is processed once the program writing it has finished.`);
+      // The files as they arrive and are ready, until Stop
+      sources = (async function* () {
+        while (!stop) {
+          let entries = [];
+          try { entries = (await folder.entries()).filter((x) => wanted(x.name)); } catch (err) { log(`The folder couldn’t be read: ${err.message ?? err}.`, 'error'); }
+          for (const name of watcher.poll(entries)) {
+            if (stop) return;
+            const file = await folder.file(name);
+            const r = file ? await fileReady({ name, file }, { busy: folder.busy }) : { ready: false, why: 'it is no longer there' };
+            if (!r.ready) {
+              if (watcher.later(name, r.why)) log(`${name}: set aside, not ready after ${watcher.maxTries} looks (${r.why}).`, 'error');
+              continue;
+            }
+            watcher.done(name);
+            processed++;
+            yield { name, read: () => readItem(file, name) };
+          }
+          showWatch();
+          await sleep(WATCH_POLL_MS);
+        }
+      })();
+    }
     const written = [];
     const t0 = new Date();
-    say(`Running ${pipeline.name} on ${sources.length} file${sources.length === 1 ? '' : 's'}…`);
+    if (!watching) say(`Running ${pipeline.name} on ${sources.length} file${sources.length === 1 ? '' : 's'}…`);
     let res;
     try {
       res = await runPipeline(pipeline, sources, {
@@ -401,7 +461,7 @@ export function initBatchPanel(ctx) {
           return f ? readItem(f, name) : null;
         },
         log,
-        progress: (i, n, name) => { el.progress.value = i; if (name) say(`${i + 1} of ${n}: ${name}…`); },
+        progress: (i, n, name) => { if (n == null) { if (name) say(`New file ${i + 1}: ${name}…`); return; } el.progress.value = i; if (name) say(`${i + 1} of ${n}: ${name}…`); },
         canceled: () => stop,
       });
     } catch (err) {
@@ -418,7 +478,7 @@ export function initBatchPanel(ctx) {
     el.progress.hidden = true;
     if (res) {
       const where = written.length ? ` Results in ${target.name}/${sub}.` : '';
-      const msg = `${res.stopped ? 'Stopped' : 'Finished'}: ${res.done} done${res.failed ? `, ${res.failed} failed` : ''}${res.skipped ? `, ${res.skipped} skipped` : ''}, in ${res.seconds.toFixed(1)} s.${where}`;
+      const msg = `${res.stopped ? (watching ? 'Live processing ended' : 'Stopped') : 'Finished'}: ${res.done} done${res.failed ? `, ${res.failed} failed` : ''}${res.skipped ? `, ${res.skipped} skipped` : ''}, in ${res.seconds.toFixed(1)} s.${where}`;
       say(msg, res.failed ? 'error' : 'ok');
       ctx.setStatus(`Batch ${pipeline.name}: ${msg}`, !!res.failed);
     }
@@ -428,6 +488,7 @@ export function initBatchPanel(ctx) {
   // ---------------------------------------------------------------- events
   el.name.addEventListener('input', () => { pipeline.name = el.name.value.trim() || 'Batch'; el.sub.textContent = pipeline.name; keep(); });
   el.pattern.addEventListener('input', () => { pipeline.input.pattern = el.pattern.value.trim() || '*'; keep(); });
+  el.watch.addEventListener('change', () => { pipeline.input.watch = el.watch.checked; keep(); });
   el.pattern.addEventListener('change', countMatches);
   el.key.addEventListener('input', () => { pipeline.input.keyword = el.key.value.trim(); keep(); });
   el.value.addEventListener('input', () => { pipeline.input.value = el.value.value; keep(); });

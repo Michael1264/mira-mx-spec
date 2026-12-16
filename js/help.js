@@ -36,6 +36,7 @@ export const HELP_TOPICS = {
   centroidPanel: 'Centroid',
   // Analyze tab
   kwplotPanel: 'The keyword plot',
+  statsPanel: 'Spectrum statistics',
   linePanel: 'The LINE MEASUREMENT section',
   contPanel: '14. The continuum',
   // Process tab

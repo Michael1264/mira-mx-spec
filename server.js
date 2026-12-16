@@ -53,7 +53,10 @@
  *      frames and cosmic-ray removal (FITS files), only in a folder named
  *      Masters, Calibrated, Cleaned or Combined, inside or above such a
  *      folder. Never replacing a file; same guard.
- *   (4 to 9 are ported from Mira MX.)
+ *  10. Says whether another program still has a file open for writing at
+ *      /local-busy?path=... ({busy, known}; Windows only), for Live
+ *      processing. Same guard as /local-file.
+ *   (4 to 10 are ported from Mira MX.)
  *
  * The server listens on 127.0.0.1 only, so other computers can't use it.
  *
@@ -372,9 +375,73 @@ export function isOpenableLocalPath(p, pathApi = path) {
 }
 
 /** True when the request is addressed to this machine (guards against DNS rebinding). */
+/** The user's own spectral lines (Edit lines…), kept as CSV in Mira MX Spec's folder of the user's settings (beside the
+ * license), so the list comes back at start whatever the browser keeps. */
+export const userLinesPath = (folder = licenseFolder()) => path.join(folder, 'spectral-lines.csv');
+const USER_LINES_MAX = 1 << 20;
+
+/** GET: the list as CSV (204, no content, when the user has none: the list as shipped); POST: keep the CSV sent (empty: forget it). */
+function userLinesRequest(req, res, file = userLinesPath()) {
+  if (!isLocalHost(req) || req.headers['x-mira-viewer'] !== '1') { sendJSON(res, 403, { error: 'Only for the viewer itself.' }); req.resume(); return; }
+  if (req.method === 'GET') {
+    fs.promises.readFile(file, 'utf8').then(
+      (text) => { res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'no-store' }).end(text); },
+      () => { res.writeHead(204, { 'Cache-Control': 'no-store' }).end(); }); // (none: the list as shipped)
+    return;
+  }
+  if (req.method !== 'POST') { sendJSON(res, 405, { error: 'GET or POST.' }); req.resume(); return; }
+  const chunks = []; let size = 0;
+  req.on('data', (c) => { size += c.length; if (size > USER_LINES_MAX) { sendJSON(res, 413, { error: 'Too large.' }); req.destroy(); return; } chunks.push(c); });
+  req.on('end', async () => {
+    if (res.headersSent) return;
+    const text = Buffer.concat(chunks).toString('utf8');
+    try {
+      if (!text.trim()) await fs.promises.rm(file, { force: true });
+      else {
+        await fs.promises.mkdir(path.dirname(file), { recursive: true });
+        const tmp = `${file}.saving-${process.pid}`;
+        await fs.promises.writeFile(tmp, text, 'utf8');
+        await fs.promises.rename(tmp, file);
+      }
+      sendJSON(res, 200, { ok: true, path: file });
+    } catch {
+      sendJSON(res, 500, { error: 'The list could not be kept.' });
+    }
+  });
+}
+
 function isLocalHost(req) {
   const host = (req.headers.host ?? '').toLowerCase().replace(/:\d+$/, '');
   return host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+}
+
+/**
+ * Whether another program still has a file open for writing (a camera program saving it): on Windows, an attempt to
+ * open it for writing (nothing is written) is refused while a program that doesn't share writing has it open.
+ * Elsewhere, and when the file is read-only, it can't be told: { busy: false, known: false }.
+ */
+export async function fileBusy(file, { platform = process.platform, fsApi = fs.promises } = {}) {
+  if (platform !== 'win32') return { busy: false, known: false };
+  try {
+    const h = await fsApi.open(file, 'r+');
+    await h.close();
+    return { busy: false, known: true };
+  } catch (err) {
+    if (err.code === 'EBUSY') return { busy: true, known: true };
+    if (err.code === 'EPERM' || err.code === 'EACCES') {
+      // A read-only file refuses writing too: then nothing can be told
+      try { await fsApi.access(file, fs.constants.W_OK); return { busy: true, known: true }; } catch { return { busy: false, known: false }; }
+    }
+    if (err.code === 'ENOENT') return { busy: false, known: true, gone: true };
+    return { busy: false, known: false };
+  }
+}
+
+/** GET /local-busy?path=…: { busy, known } for a file Mira MX Spec may open (see fileBusy). */
+async function localBusyRequest(req, res, p) {
+  if (!isLocalHost(req) || req.headers['x-mira-viewer'] !== '1') { res.writeHead(403, { 'Content-Type': 'text/plain' }).end('Only for the viewer itself.'); return; }
+  if (!isOpenableLocalPath(p)) { res.writeHead(403, { 'Content-Type': 'text/plain' }).end('Only full paths to files Mira MX Spec opens.'); return; }
+  sendJSON(res, 200, await fileBusy(path.normalize(p)));
 }
 
 function serveLocalFile(req, res, p) {
@@ -1025,6 +1092,7 @@ export function createServer() {
       return;
     }
     if (url.pathname === '/license') { licenseRequest(req, res); return; }
+    if (url.pathname === '/user-lines') { userLinesRequest(req, res); return; }
     const unlicensed = LICENSE_REQUIRED && !accessAllowsUse(access());
     if (req.method === 'POST' && (url.pathname === '/local-save' || url.pathname === '/local-create' || url.pathname === '/local-pick-files' || url.pathname === '/local-pick-folder' || url.pathname === '/samp-share') && unlicensed) { sendJSON(res, 403, { error: NEEDS_LICENSE }); req.resume(); return; }
     if (req.method === 'POST' && url.pathname === '/samp-share') { sampShare(req, res, url.searchParams.get('name') ?? 'spectrum.fits'); return; }
@@ -1053,6 +1121,10 @@ export function createServer() {
     }
     if (url.pathname === '/alive') {
       alive(req, res, { guide: url.searchParams.has('guide') });
+      return;
+    }
+    if (url.pathname === '/local-busy') {
+      localBusyRequest(req, res, url.searchParams.get('path') ?? '');
       return;
     }
     if (url.pathname === '/local-folder') {

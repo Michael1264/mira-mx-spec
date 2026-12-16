@@ -11,8 +11,9 @@
  *
  * Nothing here touches the page: a frame source is any object with
  * `width`, `height` and an async `read(y0, y1)` returning rows y0 to y1 − 1
- * as a Float32Array, so the same code works on files, on images already in
- * memory, and in the unit tests.
+ * as a Float32Array, or a Float64Array for 64-bit values (with `wide` true;
+ * pixels.js), so the same code works on files, on images already in memory,
+ * and in the unit tests. Results keep the precision of the frames.
  *
  * The statistics are the standard ones: the mean; the median; and
  * sigma-clipped versions of both, where values further than k·σ from the
@@ -30,7 +31,8 @@
  * from being rejected by chance (about 0.2–0.4% of them for 5–15 frames).
  */
 
-import { readHduRows, scanFITSHeaders, parseFITS, imageShape } from './fits-parser.js';
+import { pixelArray, widest, isWide } from './pixels.js';
+import { readHduRows, scanFITSHeaders, parseFITS, imageShape, planePrecision } from './fits-parser.js';
 import { maybeDecompress, needsConverting } from './io.js';
 import { winsorizedClip, esdReject } from './rejection.js';
 
@@ -130,7 +132,7 @@ export function combineValues(v, n, method, opts = {}) {
   const high = opts.high ?? opts.sigma ?? 3;
   const iterations = opts.iterations ?? 5;
   const minKeep = Math.max(1, Math.ceil(n / 2));
-  const dev = opts.dev && opts.dev.length >= n ? opts.dev : new Float32Array(n);
+  const dev = opts.dev && opts.dev.length >= n ? opts.dev : new (pixelArray(v))(n);
   const noise = opts.noise > 0 ? opts.noise : 0;
   let lo = 0, hi = n;
   for (let it = 0; it < iterations && hi - lo > 2; it++) {
@@ -237,13 +239,14 @@ export function fileSource(blob, hdu, plane = 0) {
     width,
     height,
     hdu,
+    wide: planePrecision(hdu) === 64, // its rows are 64-bit (fits-parser.js planePrecision)
     read: async (y0, y1) => (await readHduRows(blob, hdu, y0, y1, plane)).data,
   };
 }
 
 /** A frame source for an image already in memory (rows of `width` pixels). */
 export function arraySource(data, width, height) {
-  return { width, height, read: async (y0, y1) => data.slice(y0 * width, y1 * width) };
+  return { width, height, wide: isWide(data), read: async (y0, y1) => data.slice(y0 * width, y1 * width) };
 }
 
 /**
@@ -370,7 +373,7 @@ async function correctedRows(frame, y0, y1, cache, opts, vout = null) {
  */
 export function correctedSource(frame, opts = {}) {
   checkSizes([frame]);
-  return { width: frame.source.width, height: frame.source.height, read: (y0, y1) => correctedRows(frame, y0, y1, new Map(), opts) };
+  return { width: frame.source.width, height: frame.source.height, wide: !!frame.source.wide, read: (y0, y1) => correctedRows(frame, y0, y1, new Map(), opts) };
 }
 
 function checkSizes(frames) {
@@ -431,11 +434,11 @@ export async function combineFrames(frames, opts = {}) {
   const withVar = !!opts.variance;
   const rows = opts.rows || rowsPerStrip(width, height, (n + 1) * (withVar ? 2 : 1) + masterCount(frames), opts.budget);
   const keep = opts.keep !== false;
-  const data = keep ? new Float32Array(width * height) : null;
+  // The combined values have the precision of the frames' (64-bit when any frame's values are; pixels.js),
+  // known from the first strip read; the variance is kept in 32 bits
+  let Values = null, data = null, v = null, dev = null;
   const vdata = keep && withVar ? new Float32Array(width * height) : null;
-  const v = new Float32Array(n);
   const w = withVar ? new Float32Array(n) : null;
-  const dev = new Float32Array(n);
   const copts = { sigma: opts.sigma, low: opts.low, high: opts.high, iterations: opts.iterations, dev, w, keepFlags: new Uint8Array(n), work: new Float64Array(n) };
   const clipping = isRejecting(method);
   copts.noise = clipping && n >= 3 ? (opts.noise ?? await estimateNoise(frames, opts)) : 0;
@@ -452,7 +455,12 @@ export async function combineFrames(frames, opts = {}) {
       if (vs) vstrips.push(vs);
     }
     cache.clear();
-    const out = new Float32Array(len);
+    if (!Values) {
+      Values = widest(...strips);
+      v = new Values(n); dev = new Values(n); copts.dev = dev;
+      if (keep) data = new Values(width * height);
+    }
+    const out = new Values(len);
     const vout = withVar ? new Float32Array(len) : null;
     if (n === 1) {
       out.set(strips[0]);
@@ -498,12 +506,13 @@ export async function frameStatistic(frame, region, stat = 'median', opts = {}) 
   const ry1 = Math.min(height, Math.ceil(r.y1 ?? (3 * height) / 4));
   if (x1 <= x0 || ry1 <= ry0) throw new Error('The region is empty.');
   const rows = opts.rows || rowsPerStrip(width, height, 2 + masterCount([frame]), opts.budget);
-  const values = new Float32Array((x1 - x0) * (ry1 - ry0));
+  let values = null; // (in the frame's precision: 64-bit for 64-bit values)
   let n = 0;
   let sum = 0;
   for (let y0 = ry0; y0 < ry1; y0 += rows) {
     const y1 = Math.min(ry1, y0 + rows);
     const strip = await correctedRows(frame, y0, y1, new Map(), opts);
+    values ??= new (pixelArray(strip))((x1 - x0) * (ry1 - ry0));
     for (let y = 0; y < y1 - y0; y++) {
       for (let x = x0; x < x1; x++) {
         const val = strip[y * width + x];

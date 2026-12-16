@@ -109,6 +109,7 @@
             <dt id="curXLabel">λ</dt><dd id="curX">—</dd>
             <dt>Flux</dt><dd id="curY">—</dd>
             <dt>Pixel</dt><dd id="curPix">—</dd>
+            <dt id="curAxisLabel" hidden title="The x axis's reading at the cursor (Display › X axis)">v</dt><dd id="curAxis" hidden>—</dd>
             <dt id="curFitLabel" hidden title="The wavelength the calibration fit so far gives at the cursor (not applied to the spectrum yet)">Fit λ</dt><dd id="curFit" hidden>—</dd>
           </dl>
         </div>
@@ -201,7 +202,7 @@
         <p class="cube-info mono" id="cubeInfo"></p>
         <label class="inline-field" title="The image shown: the mean of every plane (white light), or of the planes in the plot's view (zoom the plot to a line for a map of that line)">
           <span>Image</span>
-          <select id="cubeImage"><option value="all">All planes (white light)</option><option value="view">Wavelengths in view</option><option value="m0">Moment 0: the line's flux (in view)</option><option value="m1">Moment 1: its mean wavelength (in view)</option><option value="m2">Moment 2: its width (in view)</option></select>
+          <select id="cubeImage"><option value="all">All planes (white light)</option><option value="view">Wavelengths in view</option><option value="m0">Moment 0: the line's flux (in view)</option><option value="m1">Moment 1: its mean wavelength (in view)</option><option value="m2">Moment 2: its width (in view)</option><option value="gpeak">Gaussian fit: the line's peak</option><option value="gcenter">Gaussian fit: its center (velocity field)</option><option value="gfwhm">Gaussian fit: its FWHM</option><option value="gerr">Gaussian fit: its center's uncertainty</option></select>
         </label>
         <label class="inline-field" title="The spectrum is of every spaxel within this many spaxels of the one chosen (0: that spaxel alone)">
           <span>Aperture radius</span>
@@ -223,7 +224,7 @@
           </div>
           <label class="check" title="Take off each spaxel's continuum first: a straight line through the means of the first and last three planes in view, so the maps are of the line alone. Zoom the plot so the line has some continuum on both sides."><input type="checkbox" id="cubeContSub"><span>Subtract the continuum</span></label>
           <div class="field-row actions">
-            <button class="btn small" id="cubeSaveMoments" type="button" title="Save the moment 0, 1 and 2 maps of the planes chosen (or in view) as three FITS images, with BUNIT, MOMENT, MOMCHAN1/2, MOMVAL1/2 and HISTORY, and the cube's sky coordinates">Save moment maps…</button>
+            <button class="btn small" id="cubeSaveMoments" type="button" title="Save the moment 0, 1 and 2 maps of the planes chosen (or in view) as three FITS images (and the Gaussian fit maps, once made: peak, center, FWHM and the center&#39;s uncertainty), with BUNIT, MOMENT, MOMCHAN1/2, MOMVAL1/2 and HISTORY, and the cube's sky coordinates">Save moment maps…</button>
           </div>
         </div>
         <div class="field-row actions">
@@ -368,6 +369,7 @@
           <button class="btn small primary" id="calUse" type="button" disabled title="Apply this solution to spectra and frames of the same length that have no wavelength scale">Use this solution</button>
           <button class="btn small" id="calDrop" type="button" disabled title="Stop applying the solution">Stop using</button>
         </div>
+        <p class="done-state" id="calUseState" hidden aria-live="polite"></p>
         <label class="check" title="Interpolate onto even wavelength steps, so the spectrum saves as a 1-D image with a linear scale"><input type="checkbox" id="calResample"><span>Resample to even steps</span></label>
         <label class="check" title="Calibrate with two or more arcs, taken before and after the science exposures: each spectrum gets the solutions of the arcs on either side of it, weighted by its time or airmass, to follow the drift of the spectrograph"><input type="checkbox" id="calTrend"><span>Interpolate between arcs</span></label>
         <div class="cal-trend" id="calTrendBox" hidden>
@@ -670,6 +672,11 @@
             </select>
           </label>
         </div>
+        <div class="field-row marked-fit-row">
+          <button class="btn small" id="markedFitBtn" type="button" title="Fit every marked line in the part of the spectrum shown together, one Gaussian each on a straight-line baseline, in velocity relative to the redshift: Tied gives them one velocity and one width, so the strong lines pin down the weak ones ([N II] beside Hα, the [S II] doublet)">Fit marked lines</button>
+          <label class="check" title="One velocity and one width (km/s) for every line, a peak for each; untick to let each line have its own"><input type="checkbox" id="markedFitTied" checked><span>Tied</span></label>
+          <button class="btn small" id="editLinesBtn" type="button" title="Change, delete or add the lines of the Common lines list (also the Rest λ choices), paste them as CSV, or put back the list as shipped; your list is kept for next time">Edit lines…</button>
+        </div>
         <label class="check" title="Refer the velocities of the next lines measured to the solar-system barycenter: the observer's velocity toward the target at mid-exposure (the Earth's orbit and rotation) is added. Needs the time (DATE-OBS…), the target (RA/DEC…) and, for the rotation, the site (SITELAT/SITELONG…) in the header."><input type="checkbox" id="lineBary"><span>Barycentric velocities</span></label>
         <p class="panel-hint" id="lineBaryNote" aria-live="polite"></p>
         <p class="panel-hint">Results are listed in the <strong>Line measurements</strong> card.</p>
@@ -729,6 +736,21 @@
         <p class="panel-hint">Plots a header keyword's value across the spectra in the Spectra list: a trend such as Airmass, temperature or the barycentric correction. Only spectra that have the keyword are plotted. Values marked (computed) are worked out by Mira MX Spec from the header.</p>
       </section>
 
+      <section class="panel" id="statsPanel" data-tab="analyze" hidden>
+        <h2>Statistics</h2>
+        <div class="field-row">
+          <label class="field grow" title="The points measured: those in the part of the spectrum shown (zoom or pan and the values follow), or the whole spectrum"><span>Over</span>
+            <select id="statsOver"><option value="view">The part shown</option><option value="all">The whole spectrum</option></select>
+          </label>
+          <label class="field narrow-field" title="Count the points more than this many σ above or below the median (σ: the robust scatter of the points)"><span>Beyond N σ</span><input type="number" id="statsN" min="0" max="50" step="0.5" value="3"></label>
+        </div>
+        <table class="stats-table" id="statsTable" aria-label="Statistics of the spectrum"><tbody></tbody></table>
+        <div class="field-row actions">
+          <button class="btn small" id="statsCopy" type="button" title="Copy the values as CSV (name, value)">Copy</button>
+        </div>
+        <p class="panel-hint">As Mira MX's Channel statistics: σ is 1.4826 × the median absolute deviation of the points (lines widen it); the noise is the point-to-point scatter (DER_SNR), which lines barely change; S/N is the median over the noise. The integral is the flux summed over wavelength, with its error from the errors in the file or else from the noise.</p>
+      </section>
+
       <section class="panel" id="displayPanel" data-tab="data" hidden>
         <h2>Display</h2>
         <label class="inline-field">
@@ -736,6 +758,20 @@
           <select id="lineStyle"></select>
         </label>
         <label class="check"><input type="checkbox" id="showErrors" checked><span>Error band (±1σ)</span></label>
+        <div class="field-row actions"><button class="btn small" id="plotStyleBtn" type="button" title="How the spectra are drawn: the line (joined, stepped or none), its thickness and a fill below it, a symbol at each point, the error band, and whether pictures and SVG drawings of the plot have a white background">Plot style…</button></div>
+        <div class="field-row">
+          <label class="field grow" title="What the plot's x axis is numbered in: the wavelengths as in the file, or (exactly, after FITS WCS Paper III) wavelength in another unit, frequency, wavenumber, energy, a velocity or the redshift relative to a rest wavelength. The spectrum keeps its wavelengths: lines are measured in them."><span>X axis</span>
+            <select id="axisKind"><option value="">Wavelength (as in the file)</option><option value="wave">Wavelength</option><option value="freq">Frequency</option><option value="wavenumber">Wavenumber</option><option value="energy">Energy</option><option value="vrad">Radio velocity</option><option value="vopt">Optical velocity</option><option value="velo">Relativistic velocity</option><option value="z">Redshift</option></select>
+          </label>
+          <label class="field narrow-field" title="The unit of the axis (Auto: one that keeps the numbers readable)"><span>Unit</span><select id="axisUnit"></select></label>
+        </div>
+        <div class="field-row" id="axisRestRow">
+          <label class="field rest-field" title="The rest wavelength the velocity or redshift is measured from, in the spectrum's unit (a line of Edit lines… can be chosen)"><span>Rest λ</span><input type="number" id="axisRest" step="any" list="restLines" placeholder="none"></label>
+          <label class="field grow" title="Whether the spectrum's wavelengths are in air or in vacuum: the frequency is c over the vacuum wavelength, so air wavelengths are turned to vacuum first (the IAU standard, Morton 2000). Auto: as the header says (CTYPE1 AWAV, AIRORVAC), else vacuum."><span>Wavelengths in</span>
+            <select id="axisAir"><option value="auto">Auto (header)</option><option value="air">Air</option><option value="vacuum">Vacuum</option></select>
+          </label>
+        </div>
+        <p class="panel-hint" id="axisNote"></p>
       </section>
 
       <section class="panel" id="framePanel" data-tab="data" hidden>
@@ -833,7 +869,11 @@
           <button class="btn small" id="savePng" type="button" title="Save a picture of the plot as it is shown, as a PNG file">Plot as PNG…</button>
           <button class="btn small" id="copyPng" type="button" title="Copy a picture of the plot as it is shown, to paste into a document or an email">Copy plot</button>
         </div>
-        <p class="panel-hint">Print draws the plot on a white background. Plot as PNG and Copy plot keep the colors on the screen.</p>
+        <div class="field-row actions">
+          <button class="btn small" id="saveSvg" type="button" title="Save the plot as an SVG drawing: lines, points and lettering stay sharp at any size and can be edited in Inkscape or Illustrator">Plot as SVG…</button>
+          <button class="btn small" id="pubOpen" type="button" title="Open the plot in the Publication plot window: labeled axes, ticks on all sides, a journal's lettering and size, for a paper or a slide (Save SVG, Save PNG, Print)">Publication plot…</button>
+        </div>
+        <p class="panel-hint" id="printHint">Print draws the plot on a white background. Plot as PNG, Plot as SVG and Copy plot keep the colors on the screen, unless White background is ticked in Plot style.</p>
       </section>
 
       <section class="panel" id="sampPanel" data-tab="data">
@@ -899,6 +939,17 @@
         <label class="field settings-field" title="The colors of the window: Dark (the default, easy on the eyes at night), Light (for daylight and classroom projectors), or as your computer is set. In Light, the spectra are drawn in darker colors so they read on white."><span>Theme</span>
           <select id="themeSelect"><option value="dark" selected>Dark</option><option value="light">Light</option><option value="system">As the computer is set</option></select>
         </label>
+        <div class="field settings-field" title="Drag a card over the plot by its title bar to move it; Mira MX Spec remembers where, on its own like the theme (not one of the settings), and opens with it there. Double-click a card's title bar to put just that card back.">
+          <span>Card positions</span>
+          <div class="cards-reset-row">
+            <button class="btn small" id="cardsReset" type="button" title="Put every card you moved back where Mira MX Spec places it (it asks first)" disabled>Reset card positions</button>
+            <span class="cards-reset-note" id="cardsResetNote">No cards moved</span>
+          </div>
+        </div>
+        <label class="field settings-field" title="How the 2-D frame's picture is drawn (as in Mira MX). Graphics card (the default): the frame's values go to the graphics card once, and it turns them into colors for every pixel, so changing the limits, stretch, color map, contrast or brightness is immediate even for a large frame. Standard: drawn without the graphics card, as before; choose it if the picture looks wrong on this computer. Long calculations (the Gaussian fit maps of a cube) run in the background either way. Kept on its own, not one of the settings."><span>Drawing</span>
+          <select id="drawingSelect"><option value="gpu" selected>Graphics card</option><option value="standard">Standard</option></select>
+        </label>
+        <p class="settings-startup-note" id="drawingNote"></p>
         <div class="cache-box" title="Online answers kept in this browser, so they can be used again without the internet (after Mira MX's offline catalogs)">
           <span class="cache-title">Offline answers</span>
           <label class="check" title="Keep what the online tools fetch: line lists, standard stars, archive spectra, name and redshift lookups, archive searches and Horizons positions. A lookup or search is still asked online first, and the kept answer is used only when the service can't be reached."><input type="checkbox" id="cacheKeep" checked><span>Keep what is fetched online</span></label>
@@ -940,8 +991,12 @@
     </aside>
   </main>
 
+  <div class="status-full" id="statusFull" role="dialog" aria-label="Messages" hidden>
+    <div class="status-full-head"><span>Messages</span><button type="button" class="btn small" id="statusCopy" title="Copy the newest message">Copy</button><button type="button" class="btn icon" id="statusFullClose" aria-label="Close">✕</button></div>
+    <ol class="status-log" id="statusLog"></ol>
+  </div>
   <footer class="statusbar">
-    <span class="status-left"><span class="busy-ind" id="busy" hidden><span class="spinner" aria-hidden="true"></span><span id="busyText"></span><progress id="busyBar" max="1" value="0"></progress></span><span id="status" role="status" aria-live="polite">Ready</span></span>
+    <span class="status-left"><span class="busy-ind" id="busy" hidden><span class="spinner" aria-hidden="true"></span><span id="busyText"></span><progress id="busyBar" max="1" value="0"></progress></span><span id="status" role="status" aria-live="polite" title="Click to see the whole message and the ones before it">Ready</span></span>
     <span class="hint" id="hintText">Open a spectrum file to begin</span>
   </footer>
 
@@ -1226,6 +1281,7 @@
           <button class="btn small" id="nistCal" type="button" disabled title="Add the lines to the line lists of the WAVELENGTH CALIBRATION section">Use for calibration</button>
           <button class="btn small" id="nistRest" type="button" disabled title="Offer the lines as rest wavelengths in the LINE MEASUREMENT section">Use as rest λ</button>
         </div>
+        <p class="done-state" id="nistState" hidden aria-live="polite"></p>
       </section>
 
       <section class="tab-pane" id="paneStandards" role="tabpanel" aria-labelledby="tabStandards" hidden>
@@ -1253,6 +1309,7 @@
           <button class="btn small" id="hzUseZ" type="button" disabled title="Put the shift of the reflected sunlight, (1 + ṙ/c)(1 + Δ̇/c) − 1, in LINE MEASUREMENT's redshift">Use as redshift</button>
           <button class="btn small" id="hzCsv" type="button" disabled title="Save the result as a CSV file">Save CSV</button>
         </div>
+        <p class="done-state" id="hzUseState" hidden aria-live="polite"></p>
         <div class="table-wrap online-results" id="hzResultsWrap" hidden>
           <table class="cal-table online-table" id="hzResults">
             <thead><tr><th scope="col">Mid-exposure (UT)</th><th scope="col">RA °</th><th scope="col">Dec °</th><th scope="col">Mag</th><th scope="col" title="Distance from the Sun">r (au)</th><th scope="col" title="Speed away from the Sun">ṙ (km/s)</th><th scope="col" title="Distance from the observer">Δ (au)</th><th scope="col" title="Speed away from the observer">Δ̇ (km/s)</th><th scope="col" title="Sun–target–observer angle">Phase °</th><th scope="col" title="Sun–observer–target angle">Elong. °</th></tr></thead>
@@ -1304,6 +1361,136 @@
         </table>
       </div>
       <p class="panel-hint" id="netNote">The test is run by the program on this computer, the way it makes its own requests.</p>
+    </div>
+  </dialog>
+
+  <dialog id="markedFitDialog" data-floating class="header-dialog net-dialog marked-fit-dialog" aria-labelledby="markedFitTitle">
+    <form method="dialog" class="dialog-head">
+      <h2 id="markedFitTitle">Fit of marked lines</h2>
+      <span class="dialog-sub" id="markedFitSub"></span>
+      <button class="btn small" id="markedFitAgain" type="button" title="Fit the marked lines in the part shown again (after zooming or changing the redshift)">Fit again</button>
+      <button class="btn small" id="markedFitCopy" type="button" title="Copy the table as CSV">Copy CSV</button>
+      <button class="btn small" id="markedFitClear" type="button" title="Take the fit off the plot">Clear</button>
+      <button class="btn icon" value="close" aria-label="Close">✕</button>
+    </form>
+    <div class="net-body">
+      <div class="table-wrap">
+        <table class="net-table" id="markedFitTable">
+          <thead><tr><th scope="col">Line</th><th scope="col">Rest λ</th><th scope="col">Velocity (km/s)</th><th scope="col">FWHM (km/s)</th><th scope="col">Center</th><th scope="col">Peak</th><th scope="col">Flux</th><th scope="col">Ratio</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="panel-hint" id="markedFitNote"></p>
+    </div>
+  </dialog>
+
+  <dialog id="lineEdDialog" class="header-dialog line-ed-dialog" aria-labelledby="lineEdTitle">
+    <form method="dialog" class="dialog-head">
+      <h2 id="lineEdTitle">Spectral lines</h2>
+      <span class="dialog-sub" id="lineEdSub"></span>
+      <button class="btn icon" value="close" aria-label="Close">✕</button>
+    </form>
+    <div class="line-ed-body">
+      <p class="panel-hint">The <strong>Common lines</strong> of LINE MEASUREMENT: marked on the plot (Mark lines), fitted by Fit marked lines, and offered as Rest λ. Change a name or a rest wavelength (in air, as the shipped list), delete a line with ✕, or add your own. Every change is used and kept at once, for next time, and goes into a settings file you save. The list is sorted by wavelength.</p>
+      <div class="line-ed-wrap"><table class="line-ed-table" id="lineEdTable" aria-label="Spectral lines"></table></div>
+      <div id="lineEdPastePane" class="line-ed-paste" hidden>
+        <p class="panel-hint">Paste lines, one on each row: name, wavelength, unit (Å, nm or µm; Å when none), separated by commas or tabs, as from a spreadsheet or a NIST table.</p>
+        <textarea id="lineEdPasteText" rows="6" spellcheck="false" aria-label="Lines to paste" placeholder="He II 4686, 4685.68, Å&#10;&quot;[Fe X] 637.4 nm&quot;, 637.454, nm"></textarea>
+        <div class="line-ed-buttons">
+          <button class="btn small primary" id="lineEdPasteAdd" type="button" title="Add these lines to the list">Add these lines</button>
+          <button class="btn small" id="lineEdPasteReplace" type="button" title="Use these lines in place of the whole list">Replace the list</button>
+          <button class="btn small" id="lineEdPasteCancel" type="button">Cancel</button>
+        </div>
+      </div>
+    </div>
+    <div class="lc-foot">
+      <span class="mosaic-status" id="lineEdStatus" role="status"></span>
+      <button class="btn small" id="lineEdAdd" type="button" title="Add an empty row for a line of your own">Add line</button>
+      <button class="btn small" id="lineEdCopy" type="button" title="Copy the list as CSV (name, value, unit), for a handout or a spreadsheet">Copy as CSV</button>
+      <button class="btn small" id="lineEdPaste" type="button" title="Paste lines as CSV (name, value, unit), from a handout, a spreadsheet or NIST">Paste CSV…</button>
+      <button class="btn small" id="lineEdReset" type="button" title="Put back the list as shipped with Mira MX Spec">Reset to shipped list</button>
+      <button class="btn small primary" id="lineEdDone" type="button">Done</button>
+    </div>
+  </dialog>
+
+  <dialog id="plotStyleDialog" class="header-dialog plot-style-dialog" aria-labelledby="psTitle">
+    <form method="dialog" class="dialog-head">
+      <h2 id="psTitle">Plot style</h2>
+      <span class="dialog-sub" id="psSub"></span>
+      <button class="btn icon" value="close" aria-label="Close">✕</button>
+    </form>
+    <div class="ps-body">
+      <fieldset class="ps-group" id="psLineGroup"><legend>Line</legend>
+        <label class="field"><span>Line type</span><select id="psLine" title="None: the points only. Line: the points joined in order. Stepped line: each point a flat step reaching halfway to its neighbors."></select></label>
+        <label class="field"><span>Line thickness</span><select id="psWidth" title="The line's thickness, in screen pixels"></select></label>
+        <label class="check" title="Fill the area below the line, down to the foot of the plot"><input type="checkbox" id="psFill"><span>Fill below the line</span></label>
+      </fieldset>
+      <fieldset class="ps-group" id="psSymbolGroup"><legend>Symbols</legend>
+        <label class="field"><span>Symbol type</span><select id="psSymbol" title="The mark drawn at each point"></select></label>
+        <label class="field"><span>Symbol size</span><select id="psSize" title="The symbol's size across, in screen pixels. Auto: the window's own size."></select></label>
+        <label class="check" title="Fill the symbols; unchecked, they are drawn as outlines"><input type="checkbox" id="psFilled"><span>Fill symbols</span></label>
+        <label class="check" id="psErrorsRow" title="Draw each point's 1σ uncertainty, where the data have one"><input type="checkbox" id="psErrors"><span>Error bars</span></label>
+      </fieldset>
+      <fieldset class="ps-group"><legend>PNG, SVG and printing</legend>
+        <label class="check" title="Plot as PNG, Plot as SVG and Copy plot draw the plot on a white background with dark lettering, for paper and documents; unchecked, as on the screen. (Print always uses white.)"><input type="checkbox" id="psWhite" class="graph-white"><span>White background</span></label>
+      </fieldset>
+      <p class="panel-hint" id="psNote"></p>
+    </div>
+    <div class="lc-foot ps-foot">
+      <button class="btn small" id="psReset" type="button" title="This graph's own style, as Mira MX Spec first draws it">Reset</button>
+      <button class="btn small" id="psAll" type="button" title="Give every graph window this style (their own symbols' colors stay)">Use for all plots</button>
+      <button class="btn small primary" id="psClose" type="button">Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="pubDialog" class="header-dialog aavso-dialog pub-dialog" data-floating aria-labelledby="pubTitle">
+    <form method="dialog" class="dialog-head">
+      <h2 id="pubTitle">Publication plot</h2>
+      <span class="dialog-sub" id="pubSub"></span>
+      <button class="btn icon" value="close" aria-label="Close">✕</button>
+    </form>
+    <div class="pub-body">
+      <div class="pub-preview"><canvas id="pubCanvas" role="img" aria-label="The plot as it will be saved"></canvas><p class="panel-hint" id="pubSizeNote"></p></div>
+      <div class="pub-controls">
+        <div class="pub-grid">
+          <label class="field pub-span4"><span>Title</span><input type="text" id="pubTitleText" spellcheck="false" placeholder="None" title="A title above the plot (most journals put it in the caption instead: leave it empty)"></label>
+          <label class="field pub-span4"><span>X axis</span><input type="text" id="pubXLabel" spellcheck="false" title="The X axis title. x^{2} or x^2: superscript; m_{V} or m_V: subscript; \lambda, \Delta, \odot, \AA, \deg, \pm…: Greek letters and symbols, as in TeX"></label>
+          <label class="field pub-span4"><span>Y axis</span><input type="text" id="pubYLabel" spellcheck="false" title="The Y axis title. x^{2} or x^2: superscript; m_{V} or m_V: subscript; \lambda, \Delta, \odot, \AA, \deg, \pm…: Greek letters and symbols, as in TeX"></label>
+          <p class="pub-hint pub-span4">In titles and names: <code>^{2}</code> superscript, <code>_{V}</code> subscript, <code>\alpha</code> <code>\Delta</code> <code>\odot</code> <code>\AA</code> <code>\deg</code> <code>\pm</code> Greek and symbols (TeX names).</p>
+          <label class="field"><span>X from</span><input type="number" id="pubXMin" step="any" inputmode="decimal" placeholder="auto"></label>
+          <label class="field"><span>X to</span><input type="number" id="pubXMax" step="any" inputmode="decimal" placeholder="auto"></label>
+          <label class="field"><span>Y from</span><input type="number" id="pubYMin" step="any" inputmode="decimal" placeholder="auto"></label>
+          <label class="field"><span>Y to</span><input type="number" id="pubYMax" step="any" inputmode="decimal" placeholder="auto"></label>
+        </div>
+        <div class="pub-checks">
+          <label class="check"><input type="checkbox" id="pubLogX"><span>Log X</span></label>
+          <label class="check"><input type="checkbox" id="pubLogY"><span>Log Y</span></label>
+          <label class="check" title="Minor ticks between the numbered ones"><input type="checkbox" id="pubMinor"><span>Minor ticks</span></label>
+          <label class="check" title="Ticks on all four sides of the frame, as most journals' figures have"><input type="checkbox" id="pubMirror"><span>All sides</span></label>
+          <label class="check"><input type="checkbox" id="pubGrid"><span>Grid</span></label>
+        </div>
+        <div class="pub-grid">
+          <label class="field pub-span2"><span>Size</span><select id="pubSize" title="The size of the figure as it will be printed: a journal's single or double column, a slide, or your own"></select></label>
+          <label class="field"><span>Width (in)</span><input type="number" id="pubW" min="1" max="20" step="0.1" inputmode="decimal"></label>
+          <label class="field"><span>Height (in)</span><input type="number" id="pubH" min="1" max="20" step="0.1" inputmode="decimal"></label>
+          <label class="field pub-span2"><span>Lettering</span><select id="pubFont"></select></label>
+          <label class="field"><span>Size (pt)</span><select id="pubFontSize"><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option><option>14</option><option>16</option><option>18</option><option>20</option></select></label>
+          <label class="field"><span>Ticks</span><select id="pubTicks"><option value="in">Inward</option><option value="out">Outward</option></select></label>
+          <label class="field pub-span2"><span>Colors</span><select id="pubColors" title="Color, or black only for journals printed in black and white: the series are then told apart by their dashes and point markers"></select></label>
+          <label class="field"><span>Line (pt)</span><select id="pubLine"><option value="0.5">0.5</option><option value="0.8">0.8</option><option value="1">1</option><option value="1.5">1.5</option><option value="2">2</option></select></label>
+          <label class="field"><span>Points (pt)</span><select id="pubMarker" title="The size of the point markers"><option value="1.5">1.5</option><option value="2.5">2.5</option><option value="3.5">3.5</option><option value="5">5</option><option value="7">7</option></select></label>
+          <label class="field pub-span2"><span>Legend</span><select id="pubLegend"></select></label>
+        </div>
+        <div class="pub-series" id="pubSeries" aria-label="The series: their names in the legend, how each is drawn, and its point marker"></div>
+      </div>
+    </div>
+    <div class="lc-foot">
+      <span class="mosaic-status" id="pubStatus"></span>
+      <button class="btn small" id="pubCsv" type="button" title="Copy the values plotted as CSV">Copy CSV</button>
+      <label class="pub-dpi" title="The resolution of Save PNG">PNG <select id="pubDpi"><option value="300">300 dpi</option><option value="600">600 dpi</option><option value="1200">1200 dpi</option></select></label>
+      <button class="btn small" id="pubPng" type="button" title="Save the plot as a PNG picture at the size and resolution chosen">Save PNG</button>
+      <button class="btn small" id="pubPrint" type="button" title="Print the plot (the print dialog can also save a PDF)">Print…</button>
+      <button class="btn small primary" id="pubSvg" type="button" title="Save the plot as an SVG drawing at the size chosen, for a paper: lines and lettering stay sharp and can be edited in Inkscape or Illustrator">Save SVG</button>
     </div>
   </dialog>
 
@@ -1580,6 +1767,9 @@
             <label class="field" title="Only files with this keyword (and, if you type one, this value; several separated by |)">Only if <input id="btKey" type="text" placeholder="keyword" spellcheck="false" size="9"></label>
             <label class="field" title="The value the keyword must have (any, when empty); not case-sensitive">is <input id="btValue" type="text" placeholder="any value" spellcheck="false" size="10"></label>
           </div>
+          <div class="solar-row" id="btWatchRow">
+            <label class="check" title="Run: process each new file as it is saved into the folder (once the program writing it has finished), until Stop. The files already there are left alone. As Mira MX's Live processing, similar to File Event Scripting in Mira Pro x64."><input type="checkbox" id="btWatch"><span>Live processing: process each new file as it arrives</span></label>
+          </div>
           <h3 class="solar-h">Steps <span class="panel-hint">(in order, for each file)</span></h3>
           <ol class="batch-steps" id="btSteps" aria-label="Steps"></ol>
           <div class="solar-row">
@@ -1712,6 +1902,7 @@
       </div>
       <p class="panel-hint pl-night" id="plNight"></p>
       <canvas class="pl-plot" id="plPlot" aria-label="Airmass of the targets against local time, with daylight and twilight shaded and the Moon dashed"></canvas>
+      <div class="pl-plot-bar"><button class="btn small" id="plPng" type="button" title="Save the plot as a PNG picture (on white with White background checked in Plot style)">Save PNG…</button></div>
       <ul class="pl-summary" id="plSummary" aria-label="Summary for each target"></ul>
       <div class="pl-table-head">
         <label class="pl-field pl-table-for"><span>Table for target</span><select id="plTableFor" title="The target whose table is shown below, and copied or saved: at each time step of the night, its hour angle, altitude, azimuth and airmass, with the Sun and the Moon"></select></label>

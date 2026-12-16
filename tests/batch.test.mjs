@@ -325,3 +325,82 @@ test('the server makes FITS files in Masters, Calibrated and Combined folders, i
   await assert.rejects(createLocalFile(path.join(path.dirname(root), 'elsewhere', 'Masters', 'x.fits'), fits, { served }), /beside files/);
   await fsp.rm(root, { recursive: true, force: true });
 });
+
+// Live processing (from Mira MX): watching a folder for new files
+test('Watching a folder: a FITS file is complete only when every HDU’s header and data are there', async () => {
+  const { fitsComplete, isPlainFits } = await import('../js/file-watch.js');
+  const card = (k, v) => (k.padEnd(8) + (v === undefined ? '' : '= ' + String(v).padStart(20))).padEnd(80);
+  const header = (cards) => { let t = cards.map(([k, v]) => card(k, v)).join('') + 'END'.padEnd(80); while (t.length % 2880) t += ' '; return new TextEncoder().encode(t); };
+  const pad = (n) => Math.ceil(n / 2880) * 2880;
+  const blob = (...parts) => new Blob(parts);
+  const prim = header([['SIMPLE', 'T'], ['BITPIX', 16], ['NAXIS', 2], ['NAXIS1', 100], ['NAXIS2', 50], ['EXTEND', 'T']]);
+  const data = new Uint8Array(pad(100 * 50 * 2));
+  assert.equal((await fitsComplete(blob(prim, data))).complete, true);
+  // The data cut short, or the header itself
+  let r = await fitsComplete(blob(prim, data.subarray(0, 4000)));
+  assert.equal(r.complete, false); assert.match(r.why, /data are still being written/);
+  assert.equal((await fitsComplete(blob(prim.subarray(0, 1000)))).complete, false);
+  // A binary-table extension with a heap (PCOUNT): complete only with all of it
+  const ext = header([['XTENSION', "'BINTABLE'"], ['BITPIX', 8], ['NAXIS', 2], ['NAXIS1', 24], ['NAXIS2', 400], ['PCOUNT', 5000], ['GCOUNT', 1], ['TFIELDS', 1]]);
+  const extData = new Uint8Array(pad(24 * 400 + 5000));
+  r = await fitsComplete(blob(prim, data, ext, extData));
+  assert.equal(r.complete, true); assert.equal(r.hdus, 2);
+  r = await fitsComplete(blob(prim, data, ext, extData.subarray(0, 24 * 400)));
+  assert.equal(r.complete, false); assert.match(r.why, /HDU 2/);
+  // The next HDU's header begun but not finished; padding with zeros after the last HDU; the last block not padded out
+  assert.equal((await fitsComplete(blob(prim, data, ext.subarray(0, 1600)))).complete, false);
+  assert.equal((await fitsComplete(blob(prim, data, new Uint8Array(2880)))).complete, true);
+  assert.equal((await fitsComplete(blob(prim, data.subarray(0, 100 * 50 * 2)))).complete, true);
+  assert.equal((await fitsComplete(blob(new TextEncoder().encode('not a FITS file'.padEnd(2880))))).complete, false);
+  assert.ok(isPlainFits('a.fits') && isPlainFits('b.FTS') && isPlainFits('c.fits.fz') && !isPlainFits('d.fits.gz') && !isPlainFits('e.tif'));
+});
+
+test('Watching a folder: a new file is taken once it stays unchanged; files already there are left alone', async () => {
+  const { createWatcher, fileReady } = await import('../js/file-watch.js');
+  let t = 0;
+  const w = createWatcher({ settle: 3000, maxTries: 3, now: () => t });
+  w.skip([{ name: 'old.fits', size: 10, mtime: 1 }]);
+  assert.deepEqual(w.poll([{ name: 'old.fits', size: 10, mtime: 1 }, { name: 'new.fits', size: 100, mtime: 5 }]), []);
+  t = 2000; assert.deepEqual(w.poll([{ name: 'old.fits', size: 10, mtime: 1 }, { name: 'new.fits', size: 200, mtime: 6 }]), []); // still growing
+  t = 4000; assert.deepEqual(w.poll([{ name: 'new.fits', size: 200, mtime: 6 }]), []);   // unchanged only 2 s
+  t = 5100; assert.deepEqual(w.poll([{ name: 'new.fits', size: 200, mtime: 6 }]), ['new.fits']);
+  // Not ready yet (still open, or incomplete): wait again; after maxTries, set aside
+  assert.equal(w.later('new.fits', 'still open'), false);
+  t = 6000; assert.deepEqual(w.poll([{ name: 'new.fits', size: 200, mtime: 6 }]), []);
+  t = 8200; assert.deepEqual(w.poll([{ name: 'new.fits', size: 200, mtime: 6 }]), ['new.fits']);
+  w.done('new.fits');
+  assert.deepEqual(w.counts(), { waiting: 0, done: 2, failed: 0 });
+  // The same name saved over: watched again
+  t = 9000; w.poll([{ name: 'new.fits', size: 300, mtime: 9 }]);
+  assert.equal(w.state('new.fits'), 'waiting');
+  w.later('new.fits', 'x'); w.later('new.fits', 'x');
+  assert.equal(w.later('new.fits', 'x'), true); assert.equal(w.state('new.fits'), 'failed');
+  // fileReady: busy (Windows) holds a file back; a TIFF has no completeness check
+  assert.deepEqual(await fileReady({ name: 'a.tif', file: new Blob(['x']) }, { busy: async () => ({ busy: true }) }), { ready: false, why: 'another program still has it open' });
+  assert.deepEqual(await fileReady({ name: 'a.tif', file: new Blob(['x']) }, { busy: async () => ({ busy: false }) }), { ready: true });
+});
+
+test('Watching a folder: the server tells whether a file is still open elsewhere, on Windows only', async () => {
+  const { fileBusy } = await import('../server.js');
+  assert.deepEqual(await fileBusy('/x.fits', { platform: 'linux' }), { busy: false, known: false });
+  const err = (code) => Object.assign(new Error(code), { code });
+  const fsOpen = (fail) => ({ open: async () => { if (fail) throw err(fail); return { close: async () => {} }; }, access: async () => {} });
+  assert.deepEqual(await fileBusy('C:/x.fits', { platform: 'win32', fsApi: fsOpen(null) }), { busy: false, known: true });
+  assert.deepEqual(await fileBusy('C:/x.fits', { platform: 'win32', fsApi: fsOpen('EBUSY') }), { busy: true, known: true });
+  assert.deepEqual(await fileBusy('C:/x.fits', { platform: 'win32', fsApi: fsOpen('EPERM') }), { busy: true, known: true });
+  // A read-only file can't be opened for writing either: then it can't be told
+  const ro = { open: async () => { throw err('EPERM'); }, access: async () => { throw err('EACCES'); } };
+  assert.deepEqual(await fileBusy('C:/x.fits', { platform: 'win32', fsApi: ro }), { busy: false, known: false });
+});
+
+test('Batch: a pipeline runs on files as they arrive (an async source: Live processing)', async () => {
+  const p = defaultPipeline();
+  p.steps = [newStep('smooth')];
+  let n = 0;
+  async function* arriving() { for (const v of ['a', 'b', 'c']) { await new Promise((r) => setTimeout(r, 5)); yield { name: `${v}.fits`, read: async () => ({ ...lineSpectrum([['OBJECT', v, '']]), name: `${v}.fits` }) }; } }
+  const res = await runPipeline(p, arriving(), { write: async (x) => x, log: () => {}, progress: (i, total) => { assert.equal(total, null); n++; } });
+  assert.equal(res.done, 3); assert.equal(n, 3);
+  p.input.watch = true;
+  const { parsePipeline, formatPipeline } = await import('../js/batch.js');
+  assert.equal(parsePipeline(formatPipeline(p)).pipeline.input.watch, true);
+});

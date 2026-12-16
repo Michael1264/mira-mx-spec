@@ -37,17 +37,21 @@ export function winsorizedSigma(v, n, work, floor = 0) {
   w.sort();
   let sigma = 1.4826 * median(w, n);
   if (!(sigma > 0)) {
+    // (two passes, about the mean, so a large level keeps its digits)
     let s = 0, s2 = 0;
-    for (let i = 0; i < n; i++) { s += v[i]; s2 += v[i] * v[i]; }
-    sigma = Math.sqrt(Math.max(0, s2 / n - (s / n) ** 2));
+    for (let i = 0; i < n; i++) s += v[i];
+    const mu = s / n;
+    for (let i = 0; i < n; i++) s2 += (v[i] - mu) ** 2;
+    sigma = Math.sqrt(s2 / n);
   }
   sigma = Math.max(sigma, floor);
   if (!(sigma > 0)) return { center, sigma: 0 };
   for (let it = 0; it < 20; it++) {
     const lo = center - WINSOR_K * sigma, hi = center + WINSOR_K * sigma;
+    // (sums about the current center, so the digits of a large level aren't lost)
     let s = 0, s2 = 0;
-    for (let i = 0; i < n; i++) { const x = v[i] < lo ? lo : v[i] > hi ? hi : v[i]; s += x; s2 += x * x; }
-    const m = s / n, sd = Math.sqrt(Math.max(0, (s2 - n * m * m) / Math.max(1, n - 1)));
+    for (let i = 0; i < n; i++) { const x = (v[i] < lo ? lo : v[i] > hi ? hi : v[i]) - center; s += x; s2 += x * x; }
+    const m = center + s / n, sd = Math.sqrt(Math.max(0, (s2 - (s * s) / n) / Math.max(1, n - 1)));
     const next = Math.max(WINSOR_C * sd, floor);
     const done = Math.abs(next - sigma) <= 5e-4 * sigma;
     center = m; sigma = next;

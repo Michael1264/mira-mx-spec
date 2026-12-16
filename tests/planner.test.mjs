@@ -30,3 +30,19 @@ test('airmass and a target’s best time', () => {
   assert.match(lines[0], /\tAirmass\t/);
   assert.equal(lines.length, pl.times.length + 1);
 });
+
+test('Airmass planner: moonrise and moonset, and the Moon’s phase (from Mira MX)', async () => {
+  const { nightOf, moonEvents, moonPhaseName, moonAt, MOON_RISE_ALT } = await import('../js/planner.js');
+  const site = { lat: 31.958, lon: -111.6 };
+  const n = nightOf(2026, 12, 2, site);
+  const r = moonEvents(n.noon, n.noon + 1, site);
+  assert.deepEqual(r.events.map((e) => e.kind), ['set', 'rise']);
+  for (const e of r.events) assert.ok(Math.abs(moonAt(e.jd, site).alt - MOON_RISE_ALT) < 0.02);
+  // astropy's Moon (DE ephemeris) is 0.833° below the horizon at 20:28 and 09:14 UTC (within a minute)
+  const utc = (e) => new Date((e.jd - 2440587.5) * 86400000).toISOString().slice(11, 16);
+  assert.ok(['20:27', '20:28', '20:29'].includes(utc(r.events[0])) && ['09:13', '09:14', '09:15'].includes(utc(r.events[1])));
+  assert.equal(r.phase, 'waning crescent');
+  assert.equal(moonPhaseName(0.5, true), 'first quarter');
+  assert.equal(moonPhaseName(0.99, false), 'full Moon');
+  assert.equal(moonPhaseName(0.7, true), 'waxing gibbous');
+});

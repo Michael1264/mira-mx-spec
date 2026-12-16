@@ -20,6 +20,7 @@
  * the columns. Mira's own code, written from the published descriptions (ported from Mira MX).
  * No DOM; unit-tested.
  */
+import { pixelArray, pixelsLike } from './pixels.js';
 
 /** How bad pixels are repaired. */
 export const MASK_REPAIR = Object.freeze({
@@ -103,8 +104,8 @@ export function smoothBackground(data, w, h, box = 32) {
   const fill = finite.length ? median(finite) : 0;
   for (let k = 0; k < grid.length; k++) if (!Number.isFinite(grid[k])) grid[k] = fill;
   // Bilinear between the box centers, and extended linearly beyond the outer
-  // centers to the edges (a vignetted corner keeps falling off)
-  const out = new Float32Array(w * h);
+  // centers to the edges (a vignetted corner keeps falling off); in the image's precision
+  const out = pixelsLike(data, w * h);
   const cell = (g, n) => { const i0 = n > 1 ? Math.min(n - 2, Math.max(0, Math.floor(g))) : 0; return [i0, Math.min(n - 1, i0 + 1), n > 1 ? g - i0 : 0]; };
   for (let y = 0; y < h; y++) {
     const [j0, j1, fy] = cell(((y + 0.5) * by) / h - 0.5, by);
@@ -323,7 +324,7 @@ export function maskForImage(mask, w, h, { dx = 0, dy = 0 } = {}) {
  * @returns {{data: Float32Array, repaired: number, unrepaired: number}}
  */
 export function repairImage(data, w, h, bad, { method = 'interp' } = {}) {
-  const out = Float32Array.from(data);
+  const out = pixelArray(data).from(data); // (the image's precision)
   let repaired = 0, unrepaired = 0;
   const good = (i) => !bad[i] && Number.isFinite(data[i]);
   const vals = [];
