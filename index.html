@@ -290,6 +290,7 @@
         <div class="field-row actions">
           <button class="btn small" id="exFind" type="button" title="Put the aperture on the brightest spectrum">Brightest</button>
           <button class="btn small" id="exWhole" type="button" title="Sum the whole slit with no sky subtraction (for an arc lamp)">Whole slit (arc)</button>
+          <button class="btn small" id="exProfile" type="button" title="The frame along the trace, with the aperture and sky bands (drag their edges), the S/N for each aperture width, and the aperture and sky bands with the best S/N">Profile and S/N…</button>
         </div>
         <div class="rect-box" id="exRectBox" hidden>
           <div class="field-row">
@@ -1511,6 +1512,34 @@
         </table>
       </div>
       <p class="panel-hint" id="slitKeysNote"></p>
+    </div>
+  </dialog>
+
+  <dialog id="apDialog" class="header-dialog ap-dialog" data-floating aria-labelledby="apTitle">
+    <form method="dialog" class="dialog-head">
+      <h2 id="apTitle">Aperture profile and S/N</h2>
+      <span class="dialog-sub" id="apSub"></span>
+      <span class="dialog-spacer"></span>
+      <button class="btn icon" value="close" aria-label="Close" title="Close (Esc)">✕</button>
+    </form>
+    <div class="ap-body">
+      <div class="field-row ap-controls">
+        <label class="field" title="The columns collapsed into the profile: the whole frame, or only the part of the spectrum in view in the plot (zoom in on a line or a part of the continuum)">
+          <span>Columns</span>
+          <select id="apColumns"><option value="all">Whole frame</option><option value="view">In view in the plot</option></select>
+        </label>
+        <label class="field" title="Full: the whole profile. Wings: close to the sky level, to see where the object's light ends and any faint source in the sky bands">
+          <span>Show</span>
+          <select id="apScale"><option value="full">Full profile</option><option value="wings">Wings and sky</option></select>
+        </label>
+        <span class="dialog-spacer"></span>
+        <button class="btn small" id="apBestSky" type="button" title="Put the sky bands from just past the object's wings out as far as the slit is free of other sources">Best sky bands</button>
+        <button class="btn small primary" id="apBest" type="button" title="Set the aperture and sky bands with the best S/N for the extraction method chosen (Sum or Optimal)">Use best S/N</button>
+      </div>
+      <canvas class="ap-profile" id="apProfile" aria-label="The frame's values across the slit, along the trace, with the aperture and sky bands"></canvas>
+      <canvas class="ap-curve" id="apCurve" aria-label="S/N against the aperture's half-width"></canvas>
+      <p class="panel-note mono ap-info" id="apInfo"></p>
+      <p class="panel-hint">Drag the green aperture edges or the blue sky band edges to move them. The profile is the median of the columns at each distance from the trace; the S/N is a typical column's, from the gain and read noise (or the frame's variance image).</p>
     </div>
   </dialog>
 

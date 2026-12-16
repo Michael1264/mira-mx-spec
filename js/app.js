@@ -19,7 +19,8 @@ import { findLines, autoIdentify, fitSolution, solutionWaves, meanDispersion, re
 import { TREND_KEYS, obsTime, obsAirmass, trendValue, trendWeights, trendScatter, formatTrendValue, blendWaves } from './wavetrend.js';
 import { LINE_LISTS } from './linelists.js';
 import { polyFrom } from './polyfit.js';
-import { SpectrumPlot, LINE_STYLES, SPECTRUM_STYLE_DEFAULT } from './plot.js';
+import { SpectrumPlot, LINE_STYLES, SPECTRUM_STYLE_DEFAULT, indexRange } from './plot.js';
+import { initAperturePanel } from './aperture-panel.js';
 import { glPlot } from './gl-plot.js';
 import { normalizeStyle, describeStyle, pubLook } from './plot-style.js';
 import { initPlotStyleDialog } from './plot-style-panel.js';
@@ -113,7 +114,7 @@ const els = {
   stage: $('stage'), framePane: $('framePane'), plotPane: $('plotPane'), dropHint: $('dropHint'),
   specSelect: $('specSelect'), showAllBtn: $('showAllBtn'), closeFileBtn: $('closeFileBtn'), mergeBtn: $('mergeBtn'),
   infoPanel: $('infoPanel'), infoList: $('infoList'),
-  extractPanel: $('extractPanel'), exCenter: $('exCenter'), exTrace: $('exTrace'), exLower: $('exLower'), exUpper: $('exUpper'),
+  extractPanel: $('extractPanel'), exProfile: $('exProfile'), exCenter: $('exCenter'), exTrace: $('exTrace'), exLower: $('exLower'), exUpper: $('exUpper'),
   exSky: $('exSky'), exSkyInner: $('exSkyInner'), exSkyOuter: $('exSkyOuter'), exMethod: $('exMethod'),
   exRectBox: $('exRectBox'), exRectify: $('exRectify'), exRectMethod: $('exRectMethod'), exRectSave: $('exRectSave'),
   exGain: $('exGain'), exRN: $('exRN'), exBias: $('exBias'), exFind: $('exFind'), exWhole: $('exWhole'), exShowSky: $('exShowSky'), exInfo: $('exInfo'),
@@ -3771,7 +3772,35 @@ function runExtraction(keepView = true) {
   else if (f.variance && f.rectified) lines.push('Errors from gain and read noise: the rectified frame has no variance image');
   els.exInfo.textContent = lines.join('\n');
   setCurrent(r.spectrum, keepView);
+  lastExtractSnr = medianSnr(r.spectrum.flux, r.spectrum.error);
+  apPanel?.refresh();
 }
+
+/** The median of flux / error over a spectrum's columns. */
+function medianSnr(flux, error) {
+  const v = [];
+  for (let i = 0; i < flux.length; i++) { const q = flux[i] / error[i]; if (Number.isFinite(q)) v.push(q); }
+  v.sort((a, b) => a - b);
+  return v.length ? v[v.length >> 1] : NaN;
+}
+
+// Aperture profile and S/N (Profile and S/N…): the frame along the trace, and the aperture and sky bands with the best S/N
+var lastExtractSnr = NaN; // (var: set by the first extraction, which can run before this point at start-up)
+var apPanel = initAperturePanel({
+  frame: () => state.frame,
+  trace: () => (state.frame && ex.trace?.center?.length === nDispOf(state.frame) ? ex.trace.center : null),
+  settings: () => ex,
+  apply: (o) => { Object.assign(ex, o); ex.whole = false; runExtraction(); plot.fitY(); },
+  viewColumns: () => {
+    const w = state.spectrum?.wave, f = state.frame;
+    if (!w || !f || w.length !== nDispOf(f)) return null;
+    const { from, to } = indexRange(w, plot.view.x0, plot.view.x1);
+    return to > from ? { from, to } : null;
+  },
+  measuredSnr: () => lastExtractSnr,
+  status: (t) => setStatus(t),
+});
+els.exProfile.addEventListener('click', () => apPanel.open());
 
 function onExtractChange() {
   readExtractSettings();
@@ -5051,6 +5080,7 @@ function cubeViewChanged() {
 
 function afterView(v) {
   frameView.setWaveRange(v.x0, v.x1);
+  apPanel?.viewChanged();
   cubeViewChanged();
   els.backBtn.disabled = plot.history.length === 0;
   els.redoBtn.disabled = plot.future.length === 0;
