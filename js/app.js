@@ -4173,15 +4173,16 @@ function drawMagnifier() {
   const fd = cols.from + ((loupeAt.x - a.x) / a.w) * (cols.to - cols.from);
   const fr = ((loupeAt.y - a.y) / a.h) * nS;
   const zx = sx * zoom, zy = sy * zoom; // loupe pixels per frame pixel
-  g.drawImage(frameView.image, 0, 0, frameView.nDisp, nS, size / 2 - fd * zx, size / 2 - fr * zy, frameView.nDisp * zx, nS * zy);
+  const bar = 16, cy = (size - bar) / 2; // the zoom strip at the bottom, and the center of the picture above it
+  g.drawImage(frameView.image, 0, 0, frameView.nDisp, nS, size / 2 - fd * zx, cy - fr * zy, frameView.nDisp * zx, nS * zy);
   // Outline the pixel under the mouse
   const d = Math.floor(fd), r = Math.floor(fr);
-  const px = size / 2 + (d - fd) * zx, py = size / 2 + (r - fr) * zy;
+  const px = size / 2 + (d - fd) * zx, py = cy + (r - fr) * zy;
   g.strokeStyle = 'rgba(0,0,0,0.8)'; g.lineWidth = 3; g.strokeRect(px, py, zx, zy);
   g.strokeStyle = '#ffbe50'; g.lineWidth = 1.2; g.strokeRect(px, py, zx, zy);
-  g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(0, size - 16, size, 16);
+  g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(0, size - bar, size, bar);
   g.fillStyle = '#dde3ee'; g.font = '10px system-ui, sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'center';
-  g.fillText(`${zoom}×`, size / 2, size - 8);
+  g.fillText(`${zoom}×`, size / 2, size - bar / 2);
 }
 /** A new frame (or a change of the columns in view): show the same pixel if it is still on the frame. */
 frameView.onFrame = (isNew) => {
