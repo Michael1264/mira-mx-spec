@@ -39,7 +39,7 @@ test('the endpoints: pick files, read by path, save in place, and the viewer-onl
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-open-'));
   const file = path.join(dir, 'b.fits');
   fs.writeFileSync(file, fitsBytes());
-  setFilePicker(async () => [file, path.join(dir, 'notes.txt')]);
+  setFilePicker(async () => [file, path.join(dir, 'notes.docx')]);
   const server = await listen(0);
   const base = `http://localhost:${server.address().port}/`;
   const H = { 'X-Mira-Viewer': '1' };
