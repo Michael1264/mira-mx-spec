@@ -24,7 +24,7 @@ import { normalizeStyle, describeStyle, pubLook } from './plot-style.js';
 import { initPlotStyleDialog } from './plot-style-panel.js';
 import { SvgContext, svgDocument } from './svg-context.js';
 import { parseColor, onWhitePixel } from './theme-colors.js';
-import { drawPubPlot, pubCsv, PUB_SIZES, PUB_FONTS, PUB_STYLES, PUB_LEGEND, PUB_COLORS, PUB_MARKERS, PUB_MARKER_ORDER, PUB_COLOR_MODES, PUB_DEFAULTS } from './pubplot.js';
+import { drawPubPlot, pubCsv, pubGroups, autoOffset, groupMedians, PUB_SIZES, PUB_FONTS, PUB_STYLES, PUB_LEGEND, PUB_COLORS, PUB_MARKERS, PUB_MARKER_ORDER, PUB_COLOR_MODES, PUB_DEFAULTS } from './pubplot.js';
 import { makeDialogsMovable } from './dialog-move.js';
 import { initListMaker } from './list-maker.js';
 import { initSkyPane } from './sky-pane.js';
@@ -782,6 +782,7 @@ els.closeFileBtn.addEventListener('click', askCloseFile);
 
 function setToolsEnabled(on) {
   for (const b of [els.zoomInBtn, els.zoomOutBtn, els.fitBtn, els.fitYBtn, els.saveBtn, els.saveMain, els.smoothBtn, els.centroidBtn]) b.disabled = !on;
+  $('plotPubBtn').hidden = !on;
   els.smoothEnable.disabled = $('centroidShow').disabled = !on;
   if (!on) els.calEnable.disabled = true;
   if (!on) els.calBtn.disabled = true;
@@ -1300,6 +1301,22 @@ async function kwChanged(open = false) {
 }
 els.kwY.addEventListener('change', () => kwChanged(!$('kwCard').hidden));
 els.kwX.addEventListener('change', () => kwChanged(!$('kwCard').hidden));
+$('kwPub').addEventListener('click', () => {
+  const k = kwSeriesNow;
+  if (!k?.points.length) { setStatus('There is nothing to plot yet: choose a keyword and click Plot.', true); return; }
+  // Dates as MJD, times of day in hours
+  const conv = (kind) => (kind === 'datetime' ? (v) => v / 86400000 + 40587 : kind === 'time' ? (v) => v / 3600 : (v) => v);
+  const unit = (kind) => (kind === 'datetime' ? ' (MJD)' : kind === 'time' ? ' (h)' : '');
+  const cx = conv(k.xKind), cy = conv(k.yKind);
+  // A little room at the ends, so the first and last points are not on the frame
+  const xs = k.points.map((p) => cx(p.x)), lo = Math.min(...xs), hi = Math.max(...xs), pad = (hi - lo) * 0.04 || 0.5;
+  openPubPlot({
+    xMin: lo - pad, xMax: hi + pad,
+    source: `${k.points.length} spectra`, file: `keyword-${String(k.yLabel).replace(/[^\w.-]+/g, '_')}`,
+    xLabel: `${k.xLabel}${unit(k.xKind)}`, yLabel: `${k.yLabel}${unit(k.yKind)}`,
+    series: [{ name: k.yLabel, x: k.points.map((p) => cx(p.x)), y: k.points.map((p) => cy(p.y)), style: k.xIsIndex ? 'both' : 'points' }],
+  });
+});
 els.kwCopy.addEventListener('click', () => {
   if (!kwSeriesNow) return;
   navigator.clipboard?.writeText(keywordSeriesCSV(kwSeriesNow)).then(() => setStatus('Keyword plot values copied as CSV'), () => setStatus('Could not copy to the clipboard', true));
@@ -3759,7 +3776,7 @@ function showFrameSettings() {
   $('frameScale').value = settings.frameScale; $('frameStretch').value = settings.frameStretch;
   $('frameColormap').value = settings.frameColormap; $('frameInvert').checked = settings.frameInvert;
   $('frameBoost').checked = settings.frameBoost; $('frameStretch').disabled = settings.frameBoost;
-  $('frameProfileOn').checked = settings.frameProfile; $('frameProfile').hidden = !settings.frameProfile;
+  $('frameProfileOn').checked = settings.frameProfile; $('frameProfileWrap').hidden = !settings.frameProfile;
   showFrameAdjust();
   frameView.setDisplay({ scale: settings.frameScale, stretch: settings.frameStretch, colormap: settings.frameColormap, invert: settings.frameInvert, boost: settings.frameBoost, contrast: settings.frameContrast, brightness: settings.frameBrightness });
 }
@@ -3836,7 +3853,19 @@ function showSlitProfile(disp = profileColumn) {
   const ov = settings.extractOn && lastOverlay?.center?.length === nD ? lastOverlay : null;
   const marks = ov ? { center: ov.center[col], lower: ov.lower, upper: ov.upper, skyInner: ov.skyInner || null, skyOuter: ov.skyOuter || null } : null;
   drawSlitProfile($('frameProfile'), p, marks);
+  lastProfile = { p, col, f };
 }
+var lastProfile = null; // (var: set by showSlitProfile, which runs at start-up) the slit profile drawn
+$('frameProfilePub').addEventListener('click', () => {
+  const lp = lastProfile;
+  if (!lp?.p?.values.length) { setStatus('Open a 2-D frame first.', true); return; }
+  const { p, col, f } = lp, spatial = f.dispAxis === 1 ? 'Y' : 'X', disp = f.dispAxis === 1 ? 'X' : 'Y';
+  const x = Array.from(p.values, (_, s) => s + 1);
+  openPubPlot({
+    source: `Slit profile at ${disp} ${col + 1}${p.to > p.from ? ` (mean of ${disp} ${p.from + 1}–${p.to + 1})` : ''}`, file: `${(state.raw?.name ?? 'frame').replace(/\.[^.]*$/, '')}-slit-profile`,
+    xLabel: `${spatial} (pixel)`, yLabel: 'Value', series: [{ name: 'Slit profile', x, y: Array.from(p.values), style: 'step' }],
+  });
+});
 new ResizeObserver(() => showSlitProfile()).observe($('frameProfile'));
 
 // ---------------------------------------------------------------------------
@@ -3929,10 +3958,14 @@ function redrawInspection() {
   if (settings.inspectRowcol) {
     const cols = frameView.cols ?? { from: 0, to: nD };
     const from = Math.max(0, Math.floor(cols.from)), to = Math.min(nD - 1, Math.ceil(cols.to) - 1);
-    const o = { log: settings.inspectRowcolLog, step: settings.inspectRowcolStep === 'step', format: fmt };
+    const o = { log: settings.inspectRowcolLog, step: settings.inspectRowcolStep === 'step', format: fmt, textRight: 20 };
     const axisName = (dsp) => (f.dispAxis === 1) === dsp ? 'X' : 'Y';
-    drawLinePlot($('inspectRowPlot'), rowValues(f, s, from, to), { ...o, marker: d, label: `Along the dispersion at ${axisName(false)} ${(f.dispAxis === 1 ? y : x) + 1}` });
-    drawLinePlot($('inspectColPlot'), columnValues(f, d), { ...o, marker: s, label: `Across the slit at ${axisName(true)} ${(f.dispAxis === 1 ? x : y) + 1}` });
+    const row = rowValues(f, s, from, to), col = columnValues(f, d);
+    const rowLabel = `Along the dispersion at ${axisName(false)} ${(f.dispAxis === 1 ? y : x) + 1}`, colLabel = `Across the slit at ${axisName(true)} ${(f.dispAxis === 1 ? x : y) + 1}`;
+    drawLinePlot($('inspectRowPlot'), row, { ...o, marker: d, label: rowLabel });
+    drawLinePlot($('inspectColPlot'), col, { ...o, marker: s, label: colLabel });
+    inspectNow.row = { v: row, label: rowLabel, axis: axisName(true), log: o.log, step: o.step };
+    inspectNow.col = { v: col, label: colLabel, axis: axisName(false), log: o.log, step: o.step };
   }
   if (settings.inspectTable) {
     const t = pixelTable(f, x, y, settings.inspectTableSize);
@@ -3967,6 +4000,24 @@ function redrawInspection() {
 }
 const copyText = (text, what) => navigator.clipboard?.writeText(text).then(() => setStatus(`Copied the ${what} (tab-separated, ready to paste into a spreadsheet)`), () => setStatus('Could not copy to the clipboard', true));
 $('inspectTableCopy').addEventListener('click', () => { if (inspectNow.table) copyText(pixelTableText(inspectNow.table, fmt), 'pixel table'); });
+/** The frame inspection's plots in the Publication plot window: the row, the column and the region histogram. */
+function inspectPub(which) {
+  const it = inspectNow[which];
+  if (!it) { setStatus('Point at the frame first: the plot follows the mouse.', true); return; }
+  const file = (state.raw?.name ?? 'frame').replace(/\.[^.]*$/, '');
+  if (which === 'hist') {
+    const h = it, x = Array.from(h.counts, (_, i) => h.bins.lo + (i + 0.5) * h.bins.width);
+    openPubPlot({ source: `Region ${h.n} × ${h.n} pixels around X ${h.x + 1}, Y ${h.y + 1}`, file: `${file}-histogram`, xLabel: 'Pixel value', yLabel: 'Pixels',
+      logY: settings.inspectHistScale === 'log', yMin: settings.inspectHistScale === 'log' ? null : 0, xMin: h.bins.lo, xMax: h.bins.lo + h.bins.count * h.bins.width, series: [{ name: 'Histogram', x, y: Array.from(h.counts), style: 'step' }] });
+    return;
+  }
+  const { v } = it, x = Array.from(v.values, (_, i) => v.from + i + 1);
+  openPubPlot({ source: it.label, file: `${file}-${which}`, xLabel: `${it.axis} (pixel)`, yLabel: 'Value', logY: !!it.log,
+    series: [{ name: which === 'row' ? 'Row' : 'Column', x, y: Array.from(v.values), style: it.step ? 'step' : 'line' }] });
+}
+$('inspectRowPub').addEventListener('click', () => inspectPub('row'));
+$('inspectColPub').addEventListener('click', () => inspectPub('col'));
+$('inspectHistPub').addEventListener('click', () => inspectPub('hist'));
 $('inspectHistCopy').addEventListener('click', () => { if (inspectNow.hist) copyText(regionHistogramText(inspectNow.hist, fmt), 'region histogram'); });
 
 // The magnifier: a loupe that follows the mouse over the frame
@@ -5281,6 +5332,7 @@ const planner = initPlanner({
   resolveName: async (name, signal) => { await detectTransport(); return resolveName(name, signal); },
   saveBlob: (blob, name) => download(blob, name),
   setStatus,
+  openPub: (spec) => openPubPlot(spec),
 });
 $('plannerOpenBtn').addEventListener('click', () => planner.open());
 // Save PNG of the airmass plot (from Mira MX): as shown, or on white with White background (Plot style)
@@ -5507,53 +5559,99 @@ const pubSize = () => { const p = PUB_SIZES[pub.style.size]; return p?.w ? { w: 
 const pubOptions = () => ({ ...pub.style, ...pub.o });
 const persistPub = () => { settings.pubplot = { ...pub.style }; saveSettings(); };
 
-/** The spectra shown as a publication plot's data: each visible layer, then the continuum and line fits. */
+/**
+ * The spectra shown as a publication plot's data, top to bottom as on the screen: in Stacked and Side by side each
+ * panel's spectrum, else each visible layer (the highest Offset step first); each with its continuum and line fits.
+ * A spectrum with its curves is one group, so the Publication plot window can stack them (Offset between spectra):
+ * Stacked starts as a stack, and Overlay with an Offset step keeps that step.
+ */
 function spectrumPubSpec() {
   const s = state.spectrum;
   if (!s) return null;
   const map = plot.axisMap, X = (w) => (map ? map.to(w) : w);
   const { x0, x1, y0, y1 } = plot.view;
+  const xa = Math.min(x0, x1), xb = Math.max(x0, x1);
   const look = pubLook(plot.plotStyle);
+  const panels = activeFollowers.length > 0;
+  const plots = [plot, ...activeFollowers.map((f) => f.plot)];
+  const at = (p) => [...els.plotTiles.querySelectorAll('canvas')].indexOf(p.canvas);
+  plots.sort((a, b) => at(a) - at(b));
+  // Each group: a plot's layer, in order from the top of the stack
+  const groups = [];
+  for (const p of plots) {
+    const layers = p.layers.map((l, k) => ({ l, k })).filter(({ l }) => l.visible !== false && l.spectrum);
+    if (!panels) layers.sort((a, b) => (b.l.offset ?? 0) - (a.l.offset ?? 0) || a.k - b.k);
+    for (const e of layers) groups.push({ ...e, p });
+  }
+  let many = groups.length > 1;
   const series = [];
-  for (const l of plot.visibleLayers()) {
-    const sp = l.spectrum, { from, to } = { from: 0, to: sp.wave.length };
+  let g = -1;
+  for (const { l, k, p } of groups) {
+    const sp = l.spectrum, sc = l.scale ?? 1;
     const xs = [], ys = [], es = [];
-    for (let i = from; i < to; i++) {
-      if (!(sp.wave[i] >= Math.min(x0, x1) && sp.wave[i] <= Math.max(x0, x1))) continue;
-      xs.push(X(sp.wave[i])); ys.push(SpectrumPlot.y(l, i)); es.push(sp.error ? sp.error[i] * (l.scale ?? 1) : NaN);
+    for (let i = 0; i < sp.wave.length; i++) {
+      if (!(sp.wave[i] >= xa && sp.wave[i] <= xb)) continue;
+      xs.push(X(sp.wave[i])); ys.push(sp.flux[i] * sc); es.push(sp.error ? sp.error[i] * sc : NaN);
     }
-    series.push({ name: sp.name, x: xs, y: ys, ...(plot.showErrors && sp.error ? { yerr: es } : {}), style: look.style, ...(look.marker ? { marker: look.marker } : {}) });
+    if (!xs.length) continue; // (none of it at the wavelengths shown: no place in the stack)
+    g++;
+    series.push({ name: sp.name, x: xs, y: ys, ...(p.showErrors && sp.error ? { yerr: es } : {}), style: look.style, ...(look.marker ? { marker: look.marker } : {}), group: g });
+    // Its continuum and fitted lines (the curves of the current spectrum belong to the plot's first layer)
+    for (const c of p.curves) {
+      if ((c.layer ?? 0) !== k) continue;
+      const cx = [], cy = [];
+      for (let i = 0; i < c.wave.length; i++) if (c.wave[i] >= xa && c.wave[i] <= xb) { cx.push(X(c.wave[i])); cy.push(c.y[i] * sc); }
+      const what = !c.dash ? 'Fit' : c.dash[0] === 7 ? 'Continuum' : 'Fit component'; // (the continuum dashed 7, 4; a line's part 3, 3)
+      if (cx.length > 1) series.push({ name: many ? `${sp.name}: ${what.toLowerCase()}` : what, x: cx, y: cy, style: 'line', group: g, ...(what === 'Fit component' ? { dashed: true } : {}) });
+    }
   }
-  for (const c of plot.curves) {
-    if (c.layer) continue;
-    const xs = [], ys = [];
-    for (let i = 0; i < c.wave.length; i++) if (c.wave[i] >= Math.min(x0, x1) && c.wave[i] <= Math.max(x0, x1)) { xs.push(X(c.wave[i])); ys.push(c.y[i]); }
-    if (xs.length > 1) series.push({ name: c.dash ? 'Continuum' : 'Fit', x: xs, y: ys, style: 'line' });
-  }
-  const xa = X(x0), xb = X(x1);
+  // The spacing of the stack: Stacked starts with one that keeps the spectra apart; Overlay keeps its Offset step
+  many = g > 0;
+  // … and with spectra of very different brightness, each divided by its median first
+  const step = Number(els.offsetStep.value) || 0;
+  const meds = [...groupMedians({ series }).values()].map(Math.abs);
+  const normalize = many && panels && !els.normalize.checked && Math.max(...meds) > 10 * Math.min(...meds);
+  const offset = !many ? 0 : panels ? (settings.plotLayout === 'stacked' ? autoOffset({ series }, { xMin: X(xa), xMax: X(xb), normalize }) : 0) : step;
+  const xA = X(x0), xB = X(x1);
   return {
-    source: s.name, file: (state.raw?.name ?? 'spectrum').replace(/\.[^.]*$/, ''),
+    source: many ? `${g + 1} spectra` : s.name, file: (state.raw?.name ?? 'spectrum').replace(/\.[^.]*$/, ''),
     xLabel: map ? map.title.replace('(Å)', '(\\AA)') : `${s.waveLabel ?? 'Wavelength'}${s.waveUnit && s.waveUnit !== 'pixel' ? ` (${s.waveUnit === 'Å' ? '\\AA' : s.waveUnit})` : ''}`,
-    yLabel: `${s.fluxLabel ?? 'Flux'}${s.fluxUnit ? ` (${s.fluxUnit})` : ''}`,
-    xMin: Math.min(xa, xb), xMax: Math.max(xa, xb), yMin: y0, yMax: y1, series,
+    yLabel: `${els.normalize.checked && many ? 'Scaled flux' : `${s.fluxLabel ?? 'Flux'}${s.fluxUnit ? ` (${s.fluxUnit})` : ''}`}`, normalize,
+    xMin: Math.min(xA, xB), xMax: Math.max(xA, xB),
+    // The plot's flux range, unless it is a stack or several panels (then fitted to the data)
+    yMin: many && (offset || panels) ? null : y0, yMax: many && (offset || panels) ? null : y1,
+    offset, series,
   };
 }
 
+/**
+ * Open the Publication plot window with a plot's data (any graph's: see pubplot.js for the spec), in front of the
+ * window it was opened from (the table window, the airmass planner).
+ */
 function openPubPlot(spec) {
   if (!spec?.series?.length || !spec.series.some((x) => x.x.some(Number.isFinite))) { setStatus('There is nothing to plot yet.', true); return; }
   pub.spec = spec;
   const lim = (v) => (Number.isFinite(v) ? +v.toPrecision(8) : null);
   pub.o = { title: spec.title ?? '', xLabel: spec.xLabel ?? '', yLabel: spec.yLabel ?? '', xMin: lim(spec.xMin), xMax: lim(spec.xMax), yMin: lim(spec.yMin), yMax: lim(spec.yMax),
-    logX: !!spec.logX, logY: !!spec.logY, names: spec.series.map((x, i) => x.name ?? `Series ${i + 1}`), styles: spec.series.map((x) => x.style ?? 'line'),
+    logX: !!spec.logX, logY: !!spec.logY, invertY: !!spec.invertY, offset: Number.isFinite(spec.offset) ? spec.offset : 0, normalize: !!spec.normalize,
+    names: spec.series.map((x, i) => x.name ?? `Series ${i + 1}`), styles: spec.series.map((x) => x.style ?? 'line'),
     markers: spec.series.map((x, i) => x.marker ?? PUB_MARKER_ORDER[i % PUB_MARKER_ORDER.length]) };
   $('pubSub').textContent = spec.source ?? '';
   $('pubTitleText').value = pub.o.title; $('pubXLabel').value = pub.o.xLabel; $('pubYLabel').value = pub.o.yLabel;
-  for (const k of ['xMin', 'xMax', 'yMin', 'yMax']) $(`pub${k[0].toUpperCase()}${k.slice(1)}`).value = pub.o[k] == null ? '' : String(pub.o[k]);
-  $('pubLogX').checked = pub.o.logX; $('pubLogY').checked = pub.o.logY;
+  showPubLimits();
+  $('pubLogX').checked = pub.o.logX; $('pubLogY').checked = pub.o.logY; $('pubInvertY').checked = pub.o.invertY;
+  $('pubStack').hidden = pubGroups(spec) < 2;
+  $('pubOffset').value = pub.o.offset ? String(pub.o.offset) : '0';
+  $('pubNormalize').checked = pub.o.normalize;
+  pub.yLabel0 = spec.yLabel ?? '';
+  if (pub.o.normalize) { pub.o.yLabel = 'Normalized flux'; $('pubYLabel').value = pub.o.yLabel; }
   showPubStyle();
   $('pubStatus').textContent = '';
-  if (!$('pubDialog').open) $('pubDialog').show();
+  $('pubDialog').showModal(); // (a floating window: opened modelessly, in front of the other windows)
   drawPub();
+}
+function showPubLimits() {
+  for (const k of ['xMin', 'xMax', 'yMin', 'yMax']) $(`pub${k[0].toUpperCase()}${k.slice(1)}`).value = pub.o[k] == null ? '' : String(pub.o[k]);
 }
 
 function showPubStyle() {
@@ -5641,6 +5739,25 @@ const pubFileBase = () => (pub.spec?.file ?? 'plot').replace(/[^\w.-]+/g, '_');
   num('pubXMin', 'xMin'); num('pubXMax', 'xMax'); num('pubYMin', 'yMin'); num('pubYMax', 'yMax');
   $('pubLogX').addEventListener('change', () => { pub.o.logX = $('pubLogX').checked; drawPub(); });
   $('pubLogY').addEventListener('change', () => { pub.o.logY = $('pubLogY').checked; drawPub(); });
+  $('pubInvertY').addEventListener('change', () => { pub.o.invertY = $('pubInvertY').checked; drawPub(); });
+  // A stack: a new spacing moves the spectra, so the Y limits go back to fitting them
+  const setOffset = (v) => {
+    pub.o.offset = Number.isFinite(v) ? v : 0;
+    $('pubOffset').value = String(pub.o.offset);
+    pub.o.yMin = pub.o.yMax = null; showPubLimits();
+    drawPub();
+  };
+  $('pubOffset').addEventListener('change', () => setOffset(parseFloat($('pubOffset').value)));
+  $('pubOffsetAuto').addEventListener('click', () => { if (pub.spec) setOffset(autoOffset(pub.spec, { xMin: pub.o.xMin, xMax: pub.o.xMax, normalize: pub.o.normalize })); });
+  // Normalize: each spectrum divided by its median; the Y title follows unless it was changed, and the offset is fitted again
+  $('pubNormalize').addEventListener('change', () => {
+    pub.o.normalize = $('pubNormalize').checked;
+    const auto = ['Normalized flux', pub.yLabel0];
+    if (auto.includes(pub.o.yLabel)) { pub.o.yLabel = pub.o.normalize ? 'Normalized flux' : pub.yLabel0; $('pubYLabel').value = pub.o.yLabel; }
+    if (pub.o.offset) setOffset(autoOffset(pub.spec, { xMin: pub.o.xMin, xMax: pub.o.xMax, normalize: pub.o.normalize }));
+    else { pub.o.yMin = pub.o.yMax = null; showPubLimits(); drawPub(); }
+  });
+  $('pubOffsetNone').addEventListener('click', () => setOffset(0));
   const style = (id, key, read = (el) => el.value) => $(id).addEventListener('change', () => {
     pub.style[key] = read($(id));
     if (key === 'size' && pub.style.size !== 'custom') { const p = PUB_SIZES[pub.style.size]; pub.style.w = p.w; pub.style.h = p.h; }
@@ -5675,7 +5792,8 @@ const pubFileBase = () => (pub.spec?.file ?? 'plot').replace(/[^\w.-]+/g, '_');
     catch { $('pubStatus').textContent = 'The browser didn’t allow copying.'; }
   });
   new ResizeObserver(() => { if ($('pubDialog').open) drawPub(); }).observe($('pubDialog'));
-  $('pubOpen').addEventListener('click', () => { setSaveMenu(false); openPubPlot(spectrumPubSpec()); });
+  const openSpectra = () => { setSaveMenu(false); if (!state.spectrum) { setStatus('Open a spectrum first.', true); return; } openPubPlot(spectrumPubSpec()); };
+  for (const id of ['pubOpen', 'savePub', 'plotPubBtn']) $(id).addEventListener('click', openSpectra);
 })();
 
 els.copyPng.addEventListener('click', async () => {
@@ -5906,6 +6024,7 @@ function openTableWindow() {
     openImage: async () => {},
     showMarks: () => {},
     printPage: (model) => printTable(model),
+    openPub: (spec) => openPubPlot(spec),
   });
   const sel = $('tableHdu');
   sel.replaceChildren(...list.map((h) => {

@@ -54,7 +54,7 @@ export const PUB_MARKER_ORDER = ['circle', 'square', 'triangle', 'diamond', 'cir
 /** Monochrome: the series are told apart by their dashes (in line widths) and markers instead of colors. */
 export const PUB_DASHES = [[], [4, 2], [1, 1.6], [5, 1.6, 1, 1.6], [2.5, 2.5], [6, 2, 1, 2, 1, 2]];
 export const PUB_COLOR_MODES = { color: 'Color', mono: 'Black (monochrome)' };
-export const PUB_LEGEND = { off: 'Off', ur: 'Upper right', ul: 'Upper left', lr: 'Lower right', ll: 'Lower left' };
+export const PUB_LEGEND = { off: 'Off', ur: 'Upper right', ul: 'Upper left', lr: 'Lower right', ll: 'Lower left', beside: 'Beside each spectrum' };
 /** The first series black, the others the Okabe–Ito colors, which colorblind readers and grayscale printing tell apart. */
 export const PUB_COLORS = ['#000000', '#0072b2', '#d55e00', '#009e73', '#cc79a7', '#e69f00', '#56b4e9', '#f0e442'];
 
@@ -80,6 +80,75 @@ export function texSymbols(text) {
 }
 
 const MINUS = '−';
+
+/** The stacks in a plot: how many groups its series fall in (a spectrum with its continuum and fits is one group). */
+export function pubGroups(spec) {
+  let n = 0;
+  spec.series.forEach((s, i) => { n = Math.max(n, (Number.isInteger(s.group) ? s.group : i) + 1); });
+  return n;
+}
+
+const groupOf = (s, i) => (Number.isInteger(s.group) ? s.group : i);
+
+/** Each group's median: of its first series' finite values (its spectrum's, not its continuum's), or 1 if none. */
+export function groupMedians(spec) {
+  const med = new Map();
+  spec.series.forEach((s, i) => {
+    const g = groupOf(s, i);
+    if (med.has(g)) return;
+    const v = Array.from(s.y).filter(Number.isFinite).sort((a, b) => a - b);
+    const m = v.length ? (v.length % 2 ? v[v.length >> 1] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2) : NaN;
+    med.set(g, Number.isFinite(m) && m !== 0 ? m : 1);
+  });
+  return med;
+}
+
+/**
+ * The series as drawn in a stack: with Normalize (o.normalize) each group divided by its median, so spectra of
+ * very different brightness can be compared; then each group raised by `offset` above the next one, the first group
+ * at the top (o.offset, in Y units; none on a log Y axis).
+ */
+export function stackSeries(spec, o = {}) {
+  let series = spec.series;
+  if (o.normalize) {
+    const med = groupMedians(spec);
+    series = series.map((s, i) => { const m = med.get(groupOf(s, i)); return { ...s, y: Array.from(s.y, (v) => v / m), ...(s.yerr ? { yerr: Array.from(s.yerr, (e) => e / Math.abs(m)) } : {}) }; });
+  }
+  const off = Number(o.offset);
+  if (!(off !== 0 && Number.isFinite(off)) || o.logY) return series;
+  const n = pubGroups(spec);
+  return series.map((s, i) => {
+    const d = (n - 1 - groupOf(s, i)) * off;
+    return d ? { ...s, y: Array.from(s.y, (v) => v + d) } : s;
+  });
+}
+
+/**
+ * An offset that sets the spectra of a stack one above the other without touching: the largest spread of a group's
+ * values inside the X limits (from the 0.5th to the 99.5th percentile, so a cosmic ray or a dead pixel doesn't
+ * count), with a little room; rounded to two significant digits.
+ */
+export function autoOffset(spec, { xMin = null, xMax = null, normalize = false } = {}) {
+  if (normalize) spec = { ...spec, series: stackSeries(spec, { normalize: true }) };
+  const lo = Number.isFinite(xMin) ? xMin : -Infinity, hi = Number.isFinite(xMax) ? xMax : Infinity;
+  const a = Math.min(lo, hi), b = Math.max(lo, hi);
+  const groups = new Map();
+  spec.series.forEach((s, i) => {
+    const g = Number.isInteger(s.group) ? s.group : i;
+    const vals = groups.get(g) ?? [];
+    for (let k = 0; k < s.y.length; k++) if (Number.isFinite(s.y[k]) && s.x[k] >= a && s.x[k] <= b) vals.push(s.y[k]);
+    groups.set(g, vals);
+  });
+  let spread = 0;
+  for (const vals of groups.values()) {
+    if (vals.length < 2) continue;
+    vals.sort((p, q) => p - q);
+    const at = (f) => vals[Math.min(vals.length - 1, Math.max(0, Math.round(f * (vals.length - 1))))];
+    spread = Math.max(spread, at(0.995) - at(0.005));
+  }
+  if (!(spread > 0)) return 0;
+  return +(spread * 1.1).toPrecision(2);
+}
 
 /** Light markup → runs of text, each normal (0), superscript (1) or subscript (−1). */
 export function parseRich(text) {
@@ -208,7 +277,7 @@ export function drawPubPlot(ctx, spec, o, W, H) {
   const family = (PUB_FONTS[o.font] ?? PUB_FONTS.serif).css;
   const fs = o.fontSize, lw = o.lineWidth;
   const mono = o.colors === 'mono';
-  const series = spec.series.map((s, i) => ({
+  const series = stackSeries(spec, o).map((s, i) => ({
     ...s,
     name: o.names?.[i] ?? s.name ?? `Series ${i + 1}`,
     style: o.styles?.[i] ?? s.style ?? 'line',
@@ -247,12 +316,20 @@ export function drawPubPlot(ctx, spec, o, W, H) {
   const bottom = fs * 0.3 + (o.xLabel ? fs * 1.3 : 0) + fs * 1.05 + gap + out;
   const top = (o.title ? fs * 1.9 : fs * 0.6) + (o.mirror ? 0 : 0);
   const lastX = xt.major.length ? richWidth(ctx, parseRich(label(xt.major[xt.major.length - 1], xt, o.logX)), fs, family) : 0;
-  const right = Math.max(fs * 0.6, lastX / 2 + fs * 0.2);
+  let right = Math.max(fs * 0.6, lastX / 2 + fs * 0.2);
+  // Names beside the spectra: room on the right for the longest
+  const beside = o.legend === 'beside' && series.length > 1 ? series.filter((s, i) => series.findIndex((t, j) => groupOf(t, j) === groupOf(s, i)) === i) : [];
+  if (beside.length) right = Math.max(right, fs * 0.5 + Math.max(...beside.map((s) => richWidth(ctx, parseRich(s.name), fs * 0.9, family))) + fs * 0.4);
   const plot = { x: left, y: top, w: Math.max(10, W - left - right), h: Math.max(10, H - top - bottom) };
   xt = pre(x0, x1, plot.w, o.logX, 5); yt = pre(y0, y1, plot.h, o.logY, 3);
+  // The ticks at the plot's size can need wider labels (5 → 5.0): then the left margin widens to them
+  const yLabW2 = Math.max(0, ...yt.major.map((v) => richWidth(ctx, parseRich(label(v, yt, o.logY)), fs, family)));
+  if (yLabW2 > yLabW) { plot.x += yLabW2 - yLabW; plot.w = Math.max(10, plot.w - (yLabW2 - yLabW)); }
 
   const X = o.logX ? (v) => plot.x + (Math.log10(v / x0) / Math.log10(x1 / x0)) * plot.w : (v) => plot.x + ((v - x0) / (x1 - x0)) * plot.w;
-  const Y = o.logY ? (v) => plot.y + plot.h - (Math.log10(v / y0) / Math.log10(y1 / y0)) * plot.h : (v) => plot.y + plot.h - ((v - y0) / (y1 - y0)) * plot.h;
+  // (Reverse Y: the larger values at the bottom, as magnitudes and airmass are drawn)
+  const fracY = o.logY ? (v) => Math.log10(v / y0) / Math.log10(y1 / y0) : (v) => (v - y0) / (y1 - y0);
+  const Y = o.invertY ? (v) => plot.y + fracY(v) * plot.h : (v) => plot.y + plot.h - fracY(v) * plot.h;
   const inX = (v) => v >= x0 - (x1 - x0) * 1e-9 && v <= x1 + (x1 - x0) * 1e-9;
   const inY = (v) => v >= y0 - (y1 - y0) * 1e-9 && v <= y1 + (y1 - y0) * 1e-9;
 
@@ -350,8 +427,27 @@ export function drawPubPlot(ctx, spec, o, W, H) {
   }
   if (o.title) drawRich(ctx, o.title, plot.x + plot.w / 2, fs * 1.2, { size: fs * 1.1, family, align: 'center' });
 
+  // Names beside the spectra: each group's name at the right, level with the end of its curve
+  if (beside.length) {
+    const xa = Math.min(x0, x1), xb = Math.max(x0, x1), from = xb - (xb - xa) * 0.08;
+    const placed = [];
+    for (const s of beside) {
+      const tail = [];
+      for (let i = 0; i < s.x.length; i++) if (s.x[i] >= from && s.x[i] <= xb && Number.isFinite(s.y[i]) && (!o.logY || s.y[i] > 0)) tail.push(s.y[i]);
+      if (!tail.length) for (let i = s.x.length - 1; i >= 0 && !tail.length; i--) if (inX(s.x[i]) && Number.isFinite(s.y[i])) tail.push(s.y[i]);
+      if (!tail.length) continue;
+      tail.sort((p, q) => p - q);
+      let cy = Math.min(plot.y + plot.h - fs * 0.5, Math.max(plot.y + fs * 0.5, Y(tail[tail.length >> 1])));
+      // Apart from the names already placed
+      for (const p of placed.sort((a, b) => a - b)) if (Math.abs(cy - p) < fs) cy = p + (cy >= p ? fs : -fs);
+      placed.push(cy);
+      ctx.fillStyle = s.color;
+      drawRich(ctx, s.name, plot.x + plot.w + fs * 0.4, cy, { size: fs * 0.9, family, baseline: 'middle' });
+    }
+  }
+
   // Legend (with two or more series)
-  if (o.legend !== 'off' && series.length > 1) {
+  if (o.legend !== 'off' && o.legend !== 'beside' && series.length > 1) {
     const sw = fs * 1.8, rowH = fs * 1.25, pad = fs * 0.45;
     const tw = Math.max(...series.map((s) => richWidth(ctx, parseRich(s.name), fs * 0.9, family)));
     const bw = pad * 2 + sw + fs * 0.4 + tw, bh = pad * 2 + rowH * series.length - (rowH - fs);

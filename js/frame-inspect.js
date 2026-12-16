@@ -192,7 +192,7 @@ const cssVar = (el, n, f) => getComputedStyle(el).getPropertyValue(n).trim() || 
  * A small line plot of values against pixel index, with the pixel under the cursor marked.
  * @param {HTMLCanvasElement} canvas
  * @param {{values: Float64Array, from: number}} series  from: the pixel number (0-based) of values[0]
- * @param {{marker?: number, log?: boolean, step?: boolean, label?: string, format?: (v: number) => string}} o
+ * @param {{marker?: number, log?: boolean, step?: boolean, label?: string, format?: (v: number) => string, textRight?: number}} o
  */
 export function drawLinePlot(canvas, series, o = {}) {
   const dpr = window.devicePixelRatio || 1;
@@ -231,7 +231,8 @@ export function drawLinePlot(canvas, series, o = {}) {
   }
   g.fillStyle = cssVar(canvas, '--plot-text', '#8a94a8'); g.font = '10px system-ui, sans-serif'; g.textBaseline = 'top';
   g.textAlign = 'left'; g.fillText(o.label ?? '', L, 1);
-  if (sc) { g.textAlign = 'right'; const fmt = o.format ?? String; g.fillText(`${fmt(sc.lo)} – ${fmt(sc.hi)}${o.log ? ' (log)' : ''}`, Wc - R, 1); }
+  // (o.textRight: room at the right of the top line, for a button over the plot)
+  if (sc) { g.textAlign = 'right'; const fmt = o.format ?? String; g.fillText(`${fmt(sc.lo)} – ${fmt(sc.hi)}${o.log ? ' (log)' : ''}`, Wc - R - (o.textRight ?? 0), 1); }
 }
 
 /** Draw a region histogram: bars, with the bin of the center pixel and the mean marked. */
