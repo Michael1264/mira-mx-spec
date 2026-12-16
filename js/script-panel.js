@@ -7,6 +7,10 @@
  * measurements) is a message the window answers here. The calls are
  * asynchronous: use await.
  *
+ * mira.watch is Live processing in a script (from Mira MX): it waits for new files in
+ * the folder and gives each one, once the program writing it has finished, to a
+ * function of the script's, until Stop.
+ *
  * The worker is made from a Blob of PRELUDE (the mira object and console)
  * followed by the script, so no eval is needed.
  */
@@ -18,6 +22,7 @@ import {
 import { chooseWorkFolder, outputFolderError } from './batch-panel.js';
 import { headerBary } from './barycentric.js';
 import { highlight } from './script-highlight.js';
+import { createWatcher, fileReady } from './file-watch.js';
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'mira-spec-script-text';
@@ -81,6 +86,24 @@ var mira = {
   status: function (text) { self.postMessage({ type: 'status', text: String(text) }); },
   progress: function (done, total, text) { self.postMessage({ type: 'progress', done: done, total: total, text: text == null ? '' : String(text) }); },
   sleep: function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); },
+  watch: async function (pattern, fn, options) {
+    // Live processing: each new file of the folder, once the program writing it has finished, given to fn(item, name); until Stop
+    if (typeof pattern === 'function') { options = fn; fn = pattern; pattern = '*'; }
+    if (typeof fn !== 'function') throw new Error('mira.watch needs a function to call for each new file');
+    var o = options || {};
+    await __call('watchStart', [pattern || '*', { settle: o.settle, existing: !!o.existing }]);
+    for (;;) {
+      var names = await __call('watchPoll', []);
+      for (var i = 0; i < names.length; i++) {
+        var item;
+        try { item = await __call('read', [names[i]]); } catch (err) { __print('error', [names[i] + ': could not be read (' + (err && err.message || err) + ')']); await __call('watchDone', [names[i], false]); continue; }
+        var ok = true;
+        try { await fn(item, names[i]); } catch (err) { ok = false; __print('error', [names[i] + ': ' + (err && err.message || err)]); }
+        await __call('watchDone', [names[i], ok]);
+      }
+      await new Promise(function (r) { setTimeout(r, Math.max(250, Number(o.interval) || 1000)); });
+    }
+  },
   newSpectrum: function (wave, flux, name, error) {
     if (!flux || wave.length !== flux.length) throw new Error('newSpectrum needs as many wavelengths as fluxes');
     return { kind: 'spectrum', name: name || 'spectrum.fits', wave: Float64Array.from(wave), flux: Float64Array.from(flux), error: error ? Float64Array.from(error) : null, waveUnit: 'Å', waveLabel: 'Wavelength', fluxUnit: '', header: {}, cards: [], history: [] };
@@ -153,6 +176,24 @@ for (const [i, name] of files.entries()) {
   s = await mira.run('barycentric', s);
   console.log(name, '→', await mira.save(s, { add: '_1d' }));
 }
+`,
+  },
+  watch: {
+    label: 'Live processing: reduce each new frame as it arrives',
+    code: `// Live processing (similar to Mira Pro x64's File Event Scripting): each new long-slit frame saved
+// into the folder is reduced as soon as the camera program has finished writing it: cosmic rays
+// removed, the spectrum extracted, wavelengths from the arc, and saved in the Script folder as
+// name_1d.fits, with its S/N printed. Files already in the folder are left alone. Stop ends the watch.
+const arc = await mira.read('arc.fits');  // an arc saved with its calibration (WAVESOL in its header)
+await mira.watch('*.fit*', async (s, name) => {
+  if (s.kind !== 'frame') { console.warn(name, 'is a spectrum already: left alone'); return; }
+  s = await mira.run('cosmic', s);
+  s = await mira.run('extract', s, { lower: 5, upper: 5, sky: 'median' });
+  s = await mira.run('wavelength', s, { from: 'arc', arc });
+  const saved = await mira.save(s, { add: '_1d' });
+  const st = await mira.stats(s);
+  console.log(\`\${name} → \${saved}: S/N \${Number(st.snr).toFixed(1)}\`);
+});
 `,
   },
   halpha: {
@@ -320,7 +361,46 @@ export function initScriptPanel(ctx) {
       return f ? readItem(f, String(v)) : null;
     },
   });
+  // Live processing (mira.watch): the files of the folder as they arrive, each taken once it is complete
+  let watcher = null, watchPattern = '*', watchCount = 0, watchFailed = 0;
+  const watchStatus = () => {
+    const c = watcher.counts();
+    say(`Live processing: watching ${folder.name}: ${watchCount} processed${watchFailed ? ` (${watchFailed} with errors)` : ''}${c.waiting ? `, ${c.waiting} being written` : ''}${c.failed ? `, ${c.failed} set aside` : ''}. Stop ends the watch.`);
+  };
   const calls = {
+    async watchStart(pattern, o) {
+      const f = needFolder();
+      if (!f.entries) throw new Error('this folder can’t be watched: choose it again (Choose folder…)');
+      if (watcher) throw new Error('mira.watch is already watching the folder: a script can watch it only once');
+      watchPattern = String(pattern || '*'); watchCount = 0; watchFailed = 0;
+      watcher = createWatcher({ settle: Math.max(500, Number(o?.settle) || 3000) });
+      const now = (await f.entries()).filter((x) => nameMatches(x.name, watchPattern));
+      if (!o?.existing) watcher.skip(now);
+      print(`Live processing: watching ${f.name} for new files${watchPattern !== '*' ? ` (${watchPattern})` : ''}${o?.existing ? `, starting with the ${now.length} already there` : ''} from ${new Date().toLocaleTimeString()}. Stop ends the watch.`, '');
+      watchStatus();
+      return true;
+    },
+    async watchPoll() {
+      if (!watcher) throw new Error('call mira.watch first');
+      const f = needFolder();
+      let entries = [];
+      try { entries = (await f.entries()).filter((x) => nameMatches(x.name, watchPattern)); } catch (err) { print(`The folder couldn’t be read: ${err.message ?? err}.`, 'error'); }
+      const ready = [];
+      for (const name of watcher.poll(entries)) {
+        const file = await f.file(name);
+        const r = file ? await fileReady({ name, file }, { busy: f.busy }) : { ready: false, why: 'it is no longer there' };
+        if (r.ready) { watcher.done(name); ready.push(name); }
+        else if (watcher.later(name, r.why)) print(`${name}: set aside, not ready after ${watcher.maxTries} looks (${r.why}).`, 'error');
+      }
+      watchStatus();
+      return ready;
+    },
+    async watchDone(name, ok = true) {
+      watchCount++;
+      if (!ok) watchFailed++;
+      if (watcher) watchStatus();
+      return true;
+    },
     async files(pattern) {
       return (await needFolder().list()).map((f) => f.name).filter((n) => nameMatches(n, pattern));
     },
@@ -401,6 +481,10 @@ export function initScriptPanel(ctx) {
   // ---------------------------------------------------------------- running
   function finish(text, kind) {
     worker?.terminate(); worker = null;
+    if (watcher) {
+      text = `Live processing ended: ${watchCount} processed${watchFailed ? ` (${watchFailed} with errors)` : ''}${text === 'Stopped' ? '' : `; ${text.toLowerCase()}`}`;
+      watcher = null;
+    }
     if (url) URL.revokeObjectURL(url);
     url = null;
     el.run.textContent = 'Run'; el.run.classList.add('primary');

@@ -404,3 +404,52 @@ test('Batch: a pipeline runs on files as they arrive (an async source: Live proc
   const { parsePipeline, formatPipeline } = await import('../js/batch.js');
   assert.equal(parsePipeline(formatPipeline(p)).pipeline.input.watch, true);
 });
+
+test('Live processing in a script: mira.watch gives each new file to the function, goes on after an error, and a watching batch makes such a script', async () => {
+  // The worker's prelude run here with a stand-in for the window's answers
+  const posted = [];
+  let polls = 0, stopped = false;
+  const answers = {
+    watchStart: () => true,
+    watchPoll: () => (stopped ? null : ++polls === 1 ? ['a.fits', 'bad.fits'] : polls === 2 ? ['c.fits'] : []),
+    read: ([name]) => ({ kind: 'spectrum', name, header: {} }),
+    watchDone: () => true,
+  };
+  const self = {
+    postMessage(m) {
+      posted.push(m);
+      if (m.type === 'call') setTimeout(() => self.onmessage({ data: stopped ? { type: 'reply', id: m.id, error: 'Stopped' } : { type: 'reply', id: m.id, result: answers[m.name](m.args) } }), 0);
+    },
+  };
+  const seen = [];
+  const code = `await mira.watch('*.fits', async (s, name) => { if (name === 'bad.fits') throw new Error('no lines'); seen.push(s.name); }, { interval: 250 });`;
+  const run = new Function('self', 'seen', `${workerSource(code)}`);
+  run(self, seen);
+  await new Promise((r) => setTimeout(r, 700));
+  assert.deepEqual(seen, ['a.fits', 'c.fits']);
+  const calls = posted.filter((m) => m.type === 'call');
+  assert.deepEqual(calls[0].args, ['*.fits', { settle: undefined, existing: false }]);
+  assert.deepEqual(calls.filter((m) => m.name === 'watchDone').map((m) => m.args), [['a.fits', true], ['bad.fits', false], ['c.fits', true]]);
+  assert.ok(posted.some((m) => m.type === 'print' && m.kind === 'error' && /bad\.fits: no lines/.test(m.text)));
+  assert.ok(!posted.some((m) => m.type === 'done' || m.type === 'error'), 'the watch goes on until Stop');
+  stopped = true; // (Stop: here the next call fails, which ends the loop)
+  await new Promise((r) => setTimeout(r, 400));
+  assert.ok(posted.some((m) => m.type === 'error' && /Stopped/.test(m.message)));
+  // A watching batch made into a script: mira.watch, its files left out, Only if returns
+  const p = defaultPipeline();
+  p.name = 'Live';
+  p.steps = [newStep('extract'), newStep('wavelength', { from: 'arc', arc: 'arc.fits' }), newStep('stats'), newStep('save')];
+  p.input = { pattern: '*.fit*', keyword: 'IMAGETYP', value: 'object', watch: true };
+  const js = pipelineToScript(p);
+  assert.match(js, /await mira\.watch\("\*\.fit\*", async \(item, name\) => \{/);
+  assert.match(js, /if \(\["arc\.fits"\]\.includes\(name\)\) return;/);
+  assert.match(js, /\) return;\n/);
+  assert.doesNotMatch(js, /mira\.files|continue;|const tables/);
+  assert.match(js, /await mira\.writeTable\("[a-z]+-" \+ name\.replace/);
+  assert.doesNotThrow(() => new Function(`return (async () => {\n${js}\n});`));
+  // The sample batch opens with Live processing checked
+  const sample = parsePipeline(fs.readFileSync(fileURLToPath(new URL('../samples/watch-extract.mirabatch', import.meta.url)), 'utf8'));
+  assert.equal(sample.pipeline.input.watch, true);
+  assert.deepEqual(sample.warnings, []);
+  assert.deepEqual(pipelineProblems(sample.pipeline), []);
+});

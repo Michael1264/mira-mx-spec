@@ -1,0 +1,64 @@
+{
+  "mira": "batch",
+  "program": "Mira MX Spec",
+  "version": 1,
+  "saved": "2026-12-16T19:37:15.234Z",
+  "name": "Live processing: reduce each new frame",
+  "steps": [
+    {
+      "op": "cosmic",
+      "on": true,
+      "params": {
+        "sigClip": 4.5,
+        "objLim": 2,
+        "sigFrac": 0.3,
+        "iterations": 4,
+        "gain": "",
+        "readNoise": ""
+      }
+    },
+    {
+      "op": "extract",
+      "on": true,
+      "params": {
+        "whole": false,
+        "center": "",
+        "trace": "2",
+        "lower": 5,
+        "upper": 5,
+        "sky": "median",
+        "skyInner": 10,
+        "skyOuter": 30,
+        "method": "sum",
+        "keepSky": false
+      }
+    },
+    {
+      "op": "wavelength",
+      "on": true,
+      "params": {
+        "from": "arc",
+        "arc": "arc.fits",
+        "resample": false
+      }
+    },
+    {
+      "op": "save",
+      "on": true,
+      "params": {
+        "format": "fits",
+        "add": "_1d"
+      }
+    }
+  ],
+  "input": {
+    "pattern": "*.fit*",
+    "keyword": "",
+    "value": "",
+    "watch": true
+  },
+  "output": {
+    "folder": "Batch reduced",
+    "add": ""
+  }
+}
