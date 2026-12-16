@@ -35,6 +35,7 @@ import { pixelArray, widest, isWide } from './pixels.js';
 import { readHduRows, scanFITSHeaders, parseFITS, imageShape, planePrecision } from './fits-parser.js';
 import { maybeDecompress, needsConverting } from './io.js';
 import { winsorizedClip, esdReject } from './rejection.js';
+import { combinePool } from './combine-pool.js';
 
 /** Ways of combining the values of one pixel across frames. */
 export const COMBINE_METHODS = {
@@ -164,6 +165,38 @@ export function combineValues(v, n, method, opts = {}) {
   let s = 0;
   for (let i = lo; i < hi; i++) s += v[i];
   return { value: s / (hi - lo), kept: hi - lo, ...vr };
+}
+
+/**
+ * Combine a strip of pixels across frames: pixel i of the result from pixel i of every strip (non-finite values left
+ * out), by combineValues. The per-pixel work of combineFrames, kept apart so that background workers
+ * (combine-worker.js) can each do part of a strip with exactly the same numbers.
+ * @param {(Float32Array|Float64Array)[]} strips  one per frame, the same length
+ * @param {Float32Array[]|null} vstrips  each value's variance, or null
+ * @param {string} method
+ * @param {{sigma?: number, low?: number, high?: number, iterations?: number, noise?: number}} opts
+ * @returns {{out: Float32Array|Float64Array, vout: Float32Array|null, rejected: number, empty: number}}
+ */
+export function combineStrip(strips, vstrips, method, opts) {
+  const n = strips.length, len = n ? strips[0].length : 0;
+  const Values = widest(...strips);
+  const out = new Values(len), vout = vstrips ? new Float32Array(len) : null;
+  const v = new Values(n), w = vstrips ? new Float32Array(n) : null;
+  const copts = { sigma: opts.sigma, low: opts.low, high: opts.high, iterations: opts.iterations, noise: opts.noise, dev: new Values(n), w, keepFlags: new Uint8Array(n), work: new Float64Array(n) };
+  let rejected = 0, empty = 0;
+  for (let i = 0; i < len; i++) {
+    let k = 0;
+    for (let j = 0; j < n; j++) {
+      const x = strips[j][i];
+      if (x === x && x !== Infinity && x !== -Infinity) { if (w) w[k] = vstrips[j][i]; v[k++] = x; }
+    }
+    const r = combineValues(v, k, method, copts);
+    out[i] = r.value;
+    if (vout) vout[i] = r.variance;
+    if (k === 0) empty++;
+    rejected += k - r.kept;
+  }
+  return { out, vout, rejected, empty };
 }
 
 /**
@@ -432,20 +465,21 @@ export async function combineFrames(frames, opts = {}) {
   if (!COMBINE_METHODS[method]) throw new Error(`Unknown combine method '${method}'.`);
   const n = frames.length;
   const withVar = !!opts.variance;
-  const rows = opts.rows || rowsPerStrip(width, height, (n + 1) * (withVar ? 2 : 1) + masterCount(frames), opts.budget);
+  // (with background workers, the next strip is read while one is combined, and each is copied to them: three at once)
+  const held = n > 1 && opts.workers !== false && combinePool() ? 3 : 1;
+  const rows = opts.rows || rowsPerStrip(width, height, held * ((n + 1) * (withVar ? 2 : 1) + masterCount(frames)), opts.budget);
   const keep = opts.keep !== false;
   // The combined values have the precision of the frames' (64-bit when any frame's values are; pixels.js),
   // known from the first strip read; the variance is kept in 32 bits
-  let Values = null, data = null, v = null, dev = null;
+  let Values = null, data = null;
   const vdata = keep && withVar ? new Float32Array(width * height) : null;
-  const w = withVar ? new Float32Array(n) : null;
-  const copts = { sigma: opts.sigma, low: opts.low, high: opts.high, iterations: opts.iterations, dev, w, keepFlags: new Uint8Array(n), work: new Float64Array(n) };
+  const copts = { sigma: opts.sigma, low: opts.low, high: opts.high, iterations: opts.iterations };
   const clipping = isRejecting(method);
   copts.noise = clipping && n >= 3 ? (opts.noise ?? await estimateNoise(frames, opts)) : 0;
   let rejected = 0, empty = 0;
 
-  for (let y0 = 0; y0 < height; y0 += rows) {
-    const y1 = Math.min(height, y0 + rows);
+  // The rows of every frame for a strip, corrected
+  const readStrip = async (y0, y1) => {
     const cache = new Map();
     const strips = [], vstrips = [];
     const len = (y1 - y0) * width;
@@ -455,29 +489,31 @@ export async function combineFrames(frames, opts = {}) {
       if (vs) vstrips.push(vs);
     }
     cache.clear();
+    return { strips, vstrips };
+  };
+  // With the background workers combining a strip, the page reads the next one meanwhile
+  const pool = n > 1 && opts.workers !== false ? combinePool() : null;
+  let ahead = null;
+  for (let y0 = 0; y0 < height; y0 += rows) {
+    const y1 = Math.min(height, y0 + rows);
+    const len = (y1 - y0) * width;
+    const { strips, vstrips } = await (ahead ?? readStrip(y0, y1));
+    ahead = null;
     if (!Values) {
       Values = widest(...strips);
-      v = new Values(n); dev = new Values(n); copts.dev = dev;
       if (keep) data = new Values(width * height);
     }
-    const out = new Values(len);
-    const vout = withVar ? new Float32Array(len) : null;
+    let out, vout;
     if (n === 1) {
-      out.set(strips[0]);
-      if (vout) vout.set(vstrips[0]);
+      out = new Values(len); out.set(strips[0]);
+      vout = withVar ? Float32Array.from(vstrips[0]) : null;
     } else {
-      for (let i = 0; i < len; i++) {
-        let k = 0;
-        for (let j = 0; j < n; j++) {
-          const x = strips[j][i];
-          if (x === x && x !== Infinity && x !== -Infinity) { if (w) w[k] = vstrips[j][i]; v[k++] = x; }
-        }
-        const r = combineValues(v, k, method, copts);
-        out[i] = r.value;
-        if (vout) vout[i] = r.variance;
-        if (k === 0) empty++;
-        rejected += k - r.kept;
-      }
+      // On every processor core where the page has background workers (combine-pool.js), else here: the same numbers
+      const sent = pool?.combine(strips, withVar ? vstrips : null, method, copts);
+      if (sent && y1 < height) { ahead = readStrip(y1, Math.min(height, y1 + rows)); ahead.catch(() => {}); }
+      const r = (sent && await sent) || combineStrip(strips, withVar ? vstrips : null, method, copts);
+      ({ out, vout } = r);
+      rejected += r.rejected; empty += r.empty;
     }
     strips.length = 0; vstrips.length = 0;
     if (data) data.set(out, y0 * width);
