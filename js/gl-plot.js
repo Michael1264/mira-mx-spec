@@ -91,17 +91,21 @@ const ids = new WeakMap();
 let nextId = 1;
 const idOf = (o) => { if (!o) return 0; let k = ids.get(o); if (!k) { k = nextId++; ids.set(o, k); } return k; };
 
-/** A quick fingerprint of an array's values, so that a spectrum changed in place is sent to the card again. */
+/** Arrays up to this many values are fingerprinted in full at every draw; longer ones at this many evenly spaced values. */
+const FULL_CHECK = 65536;
+
+/**
+ * A quick fingerprint of an array's values, so that a spectrum changed in place is sent to the card again: every
+ * value of an array up to 65,536 long (well under a millisecond), and about 65,536 evenly spaced values of a longer
+ * one, so that a redraw stays quick however long the spectrum is.
+ */
 export function fingerprint(arr) {
   let h = 0x811c9dc5 | 0;
-  if (ArrayBuffer.isView(arr) && arr.byteLength % 4 === 0 && arr.byteOffset % 4 === 0) {
-    const u = new Int32Array(arr.buffer, arr.byteOffset, arr.byteLength >> 2);
-    for (let i = 0; i < u.length; i++) h = Math.imul(h ^ u[i], 16777619);
-  } else {
-    const f = new Float64Array(1), u = new Int32Array(f.buffer);
-    for (let i = 0; i < arr.length; i++) { f[0] = arr[i]; h = Math.imul(Math.imul(h ^ u[0], 16777619) ^ u[1], 16777619); }
-  }
-  return h ^ arr.length;
+  const n = arr.length, step = n <= FULL_CHECK ? 1 : Math.ceil(n / FULL_CHECK);
+  const f = new Float64Array(1), u = new Int32Array(f.buffer);
+  for (let i = 0; i < n; i += step) { f[0] = arr[i]; h = Math.imul(Math.imul(h ^ u[0], 16777619) ^ u[1], 16777619); }
+  if (n) { f[0] = arr[n - 1]; h = Math.imul(h ^ u[0], 16777619); }
+  return h ^ n;
 }
 
 const finite = Number.isFinite;
