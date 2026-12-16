@@ -10,6 +10,7 @@
 
 import { parseFITS, FITSHeader, imageShape, readImagePlane } from './fits-parser.js';
 import { toFitsBuffer, fetchBuffer } from './io.js';
+import { BINARY_TYPES, binaryShape, binaryPreview } from './arrays.js';
 import {
   findSpectra, readSpectrum, read2DFrame, spatialProfile, quickAperture, waveSummary,
 } from './spectrum.js';
@@ -207,25 +208,72 @@ function fmt(v) {
 // ---------------------------------------------------------------------------
 // Opening files
 
+/** The last layout chosen for a binary array, offered again for the next binary file of the same size. */
+let lastBinary = null;
+
+/**
+ * Ask how a raw binary file's values are stored (arrays.js reads it): the
+ * element type, byte order, bytes to skip, and the shape. Starts from the
+ * guess (or the last layout, for a file of the same size), and shows the first
+ * values as read. Resolves to the layout, or null when canceled.
+ * @param {Uint8Array} bytes
+ * @param {string} name
+ * @param {import('./arrays.js').BinaryLayout} guess
+ */
+function askBinaryLayout(bytes, name, guess) {
+  const dlg = $('binaryDialog');
+  const q = { type: $('binType'), order: $('binOrder'), offset: $('binOffset'), width: $('binWidth'), height: $('binHeight'), preview: $('binPreview'), go: $('binGo'), cancel: $('binCancel') };
+  if (!q.type.options.length) for (const [v, label] of BINARY_TYPES) q.type.add(new Option(`${label} (${v})`, v));
+  const start = lastBinary && lastBinary.size === bytes.length ? lastBinary.layout : guess;
+  q.type.value = start.type; q.order.value = start.little ? 'little' : 'big';
+  q.offset.value = String(start.offset ?? 0); q.width.value = String(start.width ?? 0); q.height.value = String(start.height ?? 0);
+  $('binSub').textContent = `${name} · ${bytes.length.toLocaleString()} bytes`;
+  const layout = () => ({ type: q.type.value, little: q.order.value === 'little', offset: Math.max(0, Math.floor(+q.offset.value || 0)), width: Math.max(0, Math.floor(+q.width.value || 0)), height: Math.max(0, Math.floor(+q.height.value || 0)) });
+  const show = () => {
+    const l = layout();
+    let text, bad = false;
+    try {
+      const sh = binaryShape(bytes.length, l);
+      bad = sh.used < 2;
+      const first = binaryPreview(bytes, l, 6).map((v) => fmt(v)).join(', ');
+      text = bad ? 'Fewer than 2 values with this layout.'
+        : `${sh.height > 1 ? `A 2-D frame, ${sh.width} × ${sh.height}` : `A 1-D spectrum, ${sh.width.toLocaleString()} points`}${sh.left ? ` (${sh.left} values left over)` : ''}. First values: ${first}…`;
+    } catch (err) { text = err.message; bad = true; }
+    q.preview.textContent = text;
+    q.preview.classList.toggle('error', bad);
+    q.go.disabled = bad;
+  };
+  show();
+  return new Promise((resolve) => {
+    const ctl = new AbortController();
+    const done = (v) => { ctl.abort(); if (dlg.open) dlg.close(); resolve(v); };
+    for (const el of [q.type, q.order, q.offset, q.width, q.height]) el.addEventListener('input', show, { signal: ctl.signal });
+    q.go.addEventListener('click', () => { const l = layout(); lastBinary = { size: bytes.length, layout: l }; done(l); }, { signal: ctl.signal });
+    q.cancel.addEventListener('click', () => done(null), { signal: ctl.signal });
+    dlg.addEventListener('close', () => done(null), { signal: ctl.signal });
+    dlg.showModal();
+  });
+}
+
 /**
  * A file's bytes as parsed FITS: decompressed when gzip- or bzip2-compressed,
  * and turned into FITS when a TIFF, PNG, XISF or camera raw image (io.js, from
  * Mira MX), as a long-slit frame from a DSLR or CMOS camera may be. `converted`
  * says what such a file was ({kind, summary, notes}); it can't be written back.
  */
-async function readFITS(buffer, name = '') {
-  const r = await toFitsBuffer(buffer, name);
+async function readFITS(buffer, name = '', kind = null) {
+  const r = await toFitsBuffer(buffer, name, { binaryLayout: askBinaryLayout, kind });
   const fits = parseFITS(r.buffer);
   fits.converted = r.converted ?? (r.tiff ? { kind: 'tiff', summary: r.tiff.summary, notes: r.tiff.notes } : null);
   return fits;
 }
 
-async function openBuffer(buffer, name, handle = null, localPath = null) {
+async function openBuffer(buffer, name, handle = null, localPath = null, kind = null) {
   // The open file's spectra go: ask first if any of them has changes that aren't saved
   if (state.spectrum && !(await okToDrop([CURRENT, ...state.overlays.filter((o) => o.fromFile)], 'Open'))) { setStatus(`${name} not opened`); return; }
   setStatus(`Opening ${name}…`);
   try {
-    const fits = await readFITS(buffer, name);
+    const fits = await readFITS(buffer, name, kind);
     // A camera raw, TIFF, PNG or XISF image, or a .bz2 file, is never written over: Save makes a new FITS file
     const fixed = fits.converted || /\.bz2$/i.test(name);
     fits.fileHandle = fixed ? null : handle; // for Save, which writes the file back
@@ -233,7 +281,7 @@ async function openBuffer(buffer, name, handle = null, localPath = null) {
     const sources = findSpectra(fits);
     // The spectra shown with Show all came with the old file, and go with it
     if (state.overlays.some((o) => o.fromFile)) setSpectraList(spectraList().filter((e) => !e.fromFile));
-    adoptFile({ fits, fileName: name, fileBytes: /\.gz$/i.test(name) ? null : buffer.byteLength, sources });
+    adoptFile({ fits, fileName: name, fileBytes: /\.gz$/i.test(name) || fits.converted ? null : buffer.byteLength, sources });
     if (!sources.length) {
       showNothing();
       setStatus(`${name}: no spectra found (${fits.hdus.length} HDU${fits.hdus.length === 1 ? '' : 's'}). Use Header${fits.hdus.some(isTableHDU) ? ' or Table' : ''} to see what it holds.`, true);
@@ -241,7 +289,9 @@ async function openBuffer(buffer, name, handle = null, localPath = null) {
     }
     selectSource(sources[0]);
     markOpened(CURRENT);
-    setStatus(`${name}: ${sources.length} spectr${sources.length === 1 ? 'um' : 'a'} found`);
+    // An array file (NumPy, text, binary): what it was read as
+    const arr = ['npy', 'npz', 'text', 'binary'].includes(fits.converted?.kind) ? ` (${fits.converted.summary}${fits.converted.notes?.length ? `; ${fits.converted.notes.join('; ')}` : ''})` : '';
+    setStatus(`${name}: ${sources.length} spectr${sources.length === 1 ? 'um' : 'a'} found${arr}`);
     // Every spectrum in the file goes in the Spectra list (unless there are very many), drawn as Display as says
     const more = unshownInFile().length;
     if (more) {
@@ -252,6 +302,7 @@ async function openBuffer(buffer, name, handle = null, localPath = null) {
       } else setStatus(`${name}: ${sources.length} spectra found; click Show all spectra in the file to show them all`);
     }
   } catch (err) {
+    if (err.canceled) { setStatus(`${name} not opened`); return; }
     console.error(err);
     setStatus(`Could not open ${name}: ${err.message}`, true);
   }
@@ -330,12 +381,12 @@ async function chooseFile() {
     try {
       r = await pickLocalFiles({ title: 'Open', start: recent.folder });
     } catch (err) {
-      if (err.status === 501) { nativeOpen = false; els.recentBtn.hidden = true; return chooseFile(); }
+      if (err.status === 501) { nativeOpen = false; return chooseFile(); }
       setStatus(err.message, true);
       return;
     }
     if (!r) return;
-    if (!r.paths.length) { setStatus('Only FITS files, TIFF, PNG, XISF and camera raw images, and Mira File Lists can be opened', true); return; }
+    if (!r.paths.length) { setStatus('Only FITS files, TIFF, PNG, XISF and camera raw images, NumPy, text and binary arrays, and Mira File Lists can be opened', true); return; }
     await openPaths(r.paths);
     return;
   }
@@ -347,6 +398,7 @@ async function chooseFile() {
       types: [
         { description: 'FITS files', accept: { 'application/fits': ['.fits', '.fit', '.fts', '.fz', '.gz', '.bz2'] } },
         { description: 'TIFF, PNG, XISF and camera raw images', accept: { 'image/*': ['.tif', '.tiff', '.png', '.xisf', '.dng', '.cr2', '.cr3', '.nef', '.nrw', '.arw', '.raf', '.orf', '.rw2', '.pef'] } },
+        { description: 'NumPy, text and binary arrays', accept: { 'application/octet-stream': ['.npy', '.npz', '.bin', '.dat'], 'text/plain': ['.txt', '.csv', '.tsv', '.tab', '.asc', '.ascii', '.ecsv', '.xy'] } },
         { description: 'Mira File Lists', accept: { 'text/plain': ['.axf'] } },
       ],
     });
@@ -370,7 +422,7 @@ let nativeOpen = false;
 let recent = { entries: [], folder: '' };
 try { recent = parseRecent(localStorage.getItem(RECENT_STORE)); } catch { /* storage blocked */ }
 const storeRecent = () => { try { localStorage.setItem(RECENT_STORE, recentText(recent)); } catch { /* storage blocked */ } };
-fileDialogAvailable().then((ok) => { nativeOpen = ok; els.recentBtn.hidden = !ok; });
+fileDialogAvailable().then((ok) => { nativeOpen = ok; });
 
 /**
  * Open files by their full paths: the first is opened, the others are added
@@ -419,6 +471,19 @@ function setRecentMenu(open) {
 function renderRecent() {
   const p = els.recentPanel;
   p.replaceChildren();
+  // Opening arrays from other programs (as in Mira MX's Open menu)
+  for (const [kind, label, tip] of [
+    ['text', 'Open text array…', 'Open columns of numbers in a text file (CSV, TSV, np.savetxt, astropy ECSV), whatever the file is named'],
+    ['binary', 'Open binary array…', 'Open a raw binary array (arr.tofile()), saying how its values are stored, whatever the file is named'],
+  ]) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'drop-item'; b.setAttribute('role', 'menuitem'); b.textContent = label; b.title = tip;
+    b.addEventListener('click', () => openArrayAs(kind)); // (Open asks about unsaved changes once the file is chosen)
+    p.append(b);
+  }
+  if (!nativeOpen) return; // the recent files: only with the computer's own Open dialog
+  const sep = document.createElement('div'); sep.className = 'drop-sep'; sep.setAttribute('role', 'separator');
+  p.append(sep);
   const head = document.createElement('div');
   head.className = 'recent-head';
   head.textContent = 'Recent files';
@@ -456,6 +521,22 @@ function renderRecent() {
   p.append(clear);
 }
 els.recentBtn.addEventListener('click', () => setRecentMenu(els.recentPanel.hidden));
+
+/**
+ * Open text array… and Open binary array… (the Open ▾ menu, as in Mira MX): a file
+ * read as that kind of array whatever its name (a .raw or .img from an
+ * instrument, a file with no extension). A binary file asks for its layout.
+ */
+function openArrayAs(kind) {
+  setRecentMenu(false);
+  const input = Object.assign(document.createElement('input'), { type: 'file' });
+  if (kind === 'text') input.accept = '.txt,.dat,.csv,.tsv,.tab,.asc,.ascii,.ecsv,.xy,.lis,.spec,text/plain,text/csv';
+  input.addEventListener('change', async () => {
+    const file = input.files?.[0];
+    if (file) await openBuffer(await file.arrayBuffer(), file.name, null, null, kind);
+  });
+  input.click();
+}
 document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#openMenu')) setRecentMenu(false); });
 
 /** Add every 1-D spectrum in each file (or a quick look of a 2-D frame) as an overlay. */

@@ -19,12 +19,12 @@
     </div>
 
     <div class="tool-group drop open-split" id="openMenu">
-      <label class="btn primary" id="openBtn" title="Open one or more files holding spectra (Ctrl+O): FITS (.fits, .fit, .fts, .fits.fz, .fits.gz or .fits.bz2), long-slit frames as TIFF, PNG, XISF or camera raw images, or a Mira File List (.axf). The first opens; the others are added to the Spectra list">
+      <label class="btn primary" id="openBtn" title="Open one or more files holding spectra (Ctrl+O): FITS (.fits, .fit, .fts, .fits.fz, .fits.gz or .fits.bz2), long-slit frames as TIFF, PNG, XISF or camera raw images, NumPy arrays (.npy, .npz), text arrays (.txt, .csv, .ecsv …), binary arrays (.bin), or a Mira File List (.axf). The first opens; the others are added to the Spectra list">
         Open…
-        <input type="file" id="fileInput" accept=".fits,.fit,.fts,.fz,.gz,.bz2,.tif,.tiff,.png,.xisf,.dng,.cr2,.cr3,.nef,.nrw,.arw,.raf,.orf,.rw2,.pef,.axf,application/fits" multiple hidden>
+        <input type="file" id="fileInput" accept=".fits,.fit,.fts,.fz,.gz,.bz2,.tif,.tiff,.png,.xisf,.dng,.cr2,.cr3,.nef,.nrw,.arw,.raf,.orf,.rw2,.pef,.axf,.npy,.npz,.txt,.dat,.csv,.tsv,.tab,.asc,.ascii,.ecsv,.xy,.bin,application/fits,text/csv,text/plain" multiple hidden>
       </label>
-      <button class="btn primary drop-btn recent-btn" id="recentBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="recentPanel" aria-label="Recent files" title="Open a recent file" hidden><span class="drop-caret" aria-hidden="true">▾</span></button>
-      <div class="drop-panel recent-panel" id="recentPanel" role="menu" aria-label="Recent files" hidden></div>
+      <button class="btn primary drop-btn recent-btn" id="recentBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="recentPanel" aria-label="More ways to open" title="Open text array…, Open binary array…, and the recent files"><span class="drop-caret" aria-hidden="true">▾</span></button>
+      <div class="drop-panel recent-panel" id="recentPanel" role="menu" aria-label="Open" hidden></div>
     </div>
 
     <div class="tool-group drop open-split save-split" id="saveMenu">
@@ -89,9 +89,17 @@
         </div>
         <div class="drop-hint" id="dropHint">
           <div class="drop-card">
-            <p class="drop-title">Drop a FITS spectrum file here</p>
-            <p class="drop-sub">or use <strong>Open…</strong></p>
-            <p class="drop-sub small">1-D spectra &nbsp;· tables &nbsp;· long-slit frames &nbsp;· .fits .fit .fts .fits.fz .fits.gz — files never leave your computer</p>
+            <p class="drop-title">Drop a spectrum file here</p>
+            <p class="drop-sub">or use <strong>Open…</strong>, or <strong>▾</strong> beside it for <strong>Open text array…</strong> and <strong>Open binary array…</strong></p>
+            <dl class="drop-kinds">
+              <dt>FITS</dt><dd>1-D spectra, tables, long-slit frames, IFU cubes · .fits .fit .fts .fz .gz .bz2</dd>
+              <dt>Images</dt><dd>TIFF, PNG, XISF, camera raw · .tif .png .xisf .dng .cr2 .nef .arw</dd>
+              <dt>NumPy</dt><dd>arrays from Python · .npy .npz</dd>
+              <dt>Text arrays</dt><dd>columns of numbers · .txt .dat .csv .tsv .ecsv (astropy)</dd>
+              <dt>Binary arrays</dt><dd>raw values (arr.tofile()) · .bin, any name with Open binary array…</dd>
+              <dt>File lists</dt><dd>Mira File Lists · .axf</dd>
+            </dl>
+            <p class="drop-sub small">Files never leave your computer</p>
           </div>
         </div>
         <div class="drop-overlay" id="dropOverlay">Release to open</div>
@@ -806,7 +814,7 @@
         <div class="field-row actions">
           <label class="btn small" title="Add spectra from other files, to show with the current one">
             Add spectra…
-            <input type="file" id="overlayInput2" accept=".fits,.fit,.fts,.fz,.gz,application/fits" multiple hidden>
+            <input type="file" id="overlayInput2" accept=".fits,.fit,.fts,.fz,.gz,.npy,.npz,.txt,.dat,.csv,.tsv,.tab,.asc,.ascii,.ecsv,.xy,.bin,application/fits,text/csv,text/plain" multiple hidden>
           </label>
           <button class="btn small" id="pinBtn" type="button" title="Keep the current spectrum on the plot when you choose another (P)">Pin current</button>
           <button class="btn small" id="clearOverlaysBtn" type="button" title="Remove every overlay">Clear</button>
@@ -934,7 +942,7 @@
 
   <footer class="statusbar">
     <span class="status-left"><span class="busy-ind" id="busy" hidden><span class="spinner" aria-hidden="true"></span><span id="busyText"></span><progress id="busyBar" max="1" value="0"></progress></span><span id="status" role="status" aria-live="polite">Ready</span></span>
-    <span class="hint" id="hintText">Open a FITS file to begin</span>
+    <span class="hint" id="hintText">Open a spectrum file to begin</span>
   </footer>
 
   <dialog id="calDialog" data-floating class="header-dialog red-dialog cal-dialog" aria-labelledby="calTitle">
@@ -1461,6 +1469,30 @@
       <div class="confirm-buttons">
         <button class="btn small" id="saCancel" type="button">Cancel</button>
         <button class="btn small primary" id="saGo" type="button">Save</button>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="binaryDialog" class="header-dialog samp-dialog binary-dialog" aria-labelledby="binaryTitle">
+    <form method="dialog" class="dialog-head">
+      <h2 id="binaryTitle">Open a binary array</h2>
+      <span class="dialog-sub" id="binSub"></span>
+      <button class="btn icon" value="close" aria-label="Close">✕</button>
+    </form>
+    <div class="samp-body">
+      <p class="panel-hint">A binary file has no header, so say how its values are stored. Mira has guessed from the values; the preview shows the first few as read.</p>
+      <div class="samp-row">
+        <label class="inline-field" title="How each value is stored (NumPy: float32 is f4, float64 is f8, int16 is i2, uint16 is u2)"><span>Values</span><select id="binType"></select></label>
+        <label class="inline-field" title="Little-endian: PCs and Macs, and NumPy's tofile() on them. Big-endian: FITS and some older instruments"><span>Byte order</span><select id="binOrder"><option value="little">Little-endian</option><option value="big">Big-endian</option></select></label>
+      </div>
+      <div class="samp-row">
+        <label class="inline-field" title="Bytes to skip at the start of the file (a header written before the values)"><span>Skip bytes</span><input type="number" id="binOffset" min="0" step="1" value="0" inputmode="numeric"></label>
+        <label class="inline-field" title="Values in each row of a 2-D frame (NAXIS1). 0 reads every value as one 1-D spectrum"><span>Values per row</span><input type="number" id="binWidth" min="0" step="1" value="0" inputmode="numeric"></label>
+        <label class="inline-field" title="Rows to read (NAXIS2). 0 reads as many as the file holds"><span>Rows</span><input type="number" id="binHeight" min="0" step="1" value="0" inputmode="numeric"></label>
+      </div>
+      <p class="mosaic-status" id="binPreview" role="status"></p>
+      <div class="confirm-buttons">
+        <button class="btn small" id="binCancel" type="button">Cancel</button>
+        <button class="btn small primary" id="binGo" type="button">Open</button>
       </div>
     </div>
   </dialog>

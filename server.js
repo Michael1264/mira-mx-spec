@@ -361,8 +361,8 @@ export function isServableLocalPath(p, pathApi = path) {
   return LOCAL_FITS.test(pathApi.basename(p));
 }
 
-/** The kinds of file /local-file serves: those Open… opens (OPEN_FILE_KINDS): FITS, TIFF, PNG, XISF, camera raw images, and Mira File Lists. */
-const LOCAL_OPEN = /\.((fits?|fts|fz)(\.(gz|bz2))?|tiff?|png|xisf|dng|cr2|cr3|nef|nrw|arw|raf|orf|rw2|pef|crw|srw|axf)$/i;
+/** The kinds of file /local-file serves: those Open… opens (OPEN_FILE_KINDS): FITS, TIFF, PNG, XISF, camera raw images, NumPy, text and binary arrays, and Mira File Lists. */
+const LOCAL_OPEN = /\.((fits?|fts|fz)(\.(gz|bz2))?|tiff?|png|xisf|dng|cr2|cr3|nef|nrw|arw|raf|orf|rw2|pef|crw|srw|axf|(npy|npz|txt|dat|csv|tsv|tab|asc|ascii|ecsv|xy)(\.gz)?|bin)$/i;
 
 /** Whether /local-file may serve this path (absolute, of a kind Mira MX Spec opens). */
 export function isOpenableLocalPath(p, pathApi = path) {
@@ -383,7 +383,7 @@ function serveLocalFile(req, res, p) {
     return;
   }
   if (!isOpenableLocalPath(p)) {
-    res.writeHead(403, { 'Content-Type': 'text/plain' }).end('Only absolute paths to FITS files (.fits, .fit, .fts, .fz, optionally .gz or .bz2), TIFF, PNG, XISF and camera raw images, and Mira File Lists can be opened.');
+    res.writeHead(403, { 'Content-Type': 'text/plain' }).end('Only absolute paths to FITS files (.fits, .fit, .fts, .fz, optionally .gz or .bz2), TIFF, PNG, XISF and camera raw images, NumPy, text and binary arrays, and Mira File Lists can be opened.');
     return;
   }
   const file = path.normalize(p);
@@ -580,6 +580,7 @@ export const OPEN_FILE_KINDS = [
   ['FITS files', ['fits', 'fit', 'fts', 'fz', 'fits.gz', 'fit.gz', 'fts.gz', 'fits.bz2']],
   ['TIFF, PNG and XISF images', ['tif', 'tiff', 'png', 'xisf']],
   ['Camera raw images', ['dng', 'cr2', 'cr3', 'nef', 'nrw', 'arw', 'raf', 'orf', 'rw2', 'pef', 'crw', 'srw']],
+  ['NumPy, text and binary arrays', ['npy', 'npz', 'txt', 'dat', 'csv', 'tsv', 'tab', 'asc', 'ascii', 'ecsv', 'xy', 'bin']],
   ['Mira File Lists', ['axf']],
 ];
 
@@ -854,8 +855,8 @@ function pickFolderRequest(req, res) {
   });
 }
 
-/** The files a file list can name: those Open… opens, except file lists themselves. */
-const LIST_FILES = /\.((fits?|fts|fz)(\.(gz|bz2))?|tiff?|png|xisf|dng|cr2|cr3|nef|nrw|arw|raf|orf|rw2|pef|crw|srw)$/i;
+/** The files a file list can name: those Open… opens, except file lists themselves, and text and binary arrays (a folder of frames often holds notes and logs as .txt or .dat; NumPy and ECSV files are listed). */
+const LIST_FILES = /\.((fits?|fts|fz)(\.(gz|bz2))?|tiff?|png|xisf|dng|cr2|cr3|nef|nrw|arw|raf|orf|rw2|pef|crw|srw|npy|npz|ecsv)$/i;
 
 /**
  * The subfolders and the files Mira MX Spec opens (not file lists) of a folder, for making a Mira File List
