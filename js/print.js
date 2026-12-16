@@ -10,7 +10,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 /**
  * A color made dark enough to print on white paper: its hue and saturation
  * kept, its lightness at most `maxL` (0–1). Colors that are not #rgb, #rrggbb,
- * or rgb()/rgba() are returned as they are.
+ * or rgb()/rgba() are returned as they are. White becomes black.
  * @param {string} color @param {number} [maxL] @returns {string}
  */
 export function inkColor(color, maxL = 0.42) {
@@ -25,6 +25,8 @@ export function inkColor(color, maxL = 0.42) {
     [r, g, b] = [m[1], m[2], m[3]].map(Number);
     if (m[4] !== undefined) a = m[4].endsWith('%') ? parseFloat(m[4]) / 100 : Number(m[4]);
   } else return color;
+  // White (Settings › Spectrum colors, All black or white) is black on paper
+  if (r === 255 && g === 255 && b === 255) return a === 1 ? '#000000' : `rgba(0, 0, 0, ${a})`;
   r /= 255; g /= 255; b /= 255;
   const max = Math.max(r, g, b), min = Math.min(r, g, b);
   let L = (max + min) / 2;

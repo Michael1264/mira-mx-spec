@@ -131,7 +131,7 @@ test('printing: dark ink for paper, and the sheet', async () => {
   const { inkColor, sheetHTML } = await import('../js/print.js');
   assert.equal(inkColor('#1a1a1a'), '#1a1a1a'); // dark enough already
   const light = (c) => { const n = parseInt(inkColor(c).slice(1), 16); return (Math.max(n >> 16, (n >> 8) & 255, n & 255) + Math.min(n >> 16, (n >> 8) & 255, n & 255)) / 510; };
-  for (const c of ['#ffbe50', '#e6e66a', '#7fb4ff', '#fff']) assert.ok(Math.abs(light(c) - 0.42) < 0.01, c);
+  for (const c of ['#ffbe50', '#e6e66a', '#7fb4ff', '#eeeeee']) assert.ok(Math.abs(light(c) - 0.42) < 0.01, c);
   assert.match(inkColor('rgba(255, 190, 80, 0.18)'), /^rgba\(\d+, \d+, \d+, 0\.18\)$/);
   assert.equal(inkColor('hsl(10 50% 50%)'), 'hsl(10 50% 50%)');
   const html = sheetHTML({ title: 'A <b>', sub: 'M82', images: [{ src: 'data:image/png;base64,AA', caption: 'Plot' }], details: [['Points', '10']], table: { title: 'Lines', head: ['#', 'Center'], rows: [['1', '6563']] }, foot: 'Printed' });
@@ -176,4 +176,16 @@ test('OTHER PROGRAMS (SAMP) is a sidebar section on the Data tab, below PRINT AN
   assert.ok(!('sampDialog' in HELP_TOPICS));
   const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
   assert.ok(!app.includes('sampDialog') && !app.includes('sampOpen'));
+});
+
+test('settings: Spectrum colors, each its own or all black or white', async () => {
+  assert.equal(defaultSettings().spectrumColors, 'cycle');
+  assert.equal(validateSettings({ spectrumColors: 'mono' }).settings.spectrumColors, 'mono');
+  assert.equal(validateSettings({ spectrumColors: 'rainbow' }).settings.spectrumColors, 'cycle');
+  // The white of All black or white is black on paper and on the light theme
+  const { inkColor } = await import('../js/print.js');
+  assert.equal(inkColor('#ffffff'), '#000000');
+  assert.equal(inkColor('#fff', 0.45), '#000000');
+  assert.equal(inkColor('rgba(255, 255, 255, 0.35)'), 'rgba(0, 0, 0, 0.35)');
+  assert.match(readFileSync(new URL('../index.html', import.meta.url), 'utf8'), /<select id="spectrumColorsSelect"><option value="cycle" selected>Each its own color<\/option><option value="mono">All black or white<\/option><\/select>/);
 });
