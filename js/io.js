@@ -2,6 +2,8 @@
  * Loading helpers: local files, URLs, gzip-compressed FITS (*.fits.gz), and
  * TIFF, PNG, camera raw and XISF images, which are turned into FITS as they
  * are read (tiff.js, png.js, raw.js, xisf.js), so the rest of Mira sees only FITS.
+ * NumPy .npy and .npz files, text tables (CSV, astropy ECSV, np.savetxt) and raw
+ * binary arrays are turned into FITS the same way (arrays.js).
  */
 
 import { isBzip2, bunzip2 } from './bunzip2.js';
@@ -9,6 +11,9 @@ import { isTIFF, tiffToFITS } from './tiff.js';
 import { RAW_NAME, isRawBuffer, rawToFITS } from './raw.js';
 import { isXISF, xisfToFITS } from './xisf.js';
 import { isPNG, pngToFITS } from './png.js';
+import { ARRAY_NAME, arrayKind, arrayToFITS, guessBinary, isNpy } from './arrays.js';
+
+export { ARRAY_NAME };
 
 /** Image files Mira opens: FITS (also gzipped), TIFF, PNG, XISF, and the camera raw files it reads (raw.js says which, and why not the others). */
 export const IMAGE_NAME = /\.(fits?|fts|fz|tiff?|xisf)(\.gz|\.bz2)?$|\.(png|dng|cr2|nef|nrw|arw|cr3|crw|raf|orf|rw2|pef|srw)$/i;
@@ -27,6 +32,7 @@ export function needsConverting(head, name = '') {
   if (RAW_NAME.test(name) || /\.xisf$/i.test(name)) return true;
   if (String.fromCharCode(...b.subarray(0, 8)) === 'XISF0100') return true;
   if (isPNG(b)) return true;
+  if (isNpy(b) || (ARRAY_NAME.test(name) && !(String.fromCharCode(...b.subarray(0, 9)) === 'SIMPLE  ='))) return true;
   return (b[0] === 0x49 && b[1] === 0x49 && b[2] === 42) || (b[0] === 0x4d && b[1] === 0x4d && b[3] === 42); // TIFF (and DNG, CR2)
 }
 
@@ -55,13 +61,31 @@ export async function maybeDecompress(buffer, name = '') {
  * A file's bytes as FITS: decompressed if gzip- or bzip2-compressed, and turned into FITS
  * if a camera raw, XISF, PNG or TIFF image (rows reversed, so row 1 is the bottom).
  * `converted` says what a raw, XISF or PNG file was ({kind, summary, notes}).
+ * NumPy, text and binary arrays are turned into FITS too (arrays.js); a raw binary
+ * file has no header, so `binaryLayout(bytes, name, guess)` is asked for its layout
+ * (the app shows a dialog; null cancels), or it is guessed when there is none.
  * @param {ArrayBuffer} buffer
  * @param {string} [name]
+ * @param {{binaryLayout?: (bytes: Uint8Array, name: string, guess: import('./arrays.js').BinaryLayout) => Promise<import('./arrays.js').BinaryLayout|null>}} [opts]
  * @returns {Promise<{buffer: ArrayBuffer, tiff: null|{summary: string, notes: string[], pages: number}, converted: null|{kind: 'raw'|'xisf'|'png', summary: string, notes: string[]}}>}
  */
-export async function toFitsBuffer(buffer, name = '') {
+export async function toFitsBuffer(buffer, name = '', { binaryLayout = null } = {}) {
   const plain = await gunzip(buffer);
   const pre = name ? `${name}: ` : '';
+  const bytes = new Uint8Array(plain);
+  const kind = arrayKind(bytes, name);
+  if (kind) {
+    const what = { npy: 'NumPy file', npz: 'NumPy .npz file', text: 'text file', binary: 'binary file' }[kind];
+    let layout = null;
+    if (kind === 'binary') {
+      const guess = guessBinary(bytes, { name });
+      layout = binaryLayout ? await binaryLayout(bytes, name, guess) : guess;
+      if (!layout) { const e = new Error(`${pre}not opened`); e.canceled = true; throw e; }
+    }
+    let r;
+    try { r = arrayToFITS(bytes, kind, { name, layout }); } catch (err) { throw new Error(`${pre}this ${what} can’t be read: ${err.message ?? err}`); }
+    return { buffer: r.fits, tiff: null, converted: { kind, summary: r.summary, notes: r.notes } };
+  }
   // Camera raw files are TIFF-like, so they are tried first: by name, or by content (CR2, DNG)
   if (RAW_NAME.test(name) || isRawBuffer(plain)) {
     let r;
