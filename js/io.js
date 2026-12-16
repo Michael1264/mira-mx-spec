@@ -64,16 +64,18 @@ export async function maybeDecompress(buffer, name = '') {
  * NumPy, text and binary arrays are turned into FITS too (arrays.js); a raw binary
  * file has no header, so `binaryLayout(bytes, name, guess)` is asked for its layout
  * (the app shows a dialog; null cancels), or it is guessed when there is none.
+ * `kind` ('text' or 'binary') reads the file as that kind of array, whatever its name.
  * @param {ArrayBuffer} buffer
  * @param {string} [name]
  * @param {{binaryLayout?: (bytes: Uint8Array, name: string, guess: import('./arrays.js').BinaryLayout) => Promise<import('./arrays.js').BinaryLayout|null>}} [opts]
  * @returns {Promise<{buffer: ArrayBuffer, tiff: null|{summary: string, notes: string[], pages: number}, converted: null|{kind: 'raw'|'xisf'|'png', summary: string, notes: string[]}}>}
  */
-export async function toFitsBuffer(buffer, name = '', { binaryLayout = null } = {}) {
+export async function toFitsBuffer(buffer, name = '', { binaryLayout = null, kind: asKind = null } = {}) {
   const plain = await gunzip(buffer);
   const pre = name ? `${name}: ` : '';
   const bytes = new Uint8Array(plain);
-  const kind = arrayKind(bytes, name);
+  // Open text array… and Open binary array… read any file as that kind, whatever its name
+  const kind = asKind ?? arrayKind(bytes, name);
   if (kind) {
     const what = { npy: 'NumPy file', npz: 'NumPy .npz file', text: 'text file', binary: 'binary file' }[kind];
     let layout = null;

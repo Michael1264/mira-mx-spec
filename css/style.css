@@ -433,12 +433,18 @@ body {
 }
 .drop-hint[hidden] { display: none; }
 .drop-card {
-  text-align: center;
-  padding: 28px 36px;
+  /* A wide rectangle, as Mira MX's start card: the title, then the kinds of file it reads */
+  width: min(640px, 100%);
+  text-align: left;
+  padding: 18px 24px 14px;
   border: 1.5px dashed var(--border);
-  border-radius: 12px;
+  border-radius: 3px;
   background: color-mix(in srgb, var(--deep) 85%, transparent);
 }
+.drop-kinds { display: grid; grid-template-columns: max-content 1fr; gap: 3px 14px; margin: 12px 0 8px; padding: 10px 0 0; border-top: 1px solid var(--border); font-size: 12.5px; }
+.drop-kinds dt { font-weight: 600; color: var(--text); }
+.drop-kinds dd { margin: 0; color: var(--text-dim); }
+.drop-sep { height: 1px; margin: 4px 0; background: var(--border); }
 .drop-title { margin: 0 0 6px; font-size: 18px; font-weight: 600; }
 .drop-sub { margin: 4px 0; color: var(--text-dim); }
 .drop-sub.small { font-size: 12px; font-family: var(--mono); }

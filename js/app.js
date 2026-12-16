@@ -261,19 +261,19 @@ function askBinaryLayout(bytes, name, guess) {
  * Mira MX), as a long-slit frame from a DSLR or CMOS camera may be. `converted`
  * says what such a file was ({kind, summary, notes}); it can't be written back.
  */
-async function readFITS(buffer, name = '') {
-  const r = await toFitsBuffer(buffer, name, { binaryLayout: askBinaryLayout });
+async function readFITS(buffer, name = '', kind = null) {
+  const r = await toFitsBuffer(buffer, name, { binaryLayout: askBinaryLayout, kind });
   const fits = parseFITS(r.buffer);
   fits.converted = r.converted ?? (r.tiff ? { kind: 'tiff', summary: r.tiff.summary, notes: r.tiff.notes } : null);
   return fits;
 }
 
-async function openBuffer(buffer, name, handle = null, localPath = null) {
+async function openBuffer(buffer, name, handle = null, localPath = null, kind = null) {
   // The open file's spectra go: ask first if any of them has changes that aren't saved
   if (state.spectrum && !(await okToDrop([CURRENT, ...state.overlays.filter((o) => o.fromFile)], 'Open'))) { setStatus(`${name} not opened`); return; }
   setStatus(`Opening ${name}…`);
   try {
-    const fits = await readFITS(buffer, name);
+    const fits = await readFITS(buffer, name, kind);
     // A camera raw, TIFF, PNG or XISF image, or a .bz2 file, is never written over: Save makes a new FITS file
     const fixed = fits.converted || /\.bz2$/i.test(name);
     fits.fileHandle = fixed ? null : handle; // for Save, which writes the file back
@@ -381,7 +381,7 @@ async function chooseFile() {
     try {
       r = await pickLocalFiles({ title: 'Open', start: recent.folder });
     } catch (err) {
-      if (err.status === 501) { nativeOpen = false; els.recentBtn.hidden = true; return chooseFile(); }
+      if (err.status === 501) { nativeOpen = false; return chooseFile(); }
       setStatus(err.message, true);
       return;
     }
@@ -422,7 +422,7 @@ let nativeOpen = false;
 let recent = { entries: [], folder: '' };
 try { recent = parseRecent(localStorage.getItem(RECENT_STORE)); } catch { /* storage blocked */ }
 const storeRecent = () => { try { localStorage.setItem(RECENT_STORE, recentText(recent)); } catch { /* storage blocked */ } };
-fileDialogAvailable().then((ok) => { nativeOpen = ok; els.recentBtn.hidden = !ok; });
+fileDialogAvailable().then((ok) => { nativeOpen = ok; });
 
 /**
  * Open files by their full paths: the first is opened, the others are added
@@ -471,6 +471,19 @@ function setRecentMenu(open) {
 function renderRecent() {
   const p = els.recentPanel;
   p.replaceChildren();
+  // Opening arrays from other programs (as in Mira MX's Open menu)
+  for (const [kind, label, tip] of [
+    ['text', 'Open text array…', 'Open columns of numbers in a text file (CSV, TSV, np.savetxt, astropy ECSV), whatever the file is named'],
+    ['binary', 'Open binary array…', 'Open a raw binary array (arr.tofile()), saying how its values are stored, whatever the file is named'],
+  ]) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'drop-item'; b.setAttribute('role', 'menuitem'); b.textContent = label; b.title = tip;
+    b.addEventListener('click', () => openArrayAs(kind)); // (Open asks about unsaved changes once the file is chosen)
+    p.append(b);
+  }
+  if (!nativeOpen) return; // the recent files: only with the computer's own Open dialog
+  const sep = document.createElement('div'); sep.className = 'drop-sep'; sep.setAttribute('role', 'separator');
+  p.append(sep);
   const head = document.createElement('div');
   head.className = 'recent-head';
   head.textContent = 'Recent files';
@@ -508,6 +521,22 @@ function renderRecent() {
   p.append(clear);
 }
 els.recentBtn.addEventListener('click', () => setRecentMenu(els.recentPanel.hidden));
+
+/**
+ * Open text array… and Open binary array… (the Open ▾ menu, as in Mira MX): a file
+ * read as that kind of array whatever its name (a .raw or .img from an
+ * instrument, a file with no extension). A binary file asks for its layout.
+ */
+function openArrayAs(kind) {
+  setRecentMenu(false);
+  const input = Object.assign(document.createElement('input'), { type: 'file' });
+  if (kind === 'text') input.accept = '.txt,.dat,.csv,.tsv,.tab,.asc,.ascii,.ecsv,.xy,.lis,.spec,text/plain,text/csv';
+  input.addEventListener('change', async () => {
+    const file = input.files?.[0];
+    if (file) await openBuffer(await file.arrayBuffer(), file.name, null, null, kind);
+  });
+  input.click();
+}
 document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#openMenu')) setRecentMenu(false); });
 
 /** Add every 1-D spectrum in each file (or a quick look of a 2-D frame) as an overlay. */
