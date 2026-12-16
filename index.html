@@ -37,6 +37,7 @@
         <button class="drop-item" id="saveFileAs" type="button" role="menuitem" title="Save the whole file (every HDU, the data as read) with its headers as edited in the Header window, as a new file; or, for a 2-D frame or other image, that image on its own, cropped if you like">File as FITS… <kbd>Ctrl Shift S</kbd></button>
         <button class="drop-item" id="saveAllTo" type="button" role="menuitem" title="Save every spectrum in the Spectra list (or those with unsaved changes) as new files in a folder you choose, with text added to each name">Save all to…</button>
         <button class="drop-item" id="copyCsv" type="button" role="menuitem">Copy as CSV <kbd>Ctrl C</kbd></button>
+        <button class="drop-item" id="savePub" type="button" role="menuitem" title="Open the plot in the Publication plot window, for a paper or a slide: every spectrum shown (Stacked: as a stack), with labeled axes and a journal's lettering and size">Publication plot…</button>
       </div>
     </div>
 
@@ -86,6 +87,7 @@
       <section class="viewport plot-pane" id="plotPane" aria-label="Spectrum plot">
         <div class="plot-tiles" id="plotTiles">
           <div class="plot-tile current" id="mainTile"><canvas id="plotCanvas"></canvas><span class="tile-name" id="mainTileName"></span></div>
+          <button class="pub-btn plot-pub-btn" id="plotPubBtn" type="button" hidden title="Publication plot: open the spectra shown in the Publication plot window, for a paper or a slide (Stacked: as a stack)" aria-label="Publication plot"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13"/><path d="M1.5 5h1.6M1.5 9h1.6M5 14.5v-1.6M9 14.5v-1.6M4 11l2.5-4 2.5 2.5 3-5"/></svg></button>
         </div>
         <div class="drop-hint" id="dropHint">
           <div class="drop-card">
@@ -127,22 +129,22 @@
           <p class="centroid-note" id="centroidNote" hidden></p>
         </div>
         <div class="cursor-card kw-card" id="kwCard" hidden>
-          <div class="region-head"><span class="region-title mono" id="kwTitle">Keyword plot</span><span class="kw-sum" id="kwSummary"></span><button class="btn small" id="kwCopy" type="button" title="Copy the values as CSV (spectrum number, name, x, y)">Copy</button><button class="btn small" id="kwClose" type="button" title="Close the keyword plot" aria-label="Close">✕</button></div>
+          <div class="region-head"><span class="region-title mono" id="kwTitle">Keyword plot</span><span class="kw-sum" id="kwSummary"></span><button class="pub-btn" id="kwPub" type="button" title="Publication plot: open the keyword plot in the Publication plot window, for a paper or a slide" aria-label="Publication plot"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13"/><path d="M1.5 5h1.6M1.5 9h1.6M5 14.5v-1.6M9 14.5v-1.6M4 11l2.5-4 2.5 2.5 3-5"/></svg></button><button class="btn small" id="kwCopy" type="button" title="Copy the values as CSV (spectrum number, name, x, y)">Copy</button><button class="btn small" id="kwClose" type="button" title="Close the keyword plot" aria-label="Close">✕</button></div>
           <canvas id="kwCanvas" class="kw-canvas"></canvas>
           <p class="kw-hover" id="kwHover" aria-live="polite">Point at a value to see it.</p>
         </div>
         <div class="cursor-card inspect-card" id="inspectCard" hidden>
           <div class="region-head"><span class="region-title mono" id="inspectTitle">Frame pixel</span><button class="btn small" id="inspectClose" type="button" title="Turn off every frame inspection tool" aria-label="Close">✕</button></div>
           <div class="inspect-part" id="inspectRowcolPart" hidden>
-            <canvas class="inspect-plot" id="inspectRowPlot" aria-label="Values along the row under the mouse"></canvas>
-            <canvas class="inspect-plot" id="inspectColPlot" aria-label="Values across the slit at the column under the mouse"></canvas>
+            <div class="pub-wrap"><canvas class="inspect-plot" id="inspectRowPlot" aria-label="Values along the row under the mouse"></canvas><button class="pub-btn on-canvas" id="inspectRowPub" type="button" title="Publication plot: open the values along this row in the Publication plot window" aria-label="Publication plot of the row"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13"/><path d="M1.5 5h1.6M1.5 9h1.6M5 14.5v-1.6M9 14.5v-1.6M4 11l2.5-4 2.5 2.5 3-5"/></svg></button></div>
+            <div class="pub-wrap"><canvas class="inspect-plot" id="inspectColPlot" aria-label="Values across the slit at the column under the mouse"></canvas><button class="pub-btn on-canvas" id="inspectColPub" type="button" title="Publication plot: open the values across the slit at this column in the Publication plot window" aria-label="Publication plot of the column"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13"/><path d="M1.5 5h1.6M1.5 9h1.6M5 14.5v-1.6M9 14.5v-1.6M4 11l2.5-4 2.5 2.5 3-5"/></svg></button></div>
           </div>
           <div class="inspect-part" id="inspectTablePart" hidden>
             <div class="inspect-part-head"><span>Pixel values</span><button class="btn small" id="inspectTableCopy" type="button" title="Copy the table as tab-separated text, to paste into a spreadsheet">Copy</button></div>
             <table class="pixel-table mono" id="inspectTable"></table>
           </div>
           <div class="inspect-part" id="inspectHistPart" hidden>
-            <div class="inspect-part-head"><span id="inspectHistTitle">Region</span><button class="btn small" id="inspectHistCopy" type="button" title="Copy the statistics and the bins as tab-separated text">Copy</button></div>
+            <div class="inspect-part-head"><span id="inspectHistTitle">Region</span><button class="pub-btn" id="inspectHistPub" type="button" title="Publication plot: open the histogram in the Publication plot window" aria-label="Publication plot of the histogram"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13"/><path d="M1.5 5h1.6M1.5 9h1.6M5 14.5v-1.6M9 14.5v-1.6M4 11l2.5-4 2.5 2.5 3-5"/></svg></button><button class="btn small" id="inspectHistCopy" type="button" title="Copy the statistics and the bins as tab-separated text">Copy</button></div>
             <canvas class="inspect-plot" id="inspectHistPlot" aria-label="Histogram of the values in the square around the mouse"></canvas>
             <dl class="kv mono" id="inspectHistStats"></dl>
           </div>
@@ -799,7 +801,7 @@
           <button class="btn small" id="frameAdjustReset" type="button" title="Contrast 1 and brightness 0">Reset</button>
         </div>
         <label class="check" title="A plot of the values across the slit at the column under the mouse (the mean of 5 columns), with the extraction aperture and sky bands: for placing them"><input type="checkbox" id="frameProfileOn" checked><span>Slit profile</span></label>
-        <canvas class="frame-profile" id="frameProfile" aria-label="Values across the slit"></canvas>
+        <div class="pub-wrap" id="frameProfileWrap"><canvas class="frame-profile" id="frameProfile" aria-label="Values across the slit"></canvas><button class="pub-btn on-canvas" id="frameProfilePub" type="button" title="Publication plot: open the slit profile in the Publication plot window" aria-label="Publication plot of the slit profile"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13"/><path d="M1.5 5h1.6M1.5 9h1.6M5 14.5v-1.6M9 14.5v-1.6M4 11l2.5-4 2.5 2.5 3-5"/></svg></button></div>
         <div class="frame-turns" role="group" aria-label="Rotate and mirror the frame">
           <span class="frame-turns-label" title="Turn or mirror the frame in its file: the pixels move as stored, the wavelength keywords and DISPAXIS follow, and Save writes the file">Rotate and mirror</span>
           <button class="btn small" type="button" data-turn="rot180" title="Rotate 180°">180°</button>
@@ -1466,6 +1468,7 @@
         <div class="pub-checks">
           <label class="check"><input type="checkbox" id="pubLogX"><span>Log X</span></label>
           <label class="check"><input type="checkbox" id="pubLogY"><span>Log Y</span></label>
+          <label class="check" title="The larger values at the bottom, as magnitudes and airmass are drawn"><input type="checkbox" id="pubInvertY"><span>Reverse Y</span></label>
           <label class="check" title="Minor ticks between the numbered ones"><input type="checkbox" id="pubMinor"><span>Minor ticks</span></label>
           <label class="check" title="Ticks on all four sides of the frame, as most journals' figures have"><input type="checkbox" id="pubMirror"><span>All sides</span></label>
           <label class="check"><input type="checkbox" id="pubGrid"><span>Grid</span></label>
@@ -1481,6 +1484,13 @@
           <label class="field"><span>Line (pt)</span><select id="pubLine"><option value="0.5">0.5</option><option value="0.8">0.8</option><option value="1">1</option><option value="1.5">1.5</option><option value="2">2</option></select></label>
           <label class="field"><span>Points (pt)</span><select id="pubMarker" title="The size of the point markers"><option value="1.5">1.5</option><option value="2.5">2.5</option><option value="3.5">3.5</option><option value="5">5</option><option value="7">7</option></select></label>
           <label class="field pub-span2"><span>Legend</span><select id="pubLegend"></select></label>
+        </div>
+        <div class="pub-stack" id="pubStack" hidden>
+          <label class="field" title="A stack of spectra: each one raised this much (in Y units) above the one below it, the first at the top. 0 draws them over one another. The values copied as CSV are not offset"><span>Offset between spectra</span><input type="number" id="pubOffset" step="any" inputmode="decimal" value="0"></label>
+          <button class="btn small" id="pubOffsetAuto" type="button" title="An offset that sets each spectrum above the next without touching (from the spread of the values inside the X limits)">Auto</button>
+          <button class="btn small" id="pubOffsetNone" type="button" title="Draw the spectra over one another">None</button>
+          <label class="check" title="Divide each spectrum (with its continuum and fits) by its median, so spectra of very different brightness can be stacked and compared. The values copied as CSV are not divided"><input type="checkbox" id="pubNormalize"><span>Normalize each</span></label>
+          <span class="pub-hint">For names beside the spectra, choose Legend: Beside each spectrum.</span>
         </div>
         <div class="pub-series" id="pubSeries" aria-label="The series: their names in the legend, how each is drawn, and its point marker"></div>
       </div>
@@ -1536,8 +1546,8 @@
         <button class="btn small" id="apBestSky" type="button" title="Put the sky bands from just past the object's wings out as far as the slit is free of other sources">Best sky bands</button>
         <button class="btn small primary" id="apBest" type="button" title="Set the aperture and sky bands with the best S/N for the extraction method chosen (Sum or Optimal)">Use best S/N</button>
       </div>
-      <canvas class="ap-profile" id="apProfile" aria-label="The frame's values across the slit, along the trace, with the aperture and sky bands"></canvas>
-      <canvas class="ap-curve" id="apCurve" aria-label="S/N against the aperture's half-width"></canvas>
+      <div class="pub-wrap ap-wrap"><canvas class="ap-profile" id="apProfile" aria-label="The frame's values across the slit, along the trace, with the aperture and sky bands"></canvas><button class="pub-btn on-canvas" id="apProfilePub" type="button" title="Publication plot: open the profile across the slit in the Publication plot window" aria-label="Publication plot of the profile"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13"/><path d="M1.5 5h1.6M1.5 9h1.6M5 14.5v-1.6M9 14.5v-1.6M4 11l2.5-4 2.5 2.5 3-5"/></svg></button></div>
+      <div class="pub-wrap ap-wrap"><canvas class="ap-curve" id="apCurve" aria-label="S/N against the aperture's half-width"></canvas><button class="pub-btn on-canvas" id="apCurvePub" type="button" title="Publication plot: open the S/N against the aperture's half-width in the Publication plot window" aria-label="Publication plot of the S/N curve"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13"/><path d="M1.5 5h1.6M1.5 9h1.6M5 14.5v-1.6M9 14.5v-1.6M4 11l2.5-4 2.5 2.5 3-5"/></svg></button></div>
       <p class="panel-note mono ap-info" id="apInfo"></p>
       <p class="panel-hint">Drag the green aperture edges or the blue sky band edges to move them. The profile is the median of the columns at each distance from the trace; the S/N is a typical column's, from the gain and read noise (or the frame's variance image).</p>
     </div>
@@ -1931,7 +1941,7 @@
       </div>
       <p class="panel-hint pl-night" id="plNight"></p>
       <canvas class="pl-plot" id="plPlot" aria-label="Airmass of the targets against local time, with daylight and twilight shaded and the Moon dashed"></canvas>
-      <div class="pl-plot-bar"><button class="btn small" id="plPng" type="button" title="Save the plot as a PNG picture (on white with White background checked in Plot style)">Save PNG…</button></div>
+      <div class="pl-plot-bar"><button class="btn small" id="plPng" type="button" title="Save the plot as a PNG picture (on white with White background checked in Plot style)">Save PNG…</button><button class="btn small" id="plPub" type="button" title="Open the plot in the Publication plot window, for a paper or a slide: the airmass of each target and the Moon against hours from local midnight (Save SVG, Save PNG, Print)">Publication plot…</button></div>
       <ul class="pl-summary" id="plSummary" aria-label="Summary for each target"></ul>
       <div class="pl-table-head">
         <label class="pl-field pl-table-for"><span>Table for target</span><select id="plTableFor" title="The target whose table is shown below, and copied or saved: at each time step of the night, its hour angle, altitude, azimuth and airmass, with the Sun and the Moon"></select></label>

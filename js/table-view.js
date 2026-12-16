@@ -102,6 +102,7 @@ export class TableView {
           <button class="btn small accent-outline table-make" type="button" title="Bin an event list's coordinates into an image">Make image…</button>
           <button class="btn small table-show" type="button">Show on image</button>
           <button class="btn small plot-png" type="button" title="Save the plot as a PNG picture">Save PNG…</button>
+          <button class="btn small plot-pub" type="button" title="Open the plot in the Publication plot window, for a paper or a slide: labeled axes, ticks on all sides, a journal's lettering and size (Save SVG, Save PNG, Print)">Publication plot…</button>
         </span>
         <button class="btn small table-print" type="button" title="Print the plot, or the rows shown (Ctrl+P); the print dialog can also save a PDF">Print…</button>
       </div>
@@ -166,6 +167,7 @@ export class TableView {
     q('.table-copy').addEventListener('click', () => this.copyRows());
     q('.table-csv').addEventListener('click', () => this.saveCSV());
     q('.plot-png').addEventListener('click', () => this.savePNG());
+    q('.plot-pub').addEventListener('click', () => { if (this.mode !== 'plot') this.setMode('plot'); this.ctx.openPub?.(this.pubSpec()); });
     q('.table-print').addEventListener('click', () => this.print());
     E.ask = q('.print-ask-dialog');
     E.ask.addEventListener('click', (e) => {
@@ -946,6 +948,24 @@ export class TableView {
     }
     if (this.mode === 'plot') this.drawPlot();
     await this.ctx.printPage?.(this.printInfo({ limit }));
+  }
+
+  /** The plot as the Publication plot window's data (pubplot.js): the values drawn, with the zoom as its limits. */
+  pubSpec() {
+    if (!this.active) return null;
+    const d = this._plotData(), P = this.plot;
+    if (!d || d.empty || !d.xs.length) return null;
+    const style = P.style === 'dots' ? 'points' : P.style === 'line' ? 'line' : 'step';
+    const shape = { disc: 'circle', ring: 'circle-open', square: 'square', plus: 'plus', cross: 'cross' }[$('tableDotShape')?.value] ?? 'circle';
+    const base = (this.fileName || 'table').replace(/\.(fits?|fts|evt)(\.(gz|fz))?$/i, '');
+    const name = d.vector ? `Row ${d.row + 1}` : (d.yc?.name ?? 'counts');
+    return {
+      source: `${this.fileName || 'Table'}${d.vector ? ` · row ${d.row + 1}` : ''}`, file: `${base}-plot`,
+      xLabel: `${d.xc.name}${d.xc.unit ? ` (${d.xc.unit})` : ''}`, yLabel: d.binned ? d.yLabel : d.yc?.unit ? `${d.yc.name} (${d.yc.unit})` : d.yLabel,
+      xMin: P.zoom ? P.zoom.x0 : null, xMax: P.zoom ? P.zoom.x1 : null,
+      yMin: P.zoom?.y0 ?? (d.binned && !P.ylog ? 0 : null), yMax: P.zoom?.y1 ?? null, logY: !!P.ylog,
+      series: [{ name, x: Array.from(d.xs), y: Array.from(d.ys), style, ...(style === 'points' ? { marker: shape } : {}) }],
+    };
   }
 
   async savePNG() {

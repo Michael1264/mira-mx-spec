@@ -30,6 +30,7 @@ export function initAperturePanel(ctx) {
     cols: $('apColumns'), scale: $('apScale'), best: $('apBest'), bestSky: $('apBestSky'),
   };
   let prof = null, key = '', analysis = null, drag = null, viewTimer = 0;
+  let shown = null; // the S/N model and marks drawn (for the Publication plot)
   /** The marks while dragging (else the settings). */
   let live = null;
 
@@ -60,7 +61,7 @@ export function initAperturePanel(ctx) {
     if (!prof) {
       el.info.textContent = o.whole ? 'Whole slit (arc) is chosen: there is no aperture. Click the frame on a spectrum, or Brightest, to extract with an aperture.' : 'Open a 2-D frame and extract a spectrum from it.';
       el.sub.textContent = '';
-      draw(el.prof, null); drawCurve(null);
+      draw(el.prof, null); drawCurve(null); shown = null;
       el.best.disabled = el.bestSky.disabled = true;
       return;
     }
@@ -72,6 +73,7 @@ export function initAperturePanel(ctx) {
     el.sub.textContent = `${prof.columns} columns (${prof.from + 1}–${prof.to + 1}), trace at row ${(prof.centerRow + 1).toFixed(1)}`;
     draw(el.prof, { model, shape, m });
     drawCurve({ model, m, o });
+    shown = { model, m };
     const now = model.snr(m.lower, m.upper);
     const a = analysis;
     const pct = (flux) => (a.total > 0 ? `${Math.round((100 * flux) / a.total)}%` : '—');
@@ -275,6 +277,25 @@ export function initAperturePanel(ctx) {
   el.cols.addEventListener('change', () => { key = ''; analysis = null; render(); });
   el.scale.addEventListener('change', render);
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => render()).observe(el.prof);
+
+  // The two plots in the Publication plot window (ctx.openPub)
+  const file = () => `${String(ctx.fileName?.() ?? 'frame').replace(/\.[^.]*$/, '')}`;
+  $('apProfilePub')?.addEventListener('click', () => {
+    if (!prof) { ctx.status?.('Open a 2-D frame and extract a spectrum from it first.'); return; }
+    const x = Array.from(prof.x), y = Array.from(prof.value);
+    const series = [{ name: 'Profile', x, y, style: 'step' }];
+    if (shown && shown.m.sky !== 'none' && Number.isFinite(shown.model.B)) series.push({ name: 'Sky level', x: [x[0], x[x.length - 1]], y: [shown.model.B, shown.model.B], style: 'line', dashed: true });
+    ctx.openPub?.({ source: el.sub.textContent || 'Profile across the slit', file: `${file()}-profile`, xLabel: 'Rows from the trace', yLabel: 'Value (median of the columns)', series });
+  });
+  $('apCurvePub')?.addEventListener('click', () => {
+    if (!shown) { ctx.status?.('Open a 2-D frame and extract a spectrum from it first.'); return; }
+    const { model, m } = shown;
+    const wMax = Math.max(1, (m.sky === 'none' ? Math.max(m.lower, m.upper) * 3 : m.skyInner) - 0.25);
+    const ws = [], sums = [], opts = [];
+    for (let w = 0.25; w <= wMax + 1e-9; w += 0.25) { const r = model.snr(w, w); ws.push(w); sums.push(r.sum); opts.push(r.optimal); }
+    ctx.openPub?.({ source: el.sub.textContent || 'S/N against aperture', file: `${file()}-snr`, xLabel: 'Aperture half-width (rows each side of the trace)', yLabel: 'S/N', yMin: 0,
+      series: [{ name: 'Sum', x: ws, y: sums, style: 'line' }, { name: 'Optimal', x: ws, y: opts, style: 'line', dashed: true }] });
+  });
 
   return {
     open() { if (!el.dlg.open) el.dlg.showModal(); key = ''; analysis = null; render(); },

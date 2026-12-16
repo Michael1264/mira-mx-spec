@@ -348,5 +348,30 @@ export function initPlanner(ctx) {
   el.span.addEventListener('change', () => { el.custom.hidden = el.span.value !== 'custom'; });
   const syncCustom = () => { el.custom.hidden = el.span.value !== 'custom'; };
   el.dlg.addEventListener('close', () => abort?.abort());
-  return { open: () => { open(); syncCustom(); }, update };
+  /**
+   * The plot as the Publication plot window's data (pubplot.js): each target's airmass, and the Moon's dashed,
+   * against hours from local midnight, the airmass axis reversed (1 at the top) from 1 to 3 as on the screen.
+   */
+  function pubSpec() {
+    if (!last?.times?.length) return null;
+    const mid = (jd) => {
+      // Hours from the local midnight nearest the middle of the night
+      const c = (last.jd0 + last.jd1) / 2 + last.off / 24 + 0.5;
+      return (jd + last.off / 24 + 0.5 - Math.round(c)) * 24;
+    };
+    const x = last.times.map(mid);
+    const y = (vals) => vals.map((v) => (v === null || !Number.isFinite(v) || v > 3.6 ? NaN : v));
+    const series = last.targets.map((t) => ({ name: t.name, x, y: y(t.rows.map((r) => r.airmass)), style: 'line' }));
+    series.push({ name: 'Moon', x, y: y(last.moon.map((m) => (m.alt >= 3 ? 1 / Math.sin(m.alt * Math.PI / 180) : null))), style: 'line', dashed: true });
+    const date = el.date.value;
+    return {
+      source: `Airmass${date ? `, night of ${date}` : ''}`, file: `airmass-${date || 'plan'}`,
+      xLabel: `Hours from local midnight (UTC ${last.off >= 0 ? '+' : '−'} ${Math.abs(last.off)} h)`, yLabel: 'Airmass',
+      xMin: mid(last.jd0), xMax: mid(last.jd1), yMin: 1, yMax: 3, invertY: true, series,
+    };
+  }
+  el.pub = $('plPub');
+  el.pub?.addEventListener('click', () => { const sp = pubSpec(); if (sp) ctx.openPub?.(sp); else say('Choose a site, a night and a target first.', true); });
+
+  return { open: () => { open(); syncCustom(); }, update, pubSpec };
 }
