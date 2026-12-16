@@ -11,10 +11,11 @@ import { toFitsBuffer, IMAGE_NAME } from '../js/io.js';
 import { parseFITS } from '../js/fits-parser.js';
 
 test('the kinds of file the server serves by path', () => {
-  for (const p of ['/d/a.fits', '/d/a.fit.gz', '/d/a.fits.bz2', '/d/a.fz', '/d/b.tif', '/d/b.png', '/d/b.xisf', '/d/c.CR2', '/d/c.dng', '/d/list.axf']) {
+  for (const p of ['/d/a.fits', '/d/a.fit.gz', '/d/a.fits.bz2', '/d/a.fz', '/d/b.tif', '/d/b.png', '/d/b.xisf', '/d/c.CR2', '/d/c.dng', '/d/list.axf',
+    '/d/s.npy', '/d/s.npz', '/d/s.txt', '/d/s.csv', '/d/s.ecsv', '/d/s.dat', '/d/s.bin', '/d/s.csv.gz']) {
     assert.ok(isOpenableLocalPath(p, path.posix), p);
   }
-  for (const p of ['a.fits', '/d/a.txt', '/d/a.exe', '/etc/passwd', '', '/d/a.fits\0.txt', null]) {
+  for (const p of ['a.fits', '/d/a.doc', '/d/a.exe', '/etc/passwd', '', '/d/a.fits\0.txt', null]) {
     assert.ok(!isOpenableLocalPath(p, path.posix), String(p));
   }
   assert.ok(isOpenableLocalPath('C:\\data\\a.fits', path.win32));

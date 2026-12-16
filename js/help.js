@@ -64,6 +64,7 @@ export const HELP_TOPICS = {
   plannerDialog: 'The Airmass planner',
   tkDialog: 'Missing time keywords',
   saveAsDialog: 'Saving an image on its own',
+  binaryDialog: 'Opening arrays from Python and other programs',
 };
 
 /**
