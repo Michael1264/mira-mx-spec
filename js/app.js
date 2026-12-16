@@ -10,6 +10,7 @@
 
 import { parseFITS, FITSHeader, imageShape, readImagePlane } from './fits-parser.js';
 import { toFitsBuffer, fetchBuffer } from './io.js';
+import { BINARY_TYPES, binaryShape, binaryPreview } from './arrays.js';
 import {
   findSpectra, readSpectrum, read2DFrame, spatialProfile, quickAperture, waveSummary,
 } from './spectrum.js';
@@ -18,8 +19,14 @@ import { findLines, autoIdentify, fitSolution, solutionWaves, meanDispersion, re
 import { TREND_KEYS, obsTime, obsAirmass, trendValue, trendWeights, trendScatter, formatTrendValue, blendWaves } from './wavetrend.js';
 import { LINE_LISTS } from './linelists.js';
 import { polyFrom } from './polyfit.js';
-import { SpectrumPlot, LINE_STYLES, indexRange } from './plot.js';
+import { SpectrumPlot, LINE_STYLES, SPECTRUM_STYLE_DEFAULT, indexRange } from './plot.js';
 import { initAperturePanel } from './aperture-panel.js';
+import { glPlot } from './gl-plot.js';
+import { normalizeStyle, describeStyle, pubLook } from './plot-style.js';
+import { initPlotStyleDialog } from './plot-style-panel.js';
+import { SvgContext, svgDocument } from './svg-context.js';
+import { parseColor, onWhitePixel } from './theme-colors.js';
+import { drawPubPlot, pubCsv, PUB_SIZES, PUB_FONTS, PUB_STYLES, PUB_LEGEND, PUB_COLORS, PUB_MARKERS, PUB_MARKER_ORDER, PUB_COLOR_MODES, PUB_DEFAULTS } from './pubplot.js';
 import { makeDialogsMovable } from './dialog-move.js';
 import { initListMaker } from './list-maker.js';
 import { initSkyPane } from './sky-pane.js';
@@ -40,6 +47,10 @@ import { SMOOTHERS, smooth, oddWidth } from './smooth.js';
 import { spectrumToCSV, spectrumToFITS, safeFileName, saveAllNames, fitsUnit } from './export.js';
 import { fitContinuum, measureLine, velocity, C_KMS, REST_LINES, measurementsToCSV } from './measure.js';
 import { FIT_MODELS } from './profiles.js';
+import { fitMarkedLines, markedFitCsv } from './linefit.js';
+import { rangeStats } from './spec-stats.js';
+import { AXIS_KINDS, makeAxisMap, headerSaysAir } from './spectral-axis.js';
+import { LINES, onLinesChanged, loadLines, initLineEditor, openLineEditor, linesForSettings, linesFromSettings } from './line-editor.js';
 import { initOnline } from './online.js';
 import { initHeaderWindow } from './header-window.js';
 import { recordHeaderChange, stepHeaderHistory, headerHistoryLabels } from './header-history.js';
@@ -57,7 +68,9 @@ import { FITSTable, isTableHDU, tableFitsFile } from './fits-table.js';
 import { TableView, PRINT_FIRST_ROWS } from './table-view.js';
 import { isFileList, parseFileList } from './filelist.js';
 import { collapseCube, brightestSpaxel, planesBetween, apertureSpaxels } from './ifu.js';
-import { momentMaps, momentUnit } from './cube.js';
+import { momentMaps, momentUnit, fitMaps, FIT_MAPS_MAX_VALUES } from './cube.js';
+import { initCardMover } from './card-move.js';
+import { floatBitpix } from './pixels.js';
 import { computeStats, computeLimits } from './stats.js';
 import { getDisplayLUT } from './colormaps.js';
 import { headerBary, baryVelocity, headerTarget } from './barycentric.js';
@@ -193,9 +206,60 @@ const state = {
 // ---------------------------------------------------------------------------
 // Status line and number formatting
 
+/** The cards over the plot that can be moved (made with the cards, below). */
+let cardMover = null;
+
+/** The status bar's recent messages, newest first ({msg, time, isError}), for the Messages panel (click the status line; from Mira MX). */
+const statusLog = [];
+
 function setStatus(text, isError = false) {
   els.status.textContent = text;
+  els.status.title = `${text}\n(click to see the whole message and the ones before it)`;
   els.status.classList.toggle('error', isError);
+  if (text && statusLog[0]?.msg !== text) {
+    statusLog.unshift({ msg: String(text), time: new Date(), isError });
+    if (statusLog.length > 20) statusLog.length = 20;
+  } else if (statusLog[0]) statusLog[0].isError = isError;
+  if (!$('statusFull')?.hidden) renderStatusLog();
+}
+
+/** Fill the Messages panel from statusLog: the newest message first, each with its time. */
+function renderStatusLog() {
+  const two = (n) => String(n).padStart(2, '0');
+  $('statusLog').replaceChildren(...statusLog.map((e) => {
+    const li = document.createElement('li');
+    if (e.isError) li.className = 'error';
+    const t = document.createElement('time');
+    t.textContent = `${two(e.time.getHours())}:${two(e.time.getMinutes())}:${two(e.time.getSeconds())}`;
+    const m = document.createElement('span');
+    m.textContent = e.msg;
+    li.append(t, m);
+    return li;
+  }));
+}
+
+/** Show or hide the Messages panel (a click on the status line; Esc, ✕ or a click elsewhere closes it). */
+function toggleStatusFull(show = $('statusFull').hidden) {
+  $('statusFull').hidden = !show;
+  if (show) renderStatusLog();
+}
+{
+  els.status.addEventListener('click', () => toggleStatusFull());
+  $('statusFullClose').addEventListener('click', () => toggleStatusFull(false));
+  $('statusCopy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(statusLog[0]?.msg ?? ''); $('statusCopy').textContent = 'Copied'; setTimeout(() => { $('statusCopy').textContent = 'Copy'; }, 1200); }
+    catch { const r = document.createRange(); r.selectNodeContents($('statusLog').firstElementChild ?? $('statusLog')); getSelection().removeAllRanges(); getSelection().addRange(r); }
+  });
+  document.addEventListener('pointerdown', (e) => { if (!$('statusFull').hidden && !$('statusFull').contains(e.target) && e.target !== els.status) toggleStatusFull(false); }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('statusFull').hidden) { toggleStatusFull(false); e.stopPropagation(); } }, true);
+}
+
+/** A 64-bit value (pixels.js) with up to 15 significant digits, so 100000001 isn't shown as 1.0000e+8 (as Mira MX). */
+function fmtWide(v) {
+  if (!Number.isFinite(v)) return fmt(v);
+  if (v === 0) return '0';
+  const a = Math.abs(v);
+  return a >= 1e15 || a < 1e-4 ? v.toExponential(14).replace(/\.?0+e/, 'e') : String(Number(v.toPrecision(15)));
 }
 
 function fmt(v) {
@@ -208,25 +272,72 @@ function fmt(v) {
 // ---------------------------------------------------------------------------
 // Opening files
 
+/** The last layout chosen for a binary array, offered again for the next binary file of the same size. */
+let lastBinary = null;
+
+/**
+ * Ask how a raw binary file's values are stored (arrays.js reads it): the
+ * element type, byte order, bytes to skip, and the shape. Starts from the
+ * guess (or the last layout, for a file of the same size), and shows the first
+ * values as read. Resolves to the layout, or null when canceled.
+ * @param {Uint8Array} bytes
+ * @param {string} name
+ * @param {import('./arrays.js').BinaryLayout} guess
+ */
+function askBinaryLayout(bytes, name, guess) {
+  const dlg = $('binaryDialog');
+  const q = { type: $('binType'), order: $('binOrder'), offset: $('binOffset'), width: $('binWidth'), height: $('binHeight'), preview: $('binPreview'), go: $('binGo'), cancel: $('binCancel') };
+  if (!q.type.options.length) for (const [v, label] of BINARY_TYPES) q.type.add(new Option(`${label} (${v})`, v));
+  const start = lastBinary && lastBinary.size === bytes.length ? lastBinary.layout : guess;
+  q.type.value = start.type; q.order.value = start.little ? 'little' : 'big';
+  q.offset.value = String(start.offset ?? 0); q.width.value = String(start.width ?? 0); q.height.value = String(start.height ?? 0);
+  $('binSub').textContent = `${name} · ${bytes.length.toLocaleString()} bytes`;
+  const layout = () => ({ type: q.type.value, little: q.order.value === 'little', offset: Math.max(0, Math.floor(+q.offset.value || 0)), width: Math.max(0, Math.floor(+q.width.value || 0)), height: Math.max(0, Math.floor(+q.height.value || 0)) });
+  const show = () => {
+    const l = layout();
+    let text, bad = false;
+    try {
+      const sh = binaryShape(bytes.length, l);
+      bad = sh.used < 2;
+      const first = binaryPreview(bytes, l, 6).map((v) => fmt(v)).join(', ');
+      text = bad ? 'Fewer than 2 values with this layout.'
+        : `${sh.height > 1 ? `A 2-D frame, ${sh.width} × ${sh.height}` : `A 1-D spectrum, ${sh.width.toLocaleString()} points`}${sh.left ? ` (${sh.left} values left over)` : ''}. First values: ${first}…`;
+    } catch (err) { text = err.message; bad = true; }
+    q.preview.textContent = text;
+    q.preview.classList.toggle('error', bad);
+    q.go.disabled = bad;
+  };
+  show();
+  return new Promise((resolve) => {
+    const ctl = new AbortController();
+    const done = (v) => { ctl.abort(); if (dlg.open) dlg.close(); resolve(v); };
+    for (const el of [q.type, q.order, q.offset, q.width, q.height]) el.addEventListener('input', show, { signal: ctl.signal });
+    q.go.addEventListener('click', () => { const l = layout(); lastBinary = { size: bytes.length, layout: l }; done(l); }, { signal: ctl.signal });
+    q.cancel.addEventListener('click', () => done(null), { signal: ctl.signal });
+    dlg.addEventListener('close', () => done(null), { signal: ctl.signal });
+    dlg.showModal();
+  });
+}
+
 /**
  * A file's bytes as parsed FITS: decompressed when gzip- or bzip2-compressed,
  * and turned into FITS when a TIFF, PNG, XISF or camera raw image (io.js, from
  * Mira MX), as a long-slit frame from a DSLR or CMOS camera may be. `converted`
  * says what such a file was ({kind, summary, notes}); it can't be written back.
  */
-async function readFITS(buffer, name = '') {
-  const r = await toFitsBuffer(buffer, name);
+async function readFITS(buffer, name = '', kind = null) {
+  const r = await toFitsBuffer(buffer, name, { binaryLayout: askBinaryLayout, kind });
   const fits = parseFITS(r.buffer);
   fits.converted = r.converted ?? (r.tiff ? { kind: 'tiff', summary: r.tiff.summary, notes: r.tiff.notes } : null);
   return fits;
 }
 
-async function openBuffer(buffer, name, handle = null, localPath = null) {
+async function openBuffer(buffer, name, handle = null, localPath = null, kind = null) {
   // The open file's spectra go: ask first if any of them has changes that aren't saved
   if (state.spectrum && !(await okToDrop([CURRENT, ...state.overlays.filter((o) => o.fromFile)], 'Open'))) { setStatus(`${name} not opened`); return; }
   setStatus(`Opening ${name}…`);
   try {
-    const fits = await readFITS(buffer, name);
+    const fits = await readFITS(buffer, name, kind);
     // A camera raw, TIFF, PNG or XISF image, or a .bz2 file, is never written over: Save makes a new FITS file
     const fixed = fits.converted || /\.bz2$/i.test(name);
     fits.fileHandle = fixed ? null : handle; // for Save, which writes the file back
@@ -234,7 +345,7 @@ async function openBuffer(buffer, name, handle = null, localPath = null) {
     const sources = findSpectra(fits);
     // The spectra shown with Show all came with the old file, and go with it
     if (state.overlays.some((o) => o.fromFile)) setSpectraList(spectraList().filter((e) => !e.fromFile));
-    adoptFile({ fits, fileName: name, fileBytes: /\.gz$/i.test(name) ? null : buffer.byteLength, sources });
+    adoptFile({ fits, fileName: name, fileBytes: /\.gz$/i.test(name) || fits.converted ? null : buffer.byteLength, sources });
     if (!sources.length) {
       showNothing();
       setStatus(`${name}: no spectra found (${fits.hdus.length} HDU${fits.hdus.length === 1 ? '' : 's'}). Use Header${fits.hdus.some(isTableHDU) ? ' or Table' : ''} to see what it holds.`, true);
@@ -242,7 +353,9 @@ async function openBuffer(buffer, name, handle = null, localPath = null) {
     }
     selectSource(sources[0]);
     markOpened(CURRENT);
-    setStatus(`${name}: ${sources.length} spectr${sources.length === 1 ? 'um' : 'a'} found`);
+    // An array file (NumPy, text, binary): what it was read as
+    const arr = ['npy', 'npz', 'text', 'binary'].includes(fits.converted?.kind) ? ` (${fits.converted.summary}${fits.converted.notes?.length ? `; ${fits.converted.notes.join('; ')}` : ''})` : '';
+    setStatus(`${name}: ${sources.length} spectr${sources.length === 1 ? 'um' : 'a'} found${arr}`);
     // Every spectrum in the file goes in the Spectra list (unless there are very many), drawn as Display as says
     const more = unshownInFile().length;
     if (more) {
@@ -253,6 +366,7 @@ async function openBuffer(buffer, name, handle = null, localPath = null) {
       } else setStatus(`${name}: ${sources.length} spectra found; click Show all spectra in the file to show them all`);
     }
   } catch (err) {
+    if (err.canceled) { setStatus(`${name} not opened`); return; }
     console.error(err);
     setStatus(`Could not open ${name}: ${err.message}`, true);
   }
@@ -331,12 +445,12 @@ async function chooseFile() {
     try {
       r = await pickLocalFiles({ title: 'Open', start: recent.folder });
     } catch (err) {
-      if (err.status === 501) { nativeOpen = false; els.recentBtn.hidden = true; return chooseFile(); }
+      if (err.status === 501) { nativeOpen = false; return chooseFile(); }
       setStatus(err.message, true);
       return;
     }
     if (!r) return;
-    if (!r.paths.length) { setStatus('Only FITS files, TIFF, PNG, XISF and camera raw images, and Mira File Lists can be opened', true); return; }
+    if (!r.paths.length) { setStatus('Only FITS files, TIFF, PNG, XISF and camera raw images, NumPy, text and binary arrays, and Mira File Lists can be opened', true); return; }
     await openPaths(r.paths);
     return;
   }
@@ -348,6 +462,7 @@ async function chooseFile() {
       types: [
         { description: 'FITS files', accept: { 'application/fits': ['.fits', '.fit', '.fts', '.fz', '.gz', '.bz2'] } },
         { description: 'TIFF, PNG, XISF and camera raw images', accept: { 'image/*': ['.tif', '.tiff', '.png', '.xisf', '.dng', '.cr2', '.cr3', '.nef', '.nrw', '.arw', '.raf', '.orf', '.rw2', '.pef'] } },
+        { description: 'NumPy, text and binary arrays', accept: { 'application/octet-stream': ['.npy', '.npz', '.bin', '.dat'], 'text/plain': ['.txt', '.csv', '.tsv', '.tab', '.asc', '.ascii', '.ecsv', '.xy'] } },
         { description: 'Mira File Lists', accept: { 'text/plain': ['.axf'] } },
       ],
     });
@@ -371,7 +486,7 @@ let nativeOpen = false;
 let recent = { entries: [], folder: '' };
 try { recent = parseRecent(localStorage.getItem(RECENT_STORE)); } catch { /* storage blocked */ }
 const storeRecent = () => { try { localStorage.setItem(RECENT_STORE, recentText(recent)); } catch { /* storage blocked */ } };
-fileDialogAvailable().then((ok) => { nativeOpen = ok; els.recentBtn.hidden = !ok; });
+fileDialogAvailable().then((ok) => { nativeOpen = ok; });
 
 /**
  * Open files by their full paths: the first is opened, the others are added
@@ -420,6 +535,19 @@ function setRecentMenu(open) {
 function renderRecent() {
   const p = els.recentPanel;
   p.replaceChildren();
+  // Opening arrays from other programs (as in Mira MX's Open menu)
+  for (const [kind, label, tip] of [
+    ['text', 'Open text array…', 'Open columns of numbers in a text file (CSV, TSV, np.savetxt, astropy ECSV), whatever the file is named'],
+    ['binary', 'Open binary array…', 'Open a raw binary array (arr.tofile()), saying how its values are stored, whatever the file is named'],
+  ]) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'drop-item'; b.setAttribute('role', 'menuitem'); b.textContent = label; b.title = tip;
+    b.addEventListener('click', () => openArrayAs(kind)); // (Open asks about unsaved changes once the file is chosen)
+    p.append(b);
+  }
+  if (!nativeOpen) return; // the recent files: only with the computer's own Open dialog
+  const sep = document.createElement('div'); sep.className = 'drop-sep'; sep.setAttribute('role', 'separator');
+  p.append(sep);
   const head = document.createElement('div');
   head.className = 'recent-head';
   head.textContent = 'Recent files';
@@ -457,6 +585,22 @@ function renderRecent() {
   p.append(clear);
 }
 els.recentBtn.addEventListener('click', () => setRecentMenu(els.recentPanel.hidden));
+
+/**
+ * Open text array… and Open binary array… (the Open ▾ menu, as in Mira MX): a file
+ * read as that kind of array whatever its name (a .raw or .img from an
+ * instrument, a file with no extension). A binary file asks for its layout.
+ */
+function openArrayAs(kind) {
+  setRecentMenu(false);
+  const input = Object.assign(document.createElement('input'), { type: 'file' });
+  if (kind === 'text') input.accept = '.txt,.dat,.csv,.tsv,.tab,.asc,.ascii,.ecsv,.xy,.lis,.spec,text/plain,text/csv';
+  input.addEventListener('change', async () => {
+    const file = input.files?.[0];
+    if (file) await openBuffer(await file.arrayBuffer(), file.name, null, null, kind);
+  });
+  input.click();
+}
 document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#openMenu')) setRecentMenu(false); });
 
 /** Add every 1-D spectrum in each file (or a quick look of a 2-D frame) as an overlay. */
@@ -598,7 +742,7 @@ function showNothing() {
   frameView.setFrame(null);
   els.stage.classList.remove('with-frame');
   els.framePane.hidden = true;
-  for (const p of [$('cubePanel'), $('framePanel'), els.infoPanel, els.extractPanel, $('calibFrameBox'), $('pmPanel'), els.crPanel, els.arithPanel, els.calPanel, els.smoothPanel, els.centroidPanel, els.contPanel, els.linePanel, els.displayPanel, els.overlayPanel, els.printPanel, $('kwplotPanel'), $('inspectPanel')]) p.hidden = true;
+  for (const p of [$('cubePanel'), $('framePanel'), els.infoPanel, els.extractPanel, $('calibFrameBox'), $('pmPanel'), els.crPanel, els.arithPanel, els.calPanel, els.smoothPanel, els.centroidPanel, els.contPanel, els.linePanel, els.displayPanel, els.overlayPanel, els.printPanel, $('kwplotPanel'), $('statsPanel'), $('inspectPanel')]) p.hidden = true;
   $('cubeFrom').value = $('cubeTo').value = '';
   els.extractBtn.disabled = true;
   lastOverlay = null;
@@ -732,7 +876,7 @@ function setToolsEnabled(on) {
 }
 
 function showPanels() {
-  for (const p of [els.smoothPanel, els.centroidPanel, els.contPanel, els.linePanel, els.displayPanel, els.overlayPanel, els.printPanel, $('kwplotPanel')]) p.hidden = false;
+  for (const p of [els.smoothPanel, els.centroidPanel, els.contPanel, els.linePanel, els.displayPanel, els.overlayPanel, els.printPanel, $('kwplotPanel'), $('statsPanel')]) p.hidden = false;
   setToolsEnabled(true);
   updateCursorCard();
 }
@@ -1001,7 +1145,8 @@ function layoutPlots() {
     f.name.textContent = short(o.spectrum.name);
     f.name.style.color = o.color;
     f.tile.title = `${o.spectrum.name}\nClick to make it the current spectrum`;
-    f.plot.style = plot.style;
+    f.plot.plotStyle = plot.plotStyle;
+    f.plot.axisMap = plot.axisMap;
     f.plot.showErrors = plot.showErrors;
     const p = processed(o);
     f.plot.layers = [{ spectrum: p.spectrum, color: o.color, visible: true, scale: els.normalize.checked ? 1 / medianFlux(p.spectrum) : 1, offset: 0, original: settings.smoothOn && settings.smoothShowOriginal ? p.original : null }];
@@ -1203,6 +1348,7 @@ function placeKwCard() {
   if (settings.kwplotInSidebar && card.parentNode !== slot) slot.append(card);
   else if (!settings.kwplotInSidebar && card.parentNode !== home.parent) home.parent.insertBefore(card, home.next);
   card.classList.toggle('docked', !!settings.kwplotInSidebar);
+  cardMover?.applyCard(card);
   $('kwplotInSidebar').checked = !!settings.kwplotInSidebar;
 }
 function drawKw() {
@@ -1810,10 +1956,26 @@ let lineRows = [];
 /** Measurements made since the card was last copied or saved (asked about when leaving the page). */
 let linesUnsaved = false;
 
-for (const [w, name] of REST_LINES) { const o = document.createElement('option'); o.value = String(w); o.label = name; els.restLines.append(o); }
+/** The Rest λ choices: the lines in use (Edit lines…), and those added from an online list. */
+const onlineRestLines = [];
+function fillRestLines() {
+  els.restLines.innerHTML = '';
+  const have = new Set();
+  for (const [w, name] of [...LINES, ...onlineRestLines]) {
+    const v = String(+Number(w).toFixed(3));
+    if (have.has(v)) continue;
+    have.add(v);
+    const o = document.createElement('option'); o.value = v; o.label = name; els.restLines.append(o);
+  }
+}
+fillRestLines();
 for (const [k, v] of Object.entries(FIT_MODELS)) els.lineModel.add(new Option(v, k));
 els.lineModel.value = settings.lineModel;
 const FIT_KEYS = Object.keys(FIT_MODELS).filter((k) => k !== 'none');
+/** The models fitted to a new line: all of them, but three to five Gaussians only when one of them is chosen (each
+ * starts from the fit with one fewer, so those are fitted first). */
+const MANY_GAUSS = ['gauss3', 'gauss4', 'gauss5'];
+const fitKeysFor = (model = settings.lineModel) => FIT_KEYS.filter((k) => !MANY_GAUSS.includes(k) || MANY_GAUSS.indexOf(k) <= MANY_GAUSS.indexOf(model));
 /** The chosen model's fit of a measurement, or null (None, or a fit that failed). */
 const fitOf = (m, model = settings.lineModel) => (model === 'none' ? null : m.fits?.[model] ?? null);
 const modelName = (model = settings.lineModel) => FIT_MODELS[model] ?? model;
@@ -1900,7 +2062,7 @@ async function measure(x0, x1) {
 
 /** Measure spectrum s between x0 and x1 (continuum c, or null for a line between the ends) as a row of the card. */
 function measureRow(s, c, x0, x1, normalized) {
-  const m = measureLine(s.wave, s.flux, s.error, c, x0, x1, { gaussian: true, models: FIT_KEYS });
+  const m = measureLine(s.wave, s.flux, s.error, c, x0, x1, { gaussian: true, models: fitKeysFor() });
   if (!m) return null;
   const curves = {};
   const n = 300, wave = Float64Array.from({ length: n }, (_, i) => m.x0 + ((m.x1 - m.x0) * i) / (n - 1));
@@ -1910,6 +2072,13 @@ function measureRow(s, c, x0, x1, normalized) {
 }
 
 const unitSuffix = (s) => (s.waveUnit && s.waveUnit !== 'pixel' ? ` ${s.waveUnit}` : '');
+
+/** W50 and W20 of a measured line (model-free, between the outermost crossings of 50% and 20% of its peak). */
+function widthsText(m, unit) {
+  const u = unit && unit !== 'pixel' ? ` ${unit}` : '';
+  const w = (x) => (Number.isFinite(x?.width) ? `${fmt(x.width)}${u}` : '— (the line is cut off)');
+  return m.w50 ? `\nW50 ${w(m.w50)}, W20 ${w(m.w20)}` : '';
+}
 
 /** Value and error, with digits to suit the error. */
 function pm(v, e) {
@@ -1941,7 +2110,7 @@ function renderLines() {
     const spec = document.createElement('td'); spec.className = 'spec-col'; spec.textContent = short(r.spectrum); spec.title = r.spectrum;
     if (r.spectrum !== cur) tr.className = 'other';
     else if (k === lineRows.length - 1) tr.className = 'latest';
-    tr.title = `${r.spectrum}\n${m.kind}, ${fmt(m.x0)} – ${fmt(m.x1)}${r.waveUnit !== 'pixel' ? ` ${r.waveUnit}` : ''}${Number.isFinite(r.rest) ? `\nRest λ ${fmt(r.rest)}${r.z ? `, velocity relative to z = ${r.z}` : ''}${Number.isFinite(r.bc) ? `, barycentric (${signed(r.bc)} km/s added)` : ''}` : ''}${g ? `\n${modelName(model)} fit${r.hasErrors ? `: χ²ᵣ ${fmt(g.chi2r)}` : ''}${g.notes.length ? `\n${g.notes.join('\n')}` : ''}` : model !== 'none' ? `\nThe ${modelName(model)} fit did not converge: direct values shown` : ''}${Number.isFinite(m.noise) ? `\nDirect errors estimated from the scatter of the data (noise ${fmt(m.noise)} per point)` : ''}\nClick to show it`;
+    tr.title = `${r.spectrum}\n${m.kind}, ${fmt(m.x0)} – ${fmt(m.x1)}${r.waveUnit !== 'pixel' ? ` ${r.waveUnit}` : ''}${Number.isFinite(r.rest) ? `\nRest λ ${fmt(r.rest)}${r.z ? `, velocity relative to z = ${r.z}` : ''}${Number.isFinite(r.bc) ? `, barycentric (${signed(r.bc)} km/s added)` : ''}` : ''}${g ? `\n${modelName(model)} fit${r.hasErrors ? `: χ²ᵣ ${fmt(g.chi2r)}` : ''}${g.notes.length ? `\n${g.notes.join('\n')}` : ''}` : model !== 'none' ? `\nThe ${modelName(model)} fit did not converge: direct values shown` : ''}${Number.isFinite(m.noise) ? `\nDirect errors estimated from the scatter of the data (noise ${fmt(m.noise)} per point)` : ''}${widthsText(m, r.waveUnit)}\nClick to show it`;
     const cell = ([v, e]) => { const td = document.createElement('td'); td.textContent = v; if (e) { const sm = document.createElement('small'); sm.textContent = e; td.append(sm); } return td; };
     const center = g ? g.center : m.center;
     const v0 = Number.isFinite(r.rest) ? velocity(center, r.rest, r.z) : NaN;
@@ -1963,6 +2132,7 @@ function renderLines() {
     if (g) {
       const sm = document.createElement('small');
       const parts = [...g.brief, ...(r.hasErrors && Number.isFinite(g.chi2r) ? [`χ²ᵣ ${fmt(g.chi2r)}`] : [])];
+      if (Number.isFinite(m.w50?.width)) parts.push(`W50 ${fmt(m.w50.width)}${Number.isFinite(m.w20?.width) ? `, W20 ${fmt(m.w20.width)}` : ''}`);
       // A Double Gaussian lists each component on its own line
       if (g.components) for (const part of parts) { const s = document.createElement('small'); s.textContent = part; fitTd.append(s); }
       else { sm.textContent = parts.join(' · '); fitTd.append(sm); }
@@ -2028,6 +2198,7 @@ function placeLineCard() {
   if (inSidebar && els.lineCard.parentNode !== els.lineDock) els.lineDock.append(els.lineCard);
   else if (!inSidebar && els.lineCard.parentNode !== lineCardHome.parent) lineCardHome.parent.insertBefore(els.lineCard, lineCardHome.next);
   els.lineCard.classList.toggle('docked', inSidebar);
+  cardMover?.applyCard(els.lineCard);
   els.lineInSidebar.checked = inSidebar;
   renderLines();
 }
@@ -2081,6 +2252,7 @@ function updatePlotExtras() {
     if (cont.fit && !isNormalized()) curves.push({ wave: s.wave, y: cont.fit.continuum, color: cssVar('--continuum', '#ff6fb5'), dash: [7, 4], width: 1.4 });
     if (isNormalized()) curves.push({ wave: [s.wave[0], s.wave[s.wave.length - 1]], y: [1, 1], color: cssVar('--continuum', '#ff6fb5'), dash: [7, 4], width: 1 });
     lineMarksOn(s.name, isNormalized(), spans, curves);
+    markedFitCurves(s, curves);
     // Apply to all spectra: the lines measured on the overlays drawn on the plot (Overlay)
     if (settings.lineMeasureAll && !multiPanel() && settings.plotLayout !== 'single') {
       state.overlays.forEach((o, k) => {
@@ -2103,14 +2275,26 @@ function updatePlotExtras() {
     f.plot.draw();
   }
   plot.lineMarks = s ? expectedLineMarks(s) : [];
-  plot.draw();
+  applyAxis();
+  queueStats();
 }
 
 // ---------------------------------------------------------------------------
 // Redshift and expected lines
 
 /** Line lists that can be marked on the plot: key → {label, lines: [λ (Å, air), name][]} */
-const markLists = { common: { label: 'Common lines', lines: REST_LINES.map(([w, n]) => [w, n.replace(/ \d+$/, '')]) } };
+const markLists = { common: { label: 'Common lines', lines: [] } };
+/** Common lines: the lines in use (Edit lines…), their names without a trailing wavelength. */
+const commonMarks = () => LINES.map(([w, n]) => [w, n.replace(/ \d+$/, '')]);
+markLists.common.lines = commonMarks();
+onLinesChanged(() => {
+  markLists.common.lines = commonMarks();
+  fillRestLines();
+  if (els.lineMarkSet.value === 'common') updatePlotExtras();
+});
+initLineEditor({ confirm: (title, text, ok) => new Promise((res) => confirmFirst(title, text, ok, () => res(true), () => res(false))) });
+loadLines();
+$('editLinesBtn').addEventListener('click', openLineEditor);
 
 function redshift() {
   const z = Number(els.lineZ.value);
@@ -2144,15 +2328,84 @@ function setMarkList(label, lines) {
 }
 
 function addRestLines(lines) {
-  const have = new Set([...els.restLines.options].map((o) => o.value));
-  for (const [w, name] of lines) {
-    const v = String(+w.toFixed(3));
-    if (have.has(v)) continue;
-    const o = document.createElement('option');
-    o.value = v; o.label = name;
-    els.restLines.append(o);
-  }
+  onlineRestLines.push(...lines);
+  fillRestLines();
 }
+
+// ---------------------------------------------------------------------------
+// Fit marked lines (as Mira MX's Line fit): the marked lines in the part shown, fitted together
+
+/** The latest fit: {fit, spectrum (name), waveUnit, fluxUnit, z, x0, x1}, drawn on the plot while it is the current spectrum's. */
+let markedFit = null;
+const TO_ANGSTROM = { 'Å': 1, nm: 10, 'µm': 1e4 };
+
+function runMarkedFit() {
+  const s = state.spectrum, dlg = $('markedFitDialog');
+  if (!s) { setStatus('Open a spectrum first', true); return; }
+  const list = markLists[els.lineMarkSet.value];
+  const toRest = TO_ANGSTROM[s.waveUnit];
+  if (!toRest) { setStatus('Fit marked lines needs wavelengths in Å, nm or µm', true); return; }
+  if (!list) { setStatus('Choose the lines to mark first (Mark lines), then zoom to the lines to fit', true); return; }
+  const { x0, x1 } = plot.view;
+  let k0 = -1, k1 = -1;
+  for (let k = 0; k < s.wave.length; k++) if (s.wave[k] >= Math.min(x0, x1) && s.wave[k] <= Math.max(x0, x1)) { if (k0 < 0) k0 = k; k1 = k; }
+  const z = redshift();
+  const fit = fitMarkedLines(s.wave, s.flux, { lines: (els.lineMarkSet.value === 'common' ? LINES : list.lines).map(([rest, name]) => ({ name, rest })), toRest, z, k0: Math.max(0, k0), k1, order: 1, tied: $('markedFitTied').checked });
+  if (!fit.ok) { setStatus(fit.message, true); if (!dlg.open) return; }
+  markedFit = fit.ok ? { fit, spectrum: s.name, waveUnit: s.waveUnit, fluxUnit: s.fluxUnit, z } : null;
+  renderMarkedFit(fit);
+  if (fit.ok) {
+    if (!dlg.open) dlg.show();
+    setStatus(`Fitted ${fit.lines.length} marked line${fit.lines.length === 1 ? '' : 's'}${fit.tied ? `: v ${pm(fit.v, fit.err.v).join(' ')} km/s, FWHM ${pm(fit.fwhm, fit.err.fwhm).join(' ')} km/s` : ''}`);
+  }
+  updatePlotExtras();
+}
+
+function renderMarkedFit(fit) {
+  const tb = $('markedFitTable').tBodies[0];
+  tb.innerHTML = '';
+  const s = state.spectrum, wu = s?.waveUnit && s.waveUnit !== 'pixel' ? s.waveUnit : '';
+  $('markedFitSub').textContent = fit.ok ? `${s?.name ?? ''} · ${fit.tied ? 'tied' : 'untied'} · z = ${markedFit?.z ?? 0}` : '';
+  $('markedFitCopy').disabled = $('markedFitClear').disabled = !fit.ok;
+  if (!fit.ok) { $('markedFitNote').textContent = fit.message; return; }
+  const cell = (tr, [v, e]) => { const td = document.createElement('td'); td.textContent = v; if (e) { const sm = document.createElement('small'); sm.textContent = e; td.append(sm); } tr.append(td); };
+  for (const o of fit.lines) {
+    const tr = document.createElement('tr');
+    cell(tr, [o.name, '']);
+    cell(tr, [fmt(o.rest), '']);
+    cell(tr, pm(o.v, o.err.v));
+    cell(tr, pm(o.fwhm, o.err.fwhm));
+    cell(tr, pm(o.center, o.err.center));
+    cell(tr, pm(o.peak, o.err.peak));
+    cell(tr, pm(o.flux, o.err.flux));
+    cell(tr, [Number.isFinite(o.ratio) ? o.ratio.toFixed(3) : '—', '']);
+    tb.append(tr);
+  }
+  const skipped = fit.skipped.length ? ` Not fitted (outside the part shown): ${fit.skipped.slice(0, 8).map((l) => l.name).join(', ')}${fit.skipped.length > 8 ? '…' : ''}.` : '';
+  $('markedFitNote').textContent = `${fit.lines.length} line${fit.lines.length === 1 ? '' : 's'} fitted together on a straight-line baseline, ${fit.iterations} iterations, rms ${fmt(fit.rms)}${s?.fluxUnit ? ` ${s.fluxUnit}` : ''}. Velocities relative to z = ${markedFit?.z ?? 0}; center in ${wu || 'pixels'}; flux = peak integrated over wavelength${s?.fluxUnit && wu ? ` (${s.fluxUnit} × ${wu})` : ''}; ratio to the strongest line.${skipped}`;
+}
+
+/** The fit's curves for the plot: the whole model, and each line's Gaussian alone when there are several. */
+function markedFitCurves(s, curves) {
+  if (!markedFit || !s || markedFit.spectrum !== s.name) return;
+  const { fit } = markedFit, n = 600;
+  const w0 = Math.min(...fit.lines.map((o) => o.center)) - 4 * Math.max(...fit.lines.map((o) => o.center * o.sigma / C_KMS));
+  const w1 = Math.max(...fit.lines.map((o) => o.center)) + 4 * Math.max(...fit.lines.map((o) => o.center * o.sigma / C_KMS));
+  const wave = Float64Array.from({ length: n }, (_, i) => w0 + ((w1 - w0) * i) / (n - 1));
+  curves.push({ wave, y: Float64Array.from(wave, (w) => fit.at(w)), color: cssVar('--line-fit', '#5fe0c8'), width: 1.6 });
+  if (fit.lines.length > 1) fit.lines.forEach((_, l) => curves.push({ wave, y: Float64Array.from(wave, (w) => fit.at(w, l)), color: cssVar('--line-fit', '#5fe0c8'), width: 1, dash: [3, 3] }));
+}
+
+$('markedFitBtn').addEventListener('click', runMarkedFit);
+$('markedFitAgain').addEventListener('click', runMarkedFit);
+$('markedFitTied').addEventListener('change', () => { if ($('markedFitDialog').open) runMarkedFit(); });
+$('markedFitClear').addEventListener('click', () => { markedFit = null; renderMarkedFit({ ok: false, message: 'Cleared.' }); updatePlotExtras(); });
+$('markedFitCopy').addEventListener('click', () => {
+  if (!markedFit) return;
+  navigator.clipboard?.writeText(markedFitCsv(markedFit.fit, markedFit))
+    .then(() => setStatus(`Copied the fit of ${markedFit.fit.lines.length} lines as CSV`))
+    .catch(() => setStatus('The browser would not let the page copy', true));
+});
 
 els.lineZ.addEventListener('input', () => { renderLines(); updatePlotExtras(); });
 els.lineMarkSet.addEventListener('change', updatePlotExtras);
@@ -2161,12 +2414,38 @@ els.lineMarkSet.addEventListener('change', updatePlotExtras);
 // Display
 
 for (const [k, v] of Object.entries(LINE_STYLES)) els.lineStyle.add(new Option(v, k));
-els.lineStyle.value = settings.lineStyle;
-els.showErrors.checked = settings.showErrors;
-plot.style = settings.lineStyle;
-plot.showErrors = settings.showErrors;
-els.lineStyle.addEventListener('change', () => { plot.style = settings.lineStyle = els.lineStyle.value; saveSettings(); for (const f of activeFollowers) { f.plot.style = plot.style; f.plot.draw(); } plot.draw(); });
-els.showErrors.addEventListener('change', () => { plot.showErrors = settings.showErrors = els.showErrors.checked; saveSettings(); for (const f of activeFollowers) { f.plot.showErrors = plot.showErrors; f.plot.draw(); } plot.draw(); });
+/**
+ * The spectra's Plot style (from Mira MX's Plot style window): the line (joined, stepped or none, its thickness, filled
+ * below), the symbols, and the error band. DISPLAY's Draw as and Error band are the same settings, in short.
+ */
+function setPlotStyle(st, { save = true } = {}) {
+  const style = normalizeStyle(st, SPECTRUM_STYLE_DEFAULT);
+  settings.plotStyle = style;
+  settings.showErrors = style.errors;
+  for (const p of [plot, ...activeFollowers.map((f) => f.plot)]) { p.plotStyle = style; p.showErrors = style.errors; }
+  settings.lineStyle = plot.style;
+  els.lineStyle.value = plot.style;
+  els.showErrors.checked = style.errors;
+  if (save) saveSettings();
+  for (const f of activeFollowers) f.plot.draw();
+  plot.draw();
+}
+setPlotStyle(settings.plotStyle ?? { ...SPECTRUM_STYLE_DEFAULT, line: settings.lineStyle === 'points' ? 'none' : settings.lineStyle, symbol: settings.lineStyle === 'points' ? 'square' : 'none', errors: settings.showErrors }, { save: false });
+els.lineStyle.addEventListener('change', () => { plot.style = els.lineStyle.value; setPlotStyle(plot.plotStyle); });
+els.showErrors.addEventListener('change', () => setPlotStyle({ ...plot.plotStyle, errors: els.showErrors.checked }));
+
+let plotStyleDlg = null;
+$('plotStyleBtn').addEventListener('click', () => {
+  plotStyleDlg ??= initPlotStyleDialog({ white: () => settings.graphWhite, useForAll: (st) => setPlotStyle(st) });
+  plotStyleDlg.open({
+    title: 'The spectra', defaults: SPECTRUM_STYLE_DEFAULT, caps: { line: true, lineType: true, fill: true, symbols: true, errors: true },
+    note: 'The current spectrum is drawn a little thicker than the overlays. Draw as and Error band in DISPLAY are the same choices.',
+    get: () => plot.plotStyle, set: (st) => setPlotStyle(st), only: true,
+  });
+});
+document.addEventListener('change', (e) => {
+  if (e.target instanceof HTMLInputElement && e.target.classList.contains('graph-white')) { settings.graphWhite = e.target.checked; saveSettings(); }
+});
 
 // ---------------------------------------------------------------------------
 // Overlays
@@ -2453,7 +2732,7 @@ function comparedFrame(raw) {
     const centre = (d) => { const v = []; for (let y = Math.floor(H * 0.3); y < Math.ceil(H * 0.7); y++) for (let x = Math.floor(W * 0.45); x < Math.ceil(W * 0.55); x++) v.push(d[y * W + x]); return clippedMedian(v); };
     const a = scaleFactors(images.map((f) => centre(f.data))), b = a.map(() => 0);
     const skies = images.map((f) => skyOf(f.data));
-    const out = new Float32Array(W * H), mask = new Uint8Array(W * H);
+    const out = new (raw.data instanceof Float64Array ? Float64Array : Float32Array)(W * H), mask = new Uint8Array(W * H);
     compareCosmic(images.map((f) => arraySource(f.data, W, H)), {
       a, b, sky: a[0] * skies[0].median, skyNoise: skies.map((g, k) => a[k] * g.sigma), gain: o.gain, sigma: o.sigma, tolerance: o.tolerance, cycles: o.cycles,
       onStrip: (k, y0, rows, m) => { if (k === 0) { out.set(rows, y0 * W); mask.set(m, y0 * W); } },
@@ -3333,7 +3612,8 @@ async function runArith() {
       if (g.width !== f.width || g.height !== f.height) throw new SyntaxError(`${name.toUpperCase()} (${g.name}) is ${g.width} × ${g.height}, not the frame's ${f.width} × ${f.height}.`);
       return { data: g.data, header: g.header, ...(g.variance ? { variance: g.variance } : {}) };
     });
-    const out = c.evaluate(new Float32Array(f.width * f.height));
+    // 64-bit when any frame used is (pixels.js, from Mira MX), so 32-bit integer and BITPIX −64 frames keep every digit
+    const out = c.evaluate(new (c.images.some((n) => frameOf(n).data instanceof Float64Array) ? Float64Array : Float32Array)(f.width * f.height));
     // With a variance image for every frame used, the result gets one too (first-order error propagation)
     const vout = c.withVariance ? c.evaluateVariance(new Float32Array(f.width * f.height)) : null;
     const used = c.images.map((n) => `${n.toUpperCase()} = ${frameOf(n).name}`);
@@ -3576,7 +3856,7 @@ frameView.onHover = (p) => {
   if (!p) { setStatus(state.fileName || 'Ready'); return; }
   const f = state.frame;
   const [x, y] = f.dispAxis === 1 ? [p.disp + 1, p.spat + 1] : [p.spat + 1, p.disp + 1];
-  setStatus(`Frame pixel X ${x}, Y ${y} · value ${fmt(p.value)} · ${bpm.marking ? `click to mark a ${settings.pmShape === 'box' ? 'bad pixel, or drag a box' : settings.pmShape === 'column' ? 'bad column' : 'bad row'}; Shift+click clears` : 'click to extract here'}`);
+  setStatus(`Frame pixel X ${x}, Y ${y} · value ${f.data instanceof Float64Array ? fmtWide(p.value) : fmt(p.value)} · ${bpm.marking ? `click to mark a ${settings.pmShape === 'box' ? 'bad pixel, or drag a box' : settings.pmShape === 'column' ? 'bad column' : 'bad row'}; Shift+click clears` : 'click to extract here'}`);
 };
 
 
@@ -3709,6 +3989,7 @@ function placeInspectCard() {
   if (settings.inspectInSidebar && card.parentNode !== slot) slot.append(card);
   else if (!settings.inspectInSidebar && card.parentNode !== home.parent) home.parent.insertBefore(card, home.next);
   card.classList.toggle('docked', !!settings.inspectInSidebar);
+  cardMover?.applyCard(card);
   card.hidden = !(inspectOn() && state.viewFrame);
   $('inspectRowcolPart').hidden = !settings.inspectRowcol;
   $('inspectTablePart').hidden = !settings.inspectTable;
@@ -3984,7 +4265,7 @@ els.calHdrSave.addEventListener('click', async () => {
   if (f && !cards.some(([k]) => k === 'DISPAXIS')) cards.push(['DISPAXIS', axis, 'dispersion axis']);
   cards.push(...solutionCards(cal.sol, two ? cal.sol2d : null, { axis, from: state.fileName }));
   const hdu = f
-    ? imageHDU({ data: f.data, axes: [f.width, f.height], bitpix: -32, cards })
+    ? imageHDU({ data: f.data, axes: [f.width, f.height], bitpix: floatBitpix(f.data), cards })
     : imageHDU({ data: u.flux, axes: [u.flux.length], bitpix: -32, cards });
   const name = safeFileName(`${state.fileName.replace(/\.(fits?|fts)(\.gz)?$/i, '')} calibrated`, 'fits');
   if ((await download(new Blob([writeFITSFile([hdu])], { type: 'application/fits' }), name)) === false) return;
@@ -4206,7 +4487,12 @@ function renderCalibration() {
     info.push(`In use: solution from ${a.from} (${a.sol.nPix} pixels${a.map ? ', along the slit' : ''})`);
   }
   els.calInfo.textContent = info.join('\n');
-  els.calUse.disabled = !cal.sol || !mine;
+  // Use this solution (Add this arc): grayed out once done, until the fit changes (as Mira MX's apply-once buttons)
+  const inUse = !!cal.sol && (settings.calTrend ? state.arcs.some((a) => a.sol === cal.sol) : state.arcs.length === 1 && state.arcs[0].sol === cal.sol);
+  els.calUse.disabled = !cal.sol || !mine || inUse;
+  if (inUse) els.calUse.title = 'Done: this solution is in use. Change the fit (or calibrate another arc) to use it again.';
+  $('calUseState').hidden = !inUse;
+  $('calUseState').textContent = inUse ? (settings.calTrend ? `✓ This arc is among the ${state.arcs.length} interpolated` : '✓ In use for spectra and frames of the same length with no wavelength scale') : '';
   const arcRectOk = !!(mine && cal.sol2d && state.frameRaw && nDispOf(state.frameRaw) === cal.sol2d.nPix && nSpatOf(state.frameRaw) === cal.sol2d.nSpat);
   els.calApply.disabled = !cal.sol || !mine;
   els.calRectify.disabled = !arcRectOk;
@@ -4298,6 +4584,7 @@ els.calUse.addEventListener('click', () => {
     setStatus(`Using the wavelength solution from ${state.uncal.name}; open the science frame to apply it`);
   }
   arcsChanged();
+  renderCalibration();
 });
 els.calPredict.addEventListener('change', () => { settings.calPredict = els.calPredict.checked; saveSettings(); renderCalibration(); });
 els.calReject.addEventListener('change', () => {
@@ -4332,7 +4619,7 @@ function setCalibrating(on) {
 els.calBtn.addEventListener('click', () => setCalibrating(!cal.on));
 els.calEnable.addEventListener('change', () => setCalibrating(els.calEnable.checked));
 
-els.calDrop.addEventListener('click', () => { state.arcs = []; arcsChanged(); });
+els.calDrop.addEventListener('click', () => { state.arcs = []; arcsChanged(); renderCalibration(); });
 els.calResample.addEventListener('change', () => setCurrent(state.uncal));
 
 plot.onClick = (x) => {
@@ -4386,7 +4673,61 @@ plot.onHover = (i) => {
   els.curX.textContent = `${fmt(s.wave[i])}${u}`;
   els.curY.textContent = `${fmt(s.flux[i])}${s.error && Number.isFinite(s.error[i]) ? ` ± ${fmt(s.error[i])}` : ''}`;
   els.curPix.textContent = String(i + 1);
+  if (plot.axisMap) $('curAxis').textContent = `${fmt(plot.axisMap.to(s.wave[i]))}${plot.axisMap.unit ? ` ${plot.axisMap.unit}` : ''}`;
 };
+
+// ---------------------------------------------------------------------------
+// The x axis in another spectral quantity (as Mira MX's spectral axis): frequency, velocity, redshift…
+
+/** Whether the current spectrum's wavelengths are in air (Wavelengths in: Auto reads the header). */
+function wavesInAir() {
+  if (settings.axisAir !== 'auto') return settings.axisAir === 'air';
+  return headerSaysAir(state.fits?.hdus[state.source?.hdu ?? 0]?.header);
+}
+/** The map for the plots, or null (the file's wavelengths); `why` says what is missing. */
+function currentAxisMap() {
+  const s = state.spectrum, kind = settings.axisKind;
+  if (!s || !kind) return { map: null, why: '' };
+  const K = AXIS_KINDS[kind];
+  if (!['Å', 'nm', 'µm'].includes(s.waveUnit)) return { map: null, why: 'The spectrum has no wavelengths in Å, nm or µm: its own axis is shown.' };
+  if (K.rest && !(settings.axisRest > 0)) return { map: null, why: `${K.name} needs a rest wavelength.` };
+  const map = makeAxisMap(kind, { waveUnit: s.waveUnit, rest: settings.axisRest, air: wavesInAir(), unit: settings.axisUnit, sample: s.wave[s.wave.length >> 1] });
+  return { map, why: map ? '' : 'This axis cannot be shown for the spectrum.' };
+}
+function fillAxisUnits() {
+  const K = AXIS_KINDS[settings.axisKind];
+  const sel = $('axisUnit');
+  sel.innerHTML = '';
+  sel.add(new Option('Auto', ''));
+  for (const u of Object.keys(K?.units ?? {})) if (u) sel.add(new Option(u, u));
+  sel.value = K && settings.axisUnit in K.units ? settings.axisUnit : '';
+  sel.disabled = !K || Object.keys(K.units).length <= 1;
+}
+function applyAxis() {
+  const { map, why } = currentAxisMap();
+  const K = AXIS_KINDS[settings.axisKind];
+  $('axisRestRow').hidden = !settings.axisKind;
+  $('axisRest').disabled = !K?.rest;
+  const air = wavesInAir();
+  $('axisNote').textContent = why || (map ? `${map.title}${K?.rest ? ` from rest λ ${settings.axisRest} ${state.spectrum.waveUnit}` : ''}; wavelengths taken as in ${air ? 'air' : 'vacuum'}. Lines are still measured in wavelength.` : '');
+  for (const p of [plot, ...activeFollowers.map((f) => f.plot)]) { p.axisMap = map; p.draw(); }
+  const show = !!map;
+  $('curAxisLabel').hidden = $('curAxis').hidden = !show;
+  if (show) { $('curAxisLabel').textContent = map.kind === 'z' ? 'z' : map.kind.startsWith('v') ? 'v' : map.kind === 'freq' ? 'ν' : map.kind === 'energy' ? 'E' : map.kind === 'wavenumber' ? 'σ' : 'λ'; $('curAxis').textContent = '—'; }
+}
+$('axisKind').value = settings.axisKind;
+$('axisRest').value = settings.axisRest > 0 ? String(settings.axisRest) : '';
+$('axisAir').value = settings.axisAir;
+fillAxisUnits();
+$('axisKind').addEventListener('change', () => {
+  settings.axisKind = $('axisKind').value; settings.axisUnit = '';
+  // A velocity without a rest wavelength yet: the one in LINE MEASUREMENT's Rest λ, if any
+  if (AXIS_KINDS[settings.axisKind]?.rest && !(settings.axisRest > 0) && Number(els.lineRest.value) > 0) { settings.axisRest = Number(els.lineRest.value); $('axisRest').value = els.lineRest.value; }
+  fillAxisUnits(); saveSettings(); applyAxis();
+});
+$('axisUnit').addEventListener('change', () => { settings.axisUnit = $('axisUnit').value; saveSettings(); applyAxis(); });
+$('axisRest').addEventListener('change', () => { const v = Number($('axisRest').value); settings.axisRest = v > 0 ? v : 0; saveSettings(); applyAxis(); });
+$('axisAir').addEventListener('change', () => { settings.axisAir = $('axisAir').value; saveSettings(); applyAxis(); });
 
 // ---------------------------------------------------------------------------
 // IFU cubes
@@ -4399,16 +4740,19 @@ plot.onHover = (i) => {
  * pinned spectrum keeps the spaxel it came from).
  */
 const cube = { key: null, image: null, off: null, timer: 0 };
+/** The Gaussian fit maps (from Mira MX): worked out in the background, as they take a while; moment 0 is shown until then. */
+let cubeFit = { fits: null, key: null, maps: null, running: null };
+const FIT_MODES = { gpeak: 'peak', gcenter: 'center', gfwhm: 'fwhm', gerr: 'centerErr' };
 
 /** The image of the cube for the IFU CUBE section, worked out again only when the cube or the planes change. */
 function cubeImage(src) {
   const hdu = state.fits.hdus[src.hdu];
   let k0 = 0, k1 = Infinity;
-  const mode = settings.cubeImage, moment = /^m[012]$/.test(mode) ? Number(mode[1]) : null;
+  const mode = settings.cubeImage, fit = FIT_MODES[mode] ?? null, moment = fit ? 0 : /^m[012]$/.test(mode) ? Number(mode[1]) : null;
   if (moment !== null) ({ k0, k1 } = momentPlanes(hdu));
   else if (mode === 'view') ({ k0, k1 } = viewPlanes());
   const key = moment === null ? `${src.hdu}:${k0}:${k1}` : `${src.hdu}:${k0}:${k1}:${settings.cubeClip}:${settings.cubeContSub}:${state.raw?.waveUnit}`;
-  if (cube.fits !== state.fits || cube.key !== key || (moment !== null) !== !!cube.maps || (moment !== null && cube.image?.moment !== moment)) {
+  if (cube.fits !== state.fits || cube.key !== key || (moment !== null) !== !!cube.maps || (moment !== null && cube.image?.moment !== moment) || (!fit && cube.image?.fit)) {
     if (moment === null) { cube.image = collapseCube(state.fits.buffer, hdu, k0, k1); cube.maps = null; }
     else {
       if (cube.fits !== state.fits || cube.key !== key || !cube.maps) cube.maps = cubeMoments(hdu, k0, k1);
@@ -4417,7 +4761,42 @@ function cubeImage(src) {
     }
     cube.fits = state.fits; cube.key = key; cube.off = null;
   }
+  if (fit) {
+    const f = cubeFit;
+    if (f.fits === state.fits && f.key === key && f.maps) {
+      if (cube.image.fit !== mode || cube.image.maps !== f.maps) {
+        cube.image = { data: f.maps[fit], width: f.maps.width, height: f.maps.height, k0: f.maps.k0, k1: f.maps.k1, moment: 0, fit: mode, maps: f.maps };
+        cube.off = null;
+      }
+    } else startCubeFit(hdu, key);
+  }
   return cube.image;
+}
+
+/**
+ * Fit one Gaussian at every spaxel (Mira MX's Gaussian fit maps) over the moment maps' planes, with their continuum
+ * subtraction and clip, a few rows at a time so the page keeps working; a later choice stops an earlier fit.
+ */
+async function startCubeFit(hdu, key) {
+  if (cubeFit.running === key) return;
+  cubeFit.running = key;
+  const { k0, k1 } = momentPlanes(hdu), fits = state.fits;
+  try {
+    const p = cubePrep(hdu, k0, k1);
+    const stop = new Error('stopped');
+    const progress = (row, H) => { if (cubeFit.running !== key || state.fits !== fits) throw stop; if (row % 4 === 0 || row === H) setStatus(`Fitting a Gaussian at each spaxel: row ${row} of ${H}…`); };
+    let r = null;
+    // In a background worker where the browser allows it (the page stays free to use), else here a few rows at a time
+    if (typeof Worker === 'function' && (p.hi - p.lo + 1) * p.W * p.H <= FIT_MAPS_MAX_VALUES) {
+      try { r = await fitInWorker(p, progress); } catch (err) { if (err === stop) throw err; r = null; }
+    }
+    if (!r) r = await fitMaps(p.readPlane, p.W, p.H, p.wave, { k0: p.lo, k1: p.hi, order: 0, threshold: p.threshold, yieldEvery: 4, progress });
+    cubeFit = { fits, key, running: null, maps: { ...r, width: p.W, height: p.H, k0: p.lo, k1: p.hi, threshold: p.threshold, contSub: p.contSub } };
+    setStatus(`Gaussian fit maps: ${r.fitted} of ${r.tried} spaxels fitted (the rest blank).`);
+    drawCube();
+  } catch (err) {
+    if (cubeFit.running === key) { cubeFit.running = null; if (err.message !== 'stopped') setStatus(`Could not fit the cube: ${err.message}`, true); }
+  }
 }
 
 /**
@@ -4426,6 +4805,32 @@ function cubeImage(src) {
  * the first and last three planes), and only values above Clip × the noise used.
  */
 function cubeMoments(hdu, k0, k1) {
+  const p = cubePrep(hdu, k0, k1);
+  const r = momentMaps(p.readPlane, p.W, p.H, p.wave, { k0: p.lo, k1: p.hi, threshold: p.threshold });
+  return { ...r, width: p.W, height: p.H, k0: p.lo, k1: p.hi, noise: p.noise, threshold: p.threshold, contSub: p.contSub };
+}
+
+/** The Gaussian fit maps in a background worker (fit-worker.js); stopped when `progress` throws (a later choice). */
+let fitWorker = null;
+function fitInWorker(p, progress) {
+  return new Promise((resolve, reject) => {
+    fitWorker?.terminate();
+    const w = new Worker(new URL('./fit-worker.js', import.meta.url), { type: 'module' });
+    fitWorker = w;
+    const done = (fn, v) => { w.terminate(); if (fitWorker === w) fitWorker = null; fn(v); };
+    w.onmessage = ({ data }) => {
+      if (data.progress) { try { progress(...data.progress); } catch (err) { done(reject, err); } return; }
+      if (data.error) done(reject, new Error(data.error)); else done(resolve, data.maps);
+    };
+    w.onerror = (e) => { e.preventDefault?.(); done(reject, new Error(e.message || 'the worker failed')); };
+    const planes = [];
+    for (let k = p.lo; k <= p.hi; k++) planes.push(new Float32Array(p.readPlane(k))); // (copies: the file's buffer stays)
+    w.postMessage({ planes, W: p.W, H: p.H, values: Float64Array.from(p.wave), k0: p.lo, k1: p.hi, order: 0, threshold: p.threshold }, planes.map((a) => a.buffer));
+  });
+}
+
+/** The planes, the reader of each (its continuum taken off when asked) and the clip threshold, for the moment and fit maps. */
+function cubePrep(hdu, k0, k1) {
   const { width: W, height: H, planes } = imageShape(hdu);
   const lo = Math.max(0, Math.min(planes - 1, k0)), hi = Math.max(lo, Math.min(planes - 1, Number.isFinite(k1) ? k1 : planes - 1));
   const N = W * H, read = (k) => readImagePlane(state.fits.buffer, hdu, k).data;
@@ -4451,8 +4856,7 @@ function cubeMoments(hdu, k0, k1) {
     noise = 1.4826 * (dev[dev.length >> 1] ?? 0);
     if (noise > 0) threshold = settings.cubeClip * noise;
   }
-  const r = momentMaps(readPlane, W, H, wave, { k0: lo, k1: hi, threshold });
-  return { ...r, width: W, height: H, k0: lo, k1: hi, noise, threshold, contSub: readPlane !== read };
+  return { W, H, lo, hi, wave, readPlane, noise, threshold, contSub: readPlane !== read };
 }
 
 /** The planes in the plot's view ({k0: 0, k1: Infinity} for all of them). */
@@ -4496,6 +4900,18 @@ async function saveCubeMoments() {
     const hist = [`Moment ${order} by Mira MX Spec of ${state.fileName}`, `Over ${range}`, ...(m.contSub ? ['Each spaxel\'s continuum subtracted first (line through the end planes)'] : [])];
     const bytes = imageFile(cards, m[`m${order}`], [m.width, m.height], { extra, history: hist });
     if (!(await download(new Blob([bytes], { type: 'application/fits' }), `${fileBase(state.fileName.replace(/\.(gz|fz|bz2)$/i, ''))}-mom${order}.fits`))) return;
+  }
+  // The Gaussian fit maps too, when they have been made for these planes
+  const f = cubeFit.fits === state.fits && cubeFit.maps?.k0 === m.k0 && cubeFit.maps?.k1 === m.k1 ? cubeFit.maps : null;
+  if (!f) return;
+  const fitWhat = { peak: ['peak', 'Gaussian fit: line peak', bunit], center: ['center', 'Gaussian fit: line center', wu], fwhm: ['fwhm', 'Gaussian fit: line FWHM', wu], centerErr: ['cerr', 'Gaussian fit: uncertainty of the center', wu] };
+  for (const [k, [file, what, unit]] of Object.entries(fitWhat)) {
+    const extra = [['FITMAP', file.toUpperCase(), what.slice(0, 47)]];
+    if (unit) extra.push(['BUNIT', unit.slice(0, 68), what.slice(0, 47)]);
+    extra.push(['MOMCHAN1', f.k0 + 1, 'first plane (channel) used'], ['MOMCHAN2', f.k1 + 1, 'last plane (channel) used']);
+    const hist = [`${what} by Mira MX Spec of ${state.fileName}`, `Over ${range}`, 'One Gaussian on a constant baseline at each spaxel; blank where no line or a poor fit', ...(f.contSub ? ['Each spaxel\'s continuum subtracted first (line through the end planes)'] : [])];
+    const bytes = imageFile(cards, f[k], [f.width, f.height], { extra, history: hist });
+    if (!(await download(new Blob([bytes], { type: 'application/fits' }), `${fileBase(state.fileName.replace(/\.(gz|fz|bz2)$/i, ''))}-gauss-${file}.fits`))) return;
   }
 }
 
@@ -4582,7 +4998,8 @@ function drawCube() {
   const planes = state.fits.hdus[src.hdu].axes[2];
   const w = state.raw?.wave, u = state.raw && state.raw.waveUnit !== 'pixel' ? ` ${state.raw.waveUnit}` : '';
   const range = img.k0 === 0 && img.k1 === planes - 1 ? `all ${planes} planes` : `planes ${img.k0 + 1}–${img.k1 + 1}${w ? ` (${fmtWave(w[img.k0])}–${fmtWave(w[img.k1])}${u})` : ''}`;
-  const of = img.moment == null ? 'mean' : ['moment 0 (line flux)', `moment 1 (mean wavelength${u ? `,${u}` : ''})`, `moment 2 (width${u ? `,${u}` : ''})`][img.moment];
+  const fitName = { gpeak: 'Gaussian fit: peak', gcenter: `Gaussian fit: center${u ? `,${u}` : ''}`, gfwhm: `Gaussian fit: FWHM${u ? `,${u}` : ''}`, gerr: `Gaussian fit: center's uncertainty${u ? `,${u}` : ''}` };
+  const of = img.fit ? fitName[img.fit] : FIT_MODES[settings.cubeImage] ? 'moment 0 (line flux) until the Gaussian fits are done' : img.moment == null ? 'mean' : ['moment 0 (line flux)', `moment 1 (mean wavelength${u ? `,${u}` : ''})`, `moment 2 (width${u ? `,${u}` : ''})`][img.moment];
   const clip = img.moment != null && cube.maps?.threshold != null ? `, values above ${fmt(cube.maps.threshold)}` : '';
   $('cubeInfo').textContent = `Spaxel ${src.x + 1}, ${src.y + 1}${src.r > 0 ? ` · radius ${src.r} · ${n} spaxels, ${src.combine}` : ''}\nImage: ${img.width} × ${img.height}, ${of} of ${range}${img.moment != null && cube.maps?.contSub ? ', continuum subtracted' : ''}${clip}`;
   $('cubeMoments').hidden = img.moment == null;
@@ -4671,7 +5088,59 @@ function afterView(v) {
 plot.onView = (v) => {
   afterView(v);
   if (!syncing) syncFollowers();
+  queueStats();
 };
+
+// ---------------------------------------------------------------------------
+// Statistics (as Mira MX's Channel statistics): over the part shown or the whole spectrum, kept up to date
+
+let statsRows = [];
+let statsTimer = 0;
+function queueStats() { clearTimeout(statsTimer); statsTimer = setTimeout(updateStats, 60); }
+function updateStats() {
+  const tb = $('statsTable').tBodies[0], s = state.spectrum;
+  if (!s || $('statsPanel').hidden) { tb.innerHTML = ''; statsRows = []; return; }
+  const all = settings.statsOver === 'all';
+  const { x0, x1 } = plot.view;
+  const st = rangeStats(s.wave, s.flux, s.error, all ? -Infinity : x0, all ? Infinity : x1, { n: settings.statsN });
+  const wu = s.waveUnit && s.waveUnit !== 'pixel' ? ` ${s.waveUnit}` : '', fu = s.fluxUnit ? ` ${s.fluxUnit}` : '';
+  const num = (v) => (Number.isFinite(v) ? fmt(v) : '—');
+  statsRows = [
+    ['Points', String(st.points), ''],
+    ['Range', st.points ? `${num(st.from)} – ${num(st.to)}${wu}` : '—', ''],
+    ['Mean', num(st.mean), ''],
+    ['Median', num(st.median), ''],
+    ['σ (robust)', num(st.sigma), ''],
+    ['Noise (point to point)', num(st.noise), ''],
+    ['S/N', Number.isFinite(st.snr) ? st.snr.toFixed(1) : '—', ''],
+    ['Minimum', st.points ? `${num(st.min)} at ${num(st.minAt)}${wu}` : '—', ''],
+    ['Maximum', st.points ? `${num(st.max)} at ${num(st.maxAt)}${wu}` : '—', ''],
+    [`Above ${st.n}σ`, String(st.above), ' points'],
+    [`Below ${st.n}σ`, String(st.below), ' points'],
+    ['Integral', Number.isFinite(st.integral) ? `${pm(st.integral, st.integralErr).join(' ')}` : '—', wu ? ` ×${wu}` : ''],
+  ];
+  if (fu) statsRows.unshift(['Flux unit', fu.trim(), '']);
+  if (Number.isFinite(st.meanError)) statsRows.splice(6, 0, ['Mean error (file)', num(st.meanError), '']);
+  tb.innerHTML = '';
+  for (const [k, v, u] of statsRows) {
+    const tr = document.createElement('tr');
+    const th = document.createElement('th'); th.scope = 'row'; th.textContent = k;
+    const td = document.createElement('td'); td.textContent = v + (v !== '—' ? u : '');
+    tr.append(th, td); tb.append(tr);
+  }
+  $('statsTable').title = `${all ? 'The whole spectrum' : 'The part shown'}${st.errorsFrom === 'file' ? '; the integral\'s error from the errors in the file' : st.errorsFrom === 'noise' ? '; the integral\'s error from the noise' : ''}`;
+}
+$('statsOver').value = settings.statsOver;
+$('statsN').value = String(settings.statsN);
+$('statsOver').addEventListener('change', () => { settings.statsOver = $('statsOver').value; saveSettings(); updateStats(); });
+$('statsN').addEventListener('change', () => { const v = Number($('statsN').value); if (v >= 0 && v <= 50) { settings.statsN = v; saveSettings(); } else $('statsN').value = String(settings.statsN); updateStats(); });
+$('statsCopy').addEventListener('click', () => {
+  const q = (t) => (/[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t);
+  navigator.clipboard?.writeText(['name,value', ...statsRows.map(([k, v, u]) => `${q(k)},${q(v + (v !== '—' ? u : ''))}`)].join('\n') + '\n')
+    .then(() => setStatus('Copied the statistics as CSV'))
+    .catch(() => setStatus('The browser would not let the page copy', true));
+});
+new MutationObserver(() => queueStats()).observe($('statsPanel'), { attributes: true, attributeFilter: ['hidden'] });
 
 // ---------------------------------------------------------------------------
 // Saving
@@ -4925,6 +5394,22 @@ const planner = initPlanner({
   setStatus,
 });
 $('plannerOpenBtn').addEventListener('click', () => planner.open());
+// Save PNG of the airmass plot (from Mira MX): as shown, or on white with White background (Plot style)
+$('plPng').addEventListener('click', async () => {
+  const c = $('plPlot');
+  if (!(c.width > 1)) { setStatus('There is no plot to save yet.', true); return; }
+  let pic = c;
+  if (settings.graphWhite) {
+    pic = document.createElement('canvas'); pic.width = c.width; pic.height = c.height;
+    const g = pic.getContext('2d');
+    g.fillStyle = '#0b0e14'; g.fillRect(0, 0, c.width, c.height); g.drawImage(c, 0, 0);
+    const id = g.getImageData(0, 0, c.width, c.height), d = id.data;
+    for (let i = 0; i < d.length; i += 4) { const [r, gg, b] = onWhitePixel(d[i], d[i + 1], d[i + 2]); d[i] = r; d[i + 1] = gg; d[i + 2] = b; d[i + 3] = 255; }
+    g.putImageData(id, 0, 0);
+  }
+  const blob = await new Promise((r) => pic.toBlob(r, 'image/png'));
+  if (blob) await download(blob, 'airmass-plan.png');
+});
 // ---------------------------------------------------------------------------
 // Printing: the plot (each panel, in Stacked and Side by side), the 2-D frame
 // when it is shown, the spectrum's details, and the line measurements
@@ -5056,11 +5541,259 @@ function saveSame() {
 }
 els.saveSame.addEventListener('click', saveSame);
 
+// ---------------------------------------------------------------------------
+// Pictures of the plot: White background (Plot style), Save SVG and the Publication plot (from Mira MX)
+
+/** The plot as a PNG data URL: as on the screen, or with White background in paper's colors at the screen's size. */
+function plotPicture() {
+  if (!settings.graphWhite) return plot.toPNG();
+  const root = document.documentElement;
+  root.classList.add('print-colors');
+  try { return plot.renderImage({ width: plot.canvas.clientWidth, height: plot.canvas.clientHeight, scale: window.devicePixelRatio || 1, ink: (c) => inkColor(c) }); } finally { root.classList.remove('print-colors'); plot.draw(); }
+}
+
+let svgScratch = null;
+/** What an SVG drawing context asks of the browser: text measured, colors read, pictures as PNG data. */
+function svgOptions() {
+  svgScratch ??= document.createElement('canvas').getContext('2d');
+  const g = svgScratch;
+  return {
+    measure: (font, text, baseline) => {
+      g.font = font; g.textBaseline = baseline;
+      const m = g.measureText(text);
+      return { width: m.width, ascent: m.actualBoundingBoxAscent, descent: m.actualBoundingBoxDescent };
+    },
+    color: (c) => { g.fillStyle = '#000000'; g.fillStyle = c; return g.fillStyle; },
+    imageUrl: (src, sx, sy, sw, sh) => {
+      try {
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(sw)); c.height = Math.max(1, Math.round(sh));
+        const x = c.getContext('2d');
+        if (typeof ImageData !== 'undefined' && src instanceof ImageData) x.putImageData(src, -sx, -sy); else x.drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
+        return c.toDataURL('image/png');
+      } catch { return null; }
+    },
+  };
+}
+
+/** The plot (each panel, stacked top to bottom, when Stacked or Side by side shows several) as SVG text. */
+function plotSvgText() {
+  const white = settings.graphWhite, root = document.documentElement;
+  const plots = [plot, ...activeFollowers.map((f) => f.plot)];
+  const at = (p) => [...els.plotTiles.querySelectorAll('canvas')].indexOf(p.canvas);
+  plots.sort((a, b) => at(a) - at(b));
+  if (white) root.classList.add('print-colors');
+  let parts, bg;
+  try {
+    parts = plots.map((p) => {
+      const width = p.canvas.clientWidth, height = p.canvas.clientHeight;
+      const c = document.createElement('canvas'); c.width = width; c.height = height;
+      const x = new SvgContext(c, svgOptions());
+      p.drawInto(x, { width, height, ink: white ? (col) => inkColor(col) : null });
+      return { ctx: x, width, height };
+    });
+    bg = getComputedStyle(root).getPropertyValue('--plot-bg').trim() || (white ? '#ffffff' : '#0b0e14');
+  } finally {
+    if (white) { root.classList.remove('print-colors'); for (const p of plots) p.draw(); }
+  }
+  const rgb = parseColor(svgOptions().color(bg));
+  const fill = rgb ? '#' + rgb.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, '0')).join('') : null;
+  return svgDocument(parts, { background: fill, title: state.spectrum?.name ?? 'Spectrum', gap: 8 });
+}
+
+$('saveSvg').addEventListener('click', async () => {
+  setSaveMenu(false);
+  if (!state.spectrum) return;
+  const text = plotSvgText();
+  await download(new Blob([text], { type: 'image/svg+xml' }), safeFileName(state.raw.name, 'svg'));
+});
+
+/**
+ * The Publication plot window: the plot's data (the spectra shown, with the continuum and fitted lines) drawn for a
+ * paper, with labeled axes, ticks on all sides, a journal's lettering and size, saved as SVG, PNG or printed
+ * (pubplot.js draws it). Its look is kept with the settings; the titles, limits and series names belong to each plot.
+ */
+const pub = { style: { ...PUB_DEFAULTS, ...(settings.pubplot ?? {}) }, spec: null, o: null };
+const pubSize = () => { const p = PUB_SIZES[pub.style.size]; return p?.w ? { w: p.w, h: p.h } : { w: pub.style.w, h: pub.style.h }; };
+const pubOptions = () => ({ ...pub.style, ...pub.o });
+const persistPub = () => { settings.pubplot = { ...pub.style }; saveSettings(); };
+
+/** The spectra shown as a publication plot's data: each visible layer, then the continuum and line fits. */
+function spectrumPubSpec() {
+  const s = state.spectrum;
+  if (!s) return null;
+  const map = plot.axisMap, X = (w) => (map ? map.to(w) : w);
+  const { x0, x1, y0, y1 } = plot.view;
+  const look = pubLook(plot.plotStyle);
+  const series = [];
+  for (const l of plot.visibleLayers()) {
+    const sp = l.spectrum, { from, to } = { from: 0, to: sp.wave.length };
+    const xs = [], ys = [], es = [];
+    for (let i = from; i < to; i++) {
+      if (!(sp.wave[i] >= Math.min(x0, x1) && sp.wave[i] <= Math.max(x0, x1))) continue;
+      xs.push(X(sp.wave[i])); ys.push(SpectrumPlot.y(l, i)); es.push(sp.error ? sp.error[i] * (l.scale ?? 1) : NaN);
+    }
+    series.push({ name: sp.name, x: xs, y: ys, ...(plot.showErrors && sp.error ? { yerr: es } : {}), style: look.style, ...(look.marker ? { marker: look.marker } : {}) });
+  }
+  for (const c of plot.curves) {
+    if (c.layer) continue;
+    const xs = [], ys = [];
+    for (let i = 0; i < c.wave.length; i++) if (c.wave[i] >= Math.min(x0, x1) && c.wave[i] <= Math.max(x0, x1)) { xs.push(X(c.wave[i])); ys.push(c.y[i]); }
+    if (xs.length > 1) series.push({ name: c.dash ? 'Continuum' : 'Fit', x: xs, y: ys, style: 'line' });
+  }
+  const xa = X(x0), xb = X(x1);
+  return {
+    source: s.name, file: (state.raw?.name ?? 'spectrum').replace(/\.[^.]*$/, ''),
+    xLabel: map ? map.title.replace('(Å)', '(\\AA)') : `${s.waveLabel ?? 'Wavelength'}${s.waveUnit && s.waveUnit !== 'pixel' ? ` (${s.waveUnit === 'Å' ? '\\AA' : s.waveUnit})` : ''}`,
+    yLabel: `${s.fluxLabel ?? 'Flux'}${s.fluxUnit ? ` (${s.fluxUnit})` : ''}`,
+    xMin: Math.min(xa, xb), xMax: Math.max(xa, xb), yMin: y0, yMax: y1, series,
+  };
+}
+
+function openPubPlot(spec) {
+  if (!spec?.series?.length || !spec.series.some((x) => x.x.some(Number.isFinite))) { setStatus('There is nothing to plot yet.', true); return; }
+  pub.spec = spec;
+  const lim = (v) => (Number.isFinite(v) ? +v.toPrecision(8) : null);
+  pub.o = { title: spec.title ?? '', xLabel: spec.xLabel ?? '', yLabel: spec.yLabel ?? '', xMin: lim(spec.xMin), xMax: lim(spec.xMax), yMin: lim(spec.yMin), yMax: lim(spec.yMax),
+    logX: !!spec.logX, logY: !!spec.logY, names: spec.series.map((x, i) => x.name ?? `Series ${i + 1}`), styles: spec.series.map((x) => x.style ?? 'line'),
+    markers: spec.series.map((x, i) => x.marker ?? PUB_MARKER_ORDER[i % PUB_MARKER_ORDER.length]) };
+  $('pubSub').textContent = spec.source ?? '';
+  $('pubTitleText').value = pub.o.title; $('pubXLabel').value = pub.o.xLabel; $('pubYLabel').value = pub.o.yLabel;
+  for (const k of ['xMin', 'xMax', 'yMin', 'yMax']) $(`pub${k[0].toUpperCase()}${k.slice(1)}`).value = pub.o[k] == null ? '' : String(pub.o[k]);
+  $('pubLogX').checked = pub.o.logX; $('pubLogY').checked = pub.o.logY;
+  showPubStyle();
+  $('pubStatus').textContent = '';
+  if (!$('pubDialog').open) $('pubDialog').show();
+  drawPub();
+}
+
+function showPubStyle() {
+  const st = pub.style;
+  $('pubSize').value = st.size;
+  const { w, h } = pubSize();
+  $('pubW').value = String(w); $('pubH').value = String(h);
+  $('pubW').disabled = $('pubH').disabled = st.size !== 'custom';
+  $('pubFont').value = st.font; $('pubFontSize').value = String(st.fontSize); $('pubTicks').value = st.ticks;
+  $('pubLine').value = String(st.lineWidth); $('pubMarker').value = String(st.markerSize); $('pubLegend').value = st.legend;
+  $('pubMinor').checked = st.minor; $('pubMirror').checked = st.mirror; $('pubGrid').checked = st.grid; $('pubDpi').value = String(st.dpi);
+  $('pubColors').value = st.colors;
+  if (pub.spec) renderPubSeries();
+}
+
+function renderPubSeries() {
+  const box = $('pubSeries');
+  const mono = pub.style.colors === 'mono';
+  box.replaceChildren(...pub.spec.series.map((x, i) => {
+    const row = document.createElement('div'); row.className = 'pub-row';
+    const sw = document.createElement('span'); sw.className = 'pub-swatch'; sw.style.background = mono ? '#000000' : PUB_COLORS[i % PUB_COLORS.length];
+    const name = document.createElement('input'); name.type = 'text'; name.value = pub.o.names[i]; name.spellcheck = false;
+    name.title = 'The name in the legend (shown with two or more series)'; name.setAttribute('aria-label', `Series ${i + 1} name`);
+    name.addEventListener('input', () => { pub.o.names[i] = name.value; drawPub(); });
+    const sel = document.createElement('select'); sel.setAttribute('aria-label', `Series ${i + 1} drawn as`);
+    sel.replaceChildren(...Object.entries(PUB_STYLES).map(([v, t]) => new Option(t, v)));
+    sel.value = pub.o.styles[i];
+    const mk = document.createElement('select'); mk.setAttribute('aria-label', `Series ${i + 1} point marker`);
+    mk.title = 'The point marker (with Points or Line + points)';
+    mk.replaceChildren(...Object.entries(PUB_MARKERS).map(([v, t]) => new Option(t, v)));
+    mk.value = pub.o.markers[i];
+    const points = () => { mk.disabled = !(pub.o.styles[i] === 'points' || pub.o.styles[i] === 'both'); };
+    points();
+    sel.addEventListener('change', () => { pub.o.styles[i] = sel.value; points(); drawPub(); });
+    mk.addEventListener('change', () => { pub.o.markers[i] = mk.value; drawPub(); });
+    row.append(sw, name, sel, mk);
+    return row;
+  }));
+}
+
+function drawPub() {
+  if (!pub.spec) return;
+  const c = $('pubCanvas'), { w, h } = pubSize();
+  const Wpt = w * 72, Hpt = h * 72;
+  const room = Math.max(240, c.parentElement.clientWidth || 640), maxH = Math.max(200, Math.min(560, window.innerHeight * 0.62));
+  let cssW = Math.min(room, w * 96 * 1.6); let cssH = cssW * h / w;
+  if (cssH > maxH) { cssH = maxH; cssW = cssH * w / h; }
+  const dpr = window.devicePixelRatio || 1;
+  c.style.width = `${Math.round(cssW)}px`; c.style.height = `${Math.round(cssH)}px`;
+  c.width = Math.round(cssW * dpr); c.height = Math.round(cssH * dpr);
+  const g = c.getContext('2d');
+  const k = c.width / Wpt;
+  g.setTransform(k, 0, 0, k, 0, 0);
+  drawPubPlot(g, pub.spec, pubOptions(), Wpt, Hpt);
+  $('pubSizeNote').textContent = `${w} × ${h} in, shown at ${Math.round((cssW / (w * 96)) * 100)}% of its printed size · lettering ${pub.style.fontSize} pt`;
+}
+
+function pubSvgText() {
+  const { w, h } = pubSize(), Wpt = w * 72, Hpt = h * 72;
+  const c = document.createElement('canvas'); c.width = Wpt; c.height = Hpt;
+  const x = new SvgContext(c, svgOptions());
+  drawPubPlot(x, pub.spec, pubOptions(), Wpt, Hpt);
+  const title = pub.o.title || pub.spec.source || 'Plot';
+  return svgDocument([{ ctx: x, width: Wpt, height: Hpt }], { background: '#ffffff', title })
+    .replace(/<svg ([^>]*?)width="[\d.]+" height="[\d.]+"/, `<svg $1width="${w}in" height="${h}in"`);
+}
+
+function pubPicture(dpi) {
+  const { w, h } = pubSize(), Wpt = w * 72, Hpt = h * 72;
+  const c = document.createElement('canvas'); c.width = Math.round(w * dpi); c.height = Math.round(h * dpi);
+  const g = c.getContext('2d'); g.setTransform(dpi / 72, 0, 0, dpi / 72, 0, 0);
+  drawPubPlot(g, pub.spec, pubOptions(), Wpt, Hpt);
+  return c;
+}
+const pubFileBase = () => (pub.spec?.file ?? 'plot').replace(/[^\w.-]+/g, '_');
+
+(function initPubPlot() {
+  $('pubSize').replaceChildren(...Object.entries(PUB_SIZES).map(([v, p]) => new Option(p.label, v)));
+  $('pubFont').replaceChildren(...Object.entries(PUB_FONTS).map(([v, p]) => new Option(p.label, v)));
+  $('pubLegend').replaceChildren(...Object.entries(PUB_LEGEND).map(([v, t]) => new Option(t, v)));
+  $('pubColors').replaceChildren(...Object.entries(PUB_COLOR_MODES).map(([v, t]) => new Option(t, v)));
+  const text = (id, key) => $(id).addEventListener('input', () => { pub.o[key] = $(id).value; drawPub(); });
+  text('pubTitleText', 'title'); text('pubXLabel', 'xLabel'); text('pubYLabel', 'yLabel');
+  const num = (id, key) => $(id).addEventListener('change', () => { const v = parseFloat($(id).value); pub.o[key] = Number.isFinite(v) ? v : null; drawPub(); });
+  num('pubXMin', 'xMin'); num('pubXMax', 'xMax'); num('pubYMin', 'yMin'); num('pubYMax', 'yMax');
+  $('pubLogX').addEventListener('change', () => { pub.o.logX = $('pubLogX').checked; drawPub(); });
+  $('pubLogY').addEventListener('change', () => { pub.o.logY = $('pubLogY').checked; drawPub(); });
+  const style = (id, key, read = (el) => el.value) => $(id).addEventListener('change', () => {
+    pub.style[key] = read($(id));
+    if (key === 'size' && pub.style.size !== 'custom') { const p = PUB_SIZES[pub.style.size]; pub.style.w = p.w; pub.style.h = p.h; }
+    showPubStyle(); drawPub(); persistPub();
+  });
+  style('pubSize', 'size');
+  style('pubW', 'w', (el) => Math.min(20, Math.max(1, parseFloat(el.value) || pub.style.w)));
+  style('pubH', 'h', (el) => Math.min(20, Math.max(1, parseFloat(el.value) || pub.style.h)));
+  style('pubFont', 'font'); style('pubTicks', 'ticks'); style('pubLegend', 'legend'); style('pubColors', 'colors');
+  style('pubFontSize', 'fontSize', (el) => Number(el.value)); style('pubLine', 'lineWidth', (el) => Number(el.value));
+  style('pubMarker', 'markerSize', (el) => Number(el.value)); style('pubDpi', 'dpi', (el) => Number(el.value));
+  style('pubMinor', 'minor', (el) => el.checked); style('pubMirror', 'mirror', (el) => el.checked); style('pubGrid', 'grid', (el) => el.checked);
+  $('pubSvg').addEventListener('click', async () => {
+    if (!pub.spec) return;
+    const ok = await download(new Blob([pubSvgText()], { type: 'image/svg+xml' }), `${pubFileBase()}.svg`);
+    $('pubStatus').textContent = ok ? 'Saved the SVG.' : '';
+  });
+  $('pubPng').addEventListener('click', async () => {
+    if (!pub.spec) return;
+    const blob = await new Promise((r) => pubPicture(pub.style.dpi).toBlob(r, 'image/png'));
+    const ok = await download(blob, `${pubFileBase()}.png`);
+    $('pubStatus').textContent = ok ? `Saved the PNG at ${pub.style.dpi} dpi.` : '';
+  });
+  $('pubPrint').addEventListener('click', async () => {
+    if (!pub.spec) return;
+    printing = true;
+    try { await printSheet(els.printSheet, { title: pub.o.title || pub.spec.source || 'Plot', sub: pub.o.title ? (pub.spec.source ?? '') : '', images: [{ src: pubPicture(300).toDataURL('image/png'), caption: '' }], details: [], table: null, foot: `Printed from Mira MX Spec, ${new Date().toLocaleString()}` }); } finally { printing = false; }
+  });
+  $('pubCsv').addEventListener('click', async () => {
+    if (!pub.spec) return;
+    try { await navigator.clipboard.writeText(pubCsv(pub.spec, pub.o)); $('pubStatus').textContent = 'Copied the values plotted as CSV.'; }
+    catch { $('pubStatus').textContent = 'The browser didn’t allow copying.'; }
+  });
+  new ResizeObserver(() => { if ($('pubDialog').open) drawPub(); }).observe($('pubDialog'));
+  $('pubOpen').addEventListener('click', () => { setSaveMenu(false); openPubPlot(spectrumPubSpec()); });
+})();
+
 els.copyPng.addEventListener('click', async () => {
   if (!state.spectrum) return;
   try {
     // The picture is made at once and handed over as a promise, so the copy still counts as the click's
-    const url = plot.toPNG();
+    const url = plotPicture();
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': fetch(url).then((r) => r.blob()) })]);
     setStatus('Copied a picture of the plot; paste it into a document or an email');
   } catch (err) {
@@ -5072,7 +5805,7 @@ els.savePng.addEventListener('click', async () => {
   setSaveMenu(false);
   if (!state.spectrum) return;
   // Made at once from the picture's data (no await first), so the Save As dialog may still open
-  const [head, b64] = plot.toPNG().split(',');
+  const [head, b64] = plotPicture().split(',');
   const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
   download(new Blob([bytes], { type: head.match(/:(.*?);/)?.[1] ?? 'image/png' }), safeFileName(state.raw.name, 'png'));
 });
@@ -5754,6 +6487,33 @@ function updateCursorCard() {
   placeCards();
 }
 
+/**
+ * The cards over the plot can be dragged by their title bars (card-move.js, from Mira MX); each one's place is
+ * remembered on its own in this browser, like the theme, and is not one of the settings. Double-click a title bar to
+ * put that card back; Settings › Reset card positions puts them all back.
+ */
+cardMover = (() => {
+  let storage = null;
+  try { storage = window.localStorage; } catch { /* storage unavailable: places kept until the page is closed */ }
+  const m = initCardMover({ viewport: $('plotPane'), storage, onChange: () => requestAnimationFrame(() => { placeCards(); syncCardReset(); }) });
+  const names = new Map([[els.cursorCard, 'cursor'], [$('centroidCard'), 'centroid'], [$('kwCard'), 'kwplot'], [$('inspectCard'), 'inspect'], [els.lineCard, 'lines']]);
+  for (const [card, name] of names) m.attach(card, name, { heads: ['.region-head'], onReset: () => placeCards() });
+  m.applyCard = (card) => { const n = names.get(card); if (n) m.apply(n); };
+  return m;
+})();
+/** The Settings button that puts every card back, and its note. */
+function syncCardReset() {
+  const n = cardMover.count();
+  $('cardsReset').disabled = n === 0;
+  $('cardsResetNote').textContent = n ? `${n} card${n === 1 ? '' : 's'} moved` : 'No cards moved';
+}
+$('cardsReset').addEventListener('click', () => {
+  const n = cardMover.count();
+  if (!n) return;
+  confirmFirst('Put the cards back?', `This puts the ${n === 1 ? 'card' : `${n} cards`} you moved back where Mira MX Spec places ${n === 1 ? 'it' : 'them'} over the plot. (Double-click a card’s title bar to put just that one back.)`, 'Put them back', () => { cardMover.resetAll(); syncCardReset(); });
+});
+syncCardReset();
+
 /** The cursor and centroid cards sit over the plot, or at the top of the sidebar, under its tabs. */
 const cardDock = $('cardDock');
 const cardHomes = new Map();
@@ -5766,6 +6526,7 @@ function dockCard(card, inSidebar) {
   } else if (!inSidebar && card.parentNode !== home.parent) home.parent.insertBefore(card, home.next);
   card.classList.toggle('docked', inSidebar);
   card.style.top = '';
+  cardMover?.applyCard(card);
 }
 function placeSidebarCards() {
   placeKwCard();
@@ -5781,9 +6542,10 @@ function placeSidebarCards() {
 /** Stack the cursor and centroid cards in the upper right, with the overlays' legend below them. */
 function placeCards() {
   let top = 0;
-  if (!els.cursorCard.hidden && !settings.cursorInSidebar) top += els.cursorCard.offsetHeight + 8;
+  const moved = (card) => card.classList.contains('card-moved');
+  if (!els.cursorCard.hidden && !settings.cursorInSidebar && !moved(els.cursorCard)) top += els.cursorCard.offsetHeight + 8;
   const c = $('centroidCard');
-  if (!settings.centroidInSidebar) {
+  if (!settings.centroidInSidebar && !moved(c)) {
     c.style.top = `${22 + top}px`;
     if (!c.hidden) top += c.offsetHeight + 8;
   }
@@ -5899,6 +6661,36 @@ function applyTheme() {
   queueMicrotask(() => { try { updatePlotExtras(); frameView.draw(); if (!$('cubePanel').hidden) drawCube(); } catch { /* not ready yet */ } });
 }
 $('themeSelect').addEventListener('change', (e) => { settings.theme = e.target.value; saveSettings(); applyTheme(); });
+// Drawing (as Mira MX): the frame's picture by the graphics card (WebGL2) or the standard way; kept on its own
+{
+  const DRAWING_STORE = 'miraSpec.drawing';
+  let choice = 'gpu';
+  try { if (localStorage.getItem(DRAWING_STORE) === 'standard') choice = 'standard'; } catch { /* storage off */ }
+  const note = () => {
+    const by = frameView.drawnBy, sp = SpectrumPlot.drawnBy;
+    const card = choice === 'gpu' ? frameView._gl ?? glPlot() : null;
+    $('drawingNote').textContent = choice === 'standard' ? 'Spectra and frames are drawn without the graphics card.'
+      : by === 'cpu' && sp === 'cpu' ? 'The graphics card could not draw here (no WebGL2), so spectra and frames are drawn the standard way.'
+        : sp === 'cpu' ? 'The graphics card could not draw the spectra here (no WebGL2), so they are drawn the standard way.'
+          : by === 'cpu' ? 'The graphics card could not draw the frame here (no WebGL2, or the frame is too large), so it is drawn the standard way.'
+            : sp === 'gpu' || by === 'gpu' ? `Drawn by the graphics card${card ? ` (${card.rendererName()})` : ''}.` : 'The graphics card draws the spectra and frames when they are shown.';
+  };
+  const redrawPlots = () => { plot.draw(); for (const f of activeFollowers) f.plot.draw(); };
+  frameView.setGPU(choice === 'gpu');
+  SpectrumPlot.useGPU = choice === 'gpu';
+  $('drawingSelect').value = choice;
+  $('drawingSelect').addEventListener('change', (e) => {
+    choice = e.target.value === 'standard' ? 'standard' : 'gpu';
+    try { localStorage.setItem(DRAWING_STORE, choice); } catch { /* storage off */ }
+    frameView.setGPU(choice === 'gpu');
+    SpectrumPlot.useGPU = choice === 'gpu';
+    redrawPlots();
+    note();
+    setStatus(`Drawing: ${e.target.selectedOptions[0].textContent}`);
+  });
+  $('gearBtn')?.addEventListener('click', () => setTimeout(note, 0));
+  note();
+}
 themeMedia?.addEventListener?.('change', () => { if (settings.theme === 'system') applyTheme(); });
 
 // Settings › Offline answers: what the online tools fetch, kept in the browser (answer-cache.js)
@@ -5949,13 +6741,16 @@ function applySettings(next) {
   els.smoothShowOriginal.checked = settings.smoothShowOriginal;
   syncSmoothControls();
   els.lineStyle.value = plot.style = settings.lineStyle;
-  els.showErrors.checked = plot.showErrors = settings.showErrors;
+  setPlotStyle(settings.plotStyle ?? { ...plot.plotStyle, errors: settings.showErrors }, { save: false });
   els.plotLayout.value = settings.plotLayout;
   els.contMethod.value = settings.contMethod;
   els.contLow.value = String(settings.contLow);
   els.contHigh.value = String(settings.contHigh);
   syncContControls();
   els.lineModel.value = settings.lineModel;
+  $('statsOver').value = settings.statsOver; $('statsN').value = String(settings.statsN);
+  $('axisKind').value = settings.axisKind; $('axisRest').value = settings.axisRest > 0 ? String(settings.axisRest) : ''; $('axisAir').value = settings.axisAir;
+  fillAxisUnits();
   els.lineMeasureAll.checked = settings.lineMeasureAll;
   renderBaryNote();
   els.smoothAll.checked = settings.smoothAll;
@@ -5994,13 +6789,13 @@ const settingsStatus = (text, bad = false) => {
 
 $('settingsSave').addEventListener('click', () => {
   saveSettings();
-  download(new Blob([serializeSettings(settings)], { type: 'application/json' }), settingsFileName());
+  download(new Blob([serializeSettings(settings, new Date(), { spectralLines: linesForSettings() })], { type: 'application/json' }), settingsFileName());
   settingsStatus('Settings saved.');
 });
 $('settingsCopy').addEventListener('click', async () => {
   saveSettings();
   try {
-    await navigator.clipboard.writeText(serializeSettings(settings));
+    await navigator.clipboard.writeText(serializeSettings(settings, new Date(), { spectralLines: linesForSettings() }));
     settingsStatus('Settings copied. Paste them into a file to keep them.');
   } catch {
     settingsStatus('The browser did not allow copying.', true);
@@ -6011,8 +6806,11 @@ $('settingsFile').addEventListener('change', async (e) => {
   e.target.value = '';
   if (!file) return;
   try {
-    const { settings: s, rejected } = parseSettingsFile(await file.text());
+    const text = await file.text();
+    const { settings: s, rejected } = parseSettingsFile(text);
     applySettings(s);
+    // The user's spectral lines, kept apart from the settings (Edit lines…)
+    try { const raw = JSON.parse(text); if (Array.isArray(raw.spectralLines)) linesFromSettings(raw.spectralLines); } catch { /* */ }
     settingsStatus(rejected.length ? `Settings restored from ${file.name}, except: ${rejected.join('; ')}.` : `Settings restored from ${file.name}.`, rejected.length > 0);
   } catch (err) {
     settingsStatus(err.message, true);

@@ -9,8 +9,11 @@
  * and only where I is above the threshold (the usual masked moments of
  * radio astronomy): 0th Σ I |Δv|, the integrated intensity; 1st Σ I v / Σ I,
  * the intensity-weighted mean (velocity); 2nd √(Σ I (v − v̄)² / Σ I), the
- * dispersion. No DOM (unit-tested).
+ * dispersion. And Gaussian fit maps (from Mira MX): one Gaussian fitted at
+ * each pixel (gaussfit.js). No DOM (unit-tested).
  */
+
+import { fitLines } from './gaussfit.js';
 
 const TYPES = {
   FREQ: { name: 'Frequency', unit: 'Hz' }, ENER: { name: 'Energy', unit: 'J' }, WAVN: { name: 'Wavenumber', unit: '1/m' },
@@ -93,7 +96,7 @@ export function cubeNoise(readPlane, n) {
  * @param {number} W
  * @param {number} H
  * @param {Float64Array} values  the axis's value for each plane (the unit of the moments)
- * @returns {{m0: Float32Array, m1: Float32Array, m2: Float32Array, used: number}}
+ * @returns {{m0: Float64Array, m1: Float64Array, m2: Float64Array, used: number}}
  */
 export function momentMaps(readPlane, W, H, values, { k0 = 0, k1 = values.length - 1, threshold = null } = {}) {
   const N = W * H;
@@ -110,7 +113,7 @@ export function momentMaps(readPlane, W, H, values, { k0 = 0, k1 = values.length
       s0[i] += I * dv; s1[i] += I * v * dv; s2[i] += I * v * v * dv;
     }
   }
-  const m0 = new Float32Array(N), m1 = new Float32Array(N), m2 = new Float32Array(N);
+  const m0 = new Float64Array(N), m1 = new Float64Array(N), m2 = new Float64Array(N); // (64-bit: a mean frequency of 1.42 GHz keeps its hertz)
   for (let i = 0; i < N; i++) {
     m0[i] = s0[i];
     if (s0[i] > 0) { const mean = s1[i] / s0[i]; m1[i] = mean; m2[i] = Math.sqrt(Math.max(0, s2[i] / s0[i] - mean * mean)); }
@@ -152,4 +155,49 @@ export function pixelSpectrum(buffer, hdu, x, y, readPlane) {
 export function momentUnit(order, bunit, axisUnit) {
   if (order === 0) return [bunit, axisUnit].filter(Boolean).join(' ').trim();
   return axisUnit;
+}
+
+/** The most values (channels × pixels) fitMaps holds at once. */
+export const FIT_MAPS_MAX_VALUES = 120e6;
+
+/**
+ * Gaussian fit maps: at each pixel, one Gaussian on a baseline of `order` fitted to channels k0 … k1 (linefit.js),
+ * giving the peak, the center (the axis's value: a velocity field that a second, fainter peak does not pull, as it
+ * pulls moment 1), the FWHM, and the center's uncertainty. A pixel without two adjacent channels above `threshold`
+ * (a value, or null for every pixel: so a single noise spike is not fitted), or whose fit fails, puts its center
+ * outside the channels, is narrower than a channel or wider than the channels, or has a peak under 3 times its
+ * uncertainty, is blank (NaN). Yields every `yieldEvery` rows, with `progress(row, H)`.
+ * @param {(k: number) => ArrayLike<number>} readPlane
+ * @returns {Promise<{peak: Float64Array, center: Float64Array, fwhm: Float64Array, centerErr: Float64Array, fitted: number, tried: number}>}
+ */
+export async function fitMaps(readPlane, W, H, values, { k0 = 0, k1 = values.length - 1, order = 0, threshold = null, progress = null, yieldEvery = 0 } = {}) {
+  const a = Math.max(0, Math.min(k0, k1)), b = Math.min(values.length - 1, Math.max(k0, k1)), m = b - a + 1, N = W * H;
+  if (m * N > FIT_MAPS_MAX_VALUES) throw new Error(`the channels chosen hold ${(m * N / 1e6).toFixed(0)} million values; choose fewer channels (at most ${FIT_MAPS_MAX_VALUES / 1e6} million values)`);
+  const planes = [];
+  for (let k = a; k <= b; k++) planes.push(readPlane(k));
+  const x = Float64Array.from({ length: m }, (_, i) => values[a + i]);
+  const lo = Math.min(x[0], x[m - 1]), hi = Math.max(x[0], x[m - 1]), dx = m > 1 ? (hi - lo) / (m - 1) : 0;
+  const out = { peak: new Float64Array(N).fill(NaN), center: new Float64Array(N).fill(NaN), fwhm: new Float64Array(N).fill(NaN), centerErr: new Float64Array(N).fill(NaN), fitted: 0, tried: 0 };
+  const thr = Number.isFinite(threshold) ? threshold : -Infinity;
+  const y = new Float64Array(m);
+  for (let row = 0; row < H; row++) {
+    for (let col = 0; col < W; col++) {
+      const i = row * W + col;
+      let fin = 0, run = 0, best = 0;
+      for (let j = 0; j < m; j++) {
+        const v = planes[j][i];
+        if (v === v && Number.isFinite(v)) { y[j] = v; fin++; run = v > thr ? run + 1 : 0; if (run > best) best = run; } else { y[j] = NaN; run = 0; }
+      }
+      if (best < (Number.isFinite(threshold) ? 2 : 1) || fin < order + 5) continue;
+      out.tried++;
+      const r = fitLines(x, y, { ncomp: 1, order, maxIter: 60 });
+      if (!r.ok || !r.components.length) continue;
+      const c = r.components[0];
+      if (!(c.center >= lo && c.center <= hi) || !(c.fwhm >= dx && c.fwhm < hi - lo) || !Number.isFinite(c.err.center) || !(Math.abs(c.peak) >= 3 * c.err.peak)) continue;
+      out.peak[i] = c.peak; out.center[i] = c.center; out.fwhm[i] = c.fwhm; out.centerErr[i] = c.err.center; out.fitted++;
+    }
+    if (progress) progress(row + 1, H);
+    if (yieldEvery > 0 && (row + 1) % yieldEvery === 0) await new Promise((res) => setTimeout(res, 0));
+  }
+  return out;
 }

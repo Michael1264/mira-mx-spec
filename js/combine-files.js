@@ -12,6 +12,7 @@
  * the end of the file returns what there is).
  */
 
+import { precisionFor, pixelArray } from './pixels.js';
 import { BLOCK_SIZE, CARD_SIZE, parseCard, FITSHeader } from './fits-parser.js';
 import { combineValues, isRejecting, stripNoise, exposureOf, darkScale } from './frames.js';
 import { uncertaintyKind } from './variance.js';
@@ -109,13 +110,13 @@ export async function readVarianceRows(frame, y0, y1) {
   return r;
 }
 
-/** Rows y0 … y1 − 1 of a frame, as 32-bit values (NaN for BLANK). */
+/** Rows y0 … y1 − 1 of a frame (NaN for BLANK): 64-bit values when 32 bits would lose any (pixels.js, from Mira MX), else 32-bit. */
 export async function readRows(frame, y0, y1) {
   const W = frame.width, n = (y1 - y0) * W;
   if (frame.kind === 'array') return frame.data.subarray(y0 * W, y1 * W);
   const bpp = Math.abs(frame.bitpix) / 8, start = frame.dataOffset + y0 * W * bpp;
   const buf = await frame.source.read(start, start + n * bpp);
-  const v = new DataView(buf), out = new Float32Array(n);
+  const v = new DataView(buf), out = new (precisionFor(frame) === 64 ? Float64Array : Float32Array)(n);
   const { bitpix, bscale, bzero, blank } = frame, have = Math.floor(buf.byteLength / bpp);
   for (let i = 0; i < n; i++) {
     if (i >= have) { out[i] = NaN; continue; }
@@ -193,7 +194,7 @@ export async function combineBands(frames, o = {}) {
   const sy0 = Math.max(0, Math.floor(H / 2) - 32), sy1 = Math.min(H, sy0 + 64);
   const samples = [];
   for (let j = 0; j < n; j++) {
-    const r = Float32Array.from(await readRows(frames[j], sy0, sy1));
+    const r0 = await readRows(frames[j], sy0, sy1), r = pixelArray(r0).from(r0);
     if (cal) calibrateRows(r, sy0, W, masters, dfs[j]);
     samples.push(robust(r));
   }
@@ -226,7 +227,8 @@ export async function combineBands(frames, o = {}) {
   if (weights) { const ws = weights.reduce((a, b) => a + b, 0); weights = weights.map((x) => (x * n) / ws); } // a mean of 1
   const withVar = o.variance !== false && frames.every((f) => f.variance);
   const rows = bandRows(n * (withVar ? 2 : 1), W, H, budget);
-  const out = new Float32Array(W * H), vout = withVar ? new Float32Array(W * H) : null;
+  // 64-bit when any frame's values are (a stack of BITPIX −64 or 32-bit integer frames keeps every digit)
+  const out = new (frames.some((f) => (f.kind === 'array' ? f.data instanceof Float64Array : precisionFor(f) === 64)) ? Float64Array : Float32Array)(W * H), vout = withVar ? new Float32Array(W * H) : null;
   const v = new Float32Array(n), wt = new Float32Array(n), wv = new Float32Array(n), dev = new Float32Array(n), keepFlags = new Uint8Array(n), work = new Float64Array(n);
   let rejected = 0, bands = 0;
   for (let y0 = 0; y0 < H; y0 += rows) {
@@ -234,7 +236,7 @@ export async function combineBands(frames, o = {}) {
     const y1 = Math.min(H, y0 + rows), len = (y1 - y0) * W;
     const strips = [], vstrips = [];
     for (let j = 0; j < n; j++) {
-      const r = Float32Array.from(await readRows(frames[j], y0, y1));
+      const r0 = await readRows(frames[j], y0, y1), r = pixelArray(r0).from(r0);
       const vr = withVar ? await readVarianceRows(frames[j], y0, y1) : null;
       if (cal) {
         calibrateRows(r, y0, W, masters, dfs[j]);

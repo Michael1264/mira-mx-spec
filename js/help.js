@@ -36,6 +36,7 @@ export const HELP_TOPICS = {
   centroidPanel: 'Centroid',
   // Analyze tab
   kwplotPanel: 'The keyword plot',
+  statsPanel: 'Spectrum statistics',
   linePanel: 'The LINE MEASUREMENT section',
   contPanel: '14. The continuum',
   // Process tab
@@ -63,6 +64,7 @@ export const HELP_TOPICS = {
   plannerDialog: 'The Airmass planner',
   tkDialog: 'Missing time keywords',
   saveAsDialog: 'Saving an image on its own',
+  binaryDialog: 'Opening arrays from Python and other programs',
 };
 
 /**

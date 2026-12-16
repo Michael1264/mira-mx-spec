@@ -5,6 +5,20 @@
  */
 
 /** Tick values for an axis from lo to hi, about `target` of them, at 1/2/5 × 10^k steps. */
+import { normalizeStyle, stepCorners, drawRuns, drawSymbols, symbolRadius, symbolStroke } from './plot-style.js';
+import { glPlot } from './gl-plot.js';
+
+/** The Plot style the spectra start with: a thin line, no symbols, error bands. */
+export const SPECTRUM_STYLE_DEFAULT = Object.freeze(normalizeStyle({ line: 'line', width: 1, symbol: 'none', size: 'auto', filled: true, errors: true, fill: false }));
+
+/** Points in screen coordinates (null for a gap) as runs of [x, y] corners, split at gaps. */
+function joinedRuns(pts) {
+  const out = []; let run = [];
+  for (const p of pts) { if (!p) { if (run.length) out.push(run); run = []; } else run.push([p.x, p.y]); }
+  if (run.length) out.push(run);
+  return out;
+}
+
 export function niceTicks(lo, hi, target = 6, min = 2) {
   if (!(hi > lo)) return { ticks: [lo], step: 1 };
   // At least `min` ticks: a finer step until there are
@@ -100,12 +114,14 @@ export class SpectrumPlot {
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
+    this._ownCtx = this.ctx;
     /** @type {Layer[]} */
     this.layers = [];
     this.view = { x0: 0, x1: 1, y0: 0, y1: 1 };
     this.history = []; // earlier views, for Back
     this.future = []; // views stepped back from, for Redo; any new view clears them
-    this.style = 'line';
+    /** How the spectra are drawn (plot-style.js normalizeStyle; the Plot style window). */
+    this.plotStyle = { ...SPECTRUM_STYLE_DEFAULT };
     this.showErrors = true;
     this.cursor = -1; // index of the point of layer 0 under the cursor
     this.margin = { left: 78, right: 18, top: 14, bottom: 44 };
@@ -158,6 +174,11 @@ export class SpectrumPlot {
      * @type {{x0: number, x1: number, x?: number, y?: number, color?: string}|null}
      */
     this.centroid = null;
+    /**
+     * The x axis shown in another quantity (spectral-axis.js makeAxisMap: frequency, velocity…): {title, to(λ), from(v)};
+     * null for the wavelengths themselves. Only the numbers and the title change.
+     */
+    this.axisMap = null;
     /** Draw the wavelength axis title (off for the upper panels of a stack). */
     this.showXTitle = true;
     /** Label the wavelength ticks (off for the upper panels of a stack, which share the bottom one's). */
@@ -188,6 +209,15 @@ export class SpectrumPlot {
   /** y of point i of a layer after its scale and offset. */
   /** A color change for every plot on the screen (the light theme: darker colors), or null. */
   static screenInk = null;
+
+  /**
+   * Draw the spectra with the graphics card (WebGL2, gl-plot.js) where it can: Settings › Drawing. Pictures for
+   * printing, PNG and SVG are drawn the 2-D way either way.
+   */
+  static useGPU = true;
+
+  /** How the last draw of any plot drew its spectra: 'gpu', 'cpu', or null before one was drawn. */
+  static drawnBy = null;
 
   static y(layer, i, flux = layer.spectrum.flux) { return flux[i] * (layer.scale ?? 1) + (layer.offset ?? 0); }
 
@@ -472,16 +502,26 @@ export class SpectrumPlot {
       g.left = left;
       for (const p of g.needs.keys()) if (p !== this && p.margin.left !== left) p.draw();
     }
-    const xt = niceTicks(this.view.x0, this.view.x1, Math.max(3, Math.floor(a.w / 90)));
+    // The x axis's numbers: wavelengths, or (axisMap) another quantity placed exactly at the wavelength it falls on
+    const map = this.axisMap;
+    let xt, xAt = (v) => v, xref;
+    if (map) {
+      const u0 = map.to(this.view.x0), u1 = map.to(this.view.x1);
+      xt = Number.isFinite(u0) && Number.isFinite(u1) ? niceTicks(Math.min(u0, u1), Math.max(u0, u1), Math.max(3, Math.floor(a.w / 90))) : { ticks: [], step: 1 };
+      xAt = (v) => map.from(v);
+      xref = Math.max(Math.abs(u0), Math.abs(u1));
+    } else {
+      xt = niceTicks(this.view.x0, this.view.x1, Math.max(3, Math.floor(a.w / 90)));
+      xref = Math.max(Math.abs(this.view.x0), Math.abs(this.view.x1));
+    }
     ctx.strokeStyle = colGrid;
     ctx.beginPath();
-    for (const v of xt.ticks) { const x = Math.round(this.toScreenX(v)) + 0.5; ctx.moveTo(x, a.y); ctx.lineTo(x, a.y + a.h); }
+    for (const v of xt.ticks) { const x = Math.round(this.toScreenX(xAt(v))) + 0.5; ctx.moveTo(x, a.y); ctx.lineTo(x, a.y + a.h); }
     for (const v of yt.ticks) { const y = Math.round(this.toScreenY(v)) + 0.5; ctx.moveTo(a.x, y); ctx.lineTo(a.x + a.w, y); }
     ctx.stroke();
     ctx.fillStyle = colText;
-    const xref = Math.max(Math.abs(this.view.x0), Math.abs(this.view.x1));
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-    if (this.showXTicks) for (const v of xt.ticks) ctx.fillText(formatTick(v, xt.step, xref), this.toScreenX(v), a.y + a.h + 6);
+    if (this.showXTicks) for (const v of xt.ticks) ctx.fillText(formatTick(v, xt.step, xref), this.toScreenX(xAt(v)), a.y + a.h + 6);
     ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
     // In a short panel, leave out labels that would run into the one above
     let lastY = Infinity;
@@ -492,7 +532,7 @@ export class SpectrumPlot {
 
     // Axis titles
     ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-    if (this.showXTitle) ctx.fillText(`${s.waveLabel}${s.waveUnit && s.waveUnit !== 'pixel' ? ` (${s.waveUnit})` : ''}`, a.x + a.w / 2, H - 4);
+    if (this.showXTitle) ctx.fillText(map ? map.title : `${s.waveLabel}${s.waveUnit && s.waveUnit !== 'pixel' ? ` (${s.waveUnit})` : ''}`, a.x + a.w / 2, H - 4);
     ctx.save();
     ctx.translate(9, a.y + a.h / 2);
     ctx.rotate(-Math.PI / 2);
@@ -515,6 +555,13 @@ export class SpectrumPlot {
       ctx.globalAlpha = 1;
     }
     const layers = this.layers.filter((l) => l.visible !== false && l.spectrum);
+    // The spectra by the graphics card on screen (gl-plot.js); a picture for print, PNG or SVG the 2-D way
+    this._gp = null;
+    if (SpectrumPlot.useGPU && !this._fixed && ctx === this._ownCtx && layers.length) {
+      const gp = glPlot();
+      if (gp && gp.begin(ctx, a, dpr, this.view)) this._gp = gp;
+      SpectrumPlot.drawnBy = this._gp ? 'gpu' : 'cpu';
+    } else if (layers.length) SpectrumPlot.drawnBy = 'cpu';
     for (let k = layers.length - 1; k >= 0; k--) {
       const l = layers[k];
       if (l.original) this._drawCurve(l, l.original.flux, l.color, 0.35, 1);
@@ -590,33 +637,44 @@ export class SpectrumPlot {
     const { ctx } = this;
     const wave = l.spectrum.wave;
     const { from, to } = indexRange(wave, this.view.x0, this.view.x1);
+    const st = this.plotStyle;
+    // By the graphics card: the line (and the fill below it) from the points it already holds; symbols below, 2-D
+    const gp = this._gp;
+    const byCard = gp && (st.line === 'none' || gp.drawLine(wave, flux, {
+      from, to, step: st.line === 'step', fill: st.fill, scale: l.scale ?? 1, offset: l.offset ?? 0,
+      color, alpha, width: st.width * width, dpr: this._fixed?.scale ?? (window.devicePixelRatio || 1),
+    }));
+    if (byCard && st.symbol === 'none') return;
     ctx.globalAlpha = alpha;
     ctx.strokeStyle = ctx.fillStyle = color;
-    ctx.lineWidth = width;
     ctx.lineJoin = 'round';
     const Y = (i) => this.toScreenY(SpectrumPlot.y(l, i, flux));
-    if (this.style === 'points') {
-      for (let i = from; i < to; i++) {
-        if (!Number.isFinite(flux[i])) continue;
-        ctx.fillRect(this.toScreenX(wave[i]) - 1.25, Y(i) - 1.25, 2.5, 2.5);
-      }
-      ctx.globalAlpha = 1;
-      return;
+    // The Plot style (plot-style.js, from Mira MX): the line (joined, stepped or none, of a width, filled below),
+    // then a symbol at each point. `width` is the layer's own weight (the current spectrum a little heavier).
+    const pts = [];
+    for (let i = from; i < to; i++) pts.push(Number.isFinite(flux[i]) ? { x: this.toScreenX(wave[i]), y: Y(i) } : null); // blank points break the line
+    if (st.line !== 'none' && !byCard) {
+      // A step reaches halfway to each neighbor; the end steps as far out as in
+      const runs = st.line === 'step' ? stepCorners(pts) : null;
+      drawRuns(ctx, runs ?? joinedRuns(pts), { ...st, width: st.width * width }, { baseY: this.area.y + this.area.h, dpr: 1 });
     }
-    ctx.beginPath();
-    let pen = false;
-    for (let i = from; i < to; i++) {
-      if (!Number.isFinite(flux[i])) { pen = false; continue; } // blank points break the line
-      const x = this.toScreenX(wave[i]), y = Y(i);
-      if (this.style === 'step') {
-        const xl = i > 0 ? this.toScreenX((wave[i - 1] + wave[i]) / 2) : x - (i + 1 < wave.length ? (this.toScreenX(wave[i + 1]) - x) / 2 : 0);
-        const xr = i + 1 < wave.length ? this.toScreenX((wave[i] + wave[i + 1]) / 2) : x + (x - xl);
-        if (pen) ctx.lineTo(xl, y); else { ctx.moveTo(xl, y); pen = true; }
-        ctx.lineTo(xr, y);
-      } else if (pen) ctx.lineTo(x, y); else { ctx.moveTo(x, y); pen = true; }
+    if (st.symbol !== 'none') {
+      const r = symbolRadius(st, st.line === 'none' ? 2.5 : 4, 1);
+      ctx.lineWidth = symbolStroke(r);
+      drawSymbols(ctx, pts, r, st.symbol, st.filled);
     }
-    ctx.stroke();
     ctx.globalAlpha = 1;
+  }
+
+  /**
+   * The line type of the Draw as list: 'line', 'step' or 'points' (no line, small squares); setting it keeps the rest
+   * of the Plot style.
+   */
+  get style() { return this.plotStyle.line === 'none' ? 'points' : this.plotStyle.line; }
+  set style(v) {
+    const st = this.plotStyle;
+    if (v === 'points') this.plotStyle = { ...st, line: 'none', symbol: st.symbol === 'none' ? 'square' : st.symbol };
+    else this.plotStyle = { ...st, line: v === 'step' ? 'step' : 'line', symbol: st.line === 'none' && st.symbol === 'square' ? 'none' : st.symbol };
   }
 
   _drawExtraCurves(l0) {
@@ -648,6 +706,7 @@ export class SpectrumPlot {
     const s = l.spectrum;
     const { from, to } = indexRange(s.wave, this.view.x0, this.view.x1);
     const sc = l.scale ?? 1, off = l.offset ?? 0;
+    if (this._gp?.drawBand(s.wave, s.flux, s.error, { from, to, scale: sc, offset: off, color, alpha: 0.2 })) return;
     ctx.globalAlpha = 0.2;
     ctx.fillStyle = color;
     // One band per run of points with finite flux and error
@@ -749,6 +808,36 @@ export class SpectrumPlot {
       ctx.fillStyle = css('--text', '#dde3ee');
       ctx.fillText(n, x + 30, yy);
     });
+  }
+
+  /**
+   * Draw the plot into another 2D context (an SvgContext for Save SVG) at width × height CSS pixels, without the
+   * cursor or the centroid; with `ink`, in paper's colors as renderImage. The plot on screen is drawn again after.
+   */
+  drawInto(other, { width, height, ink } = {}) {
+    const cursor = this.cursor, centroid = this.centroid, ctx = this.ctx;
+    this.cursor = -1;
+    this.centroid = null;
+    this._fixed = { W: width, H: height, scale: 1 };
+    const swapped = [];
+    if (ink) {
+      for (const list of [this.layers, this.curves, this.marks, this.lineMarks, this.spans]) {
+        for (const o of list ?? []) if (o && typeof o.color === 'string') { swapped.push([o, o.color]); o.color = ink(o.color); }
+      }
+    }
+    try {
+      this.ctx = other;
+      this._inking = !!ink;
+      this.draw();
+    } finally {
+      this.ctx = ctx;
+      this._inking = false;
+      for (const [o, c] of swapped) o.color = c;
+      this._fixed = null;
+      this.cursor = cursor;
+      this.centroid = centroid;
+      this.draw();
+    }
   }
 
   /** The plot as a PNG data URL. */

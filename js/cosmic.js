@@ -38,6 +38,7 @@
  * as images. "Star contrast" protects anything the seeing has blurred: the
  * spectrum's trace, and the sky and arc lines, which are spread along the slit.
  */
+import { pixelArray, pixelsLike, widest } from './pixels.js';
 
 export const COSMIC_DEFAULTS = Object.freeze({
   sigClip: 4.5,   // σ_lim: detection limit, in units of the noise
@@ -191,7 +192,7 @@ function boxMedian(data, w, h, x, y, r, scratch, mask = null) {
 
 /** A (2r+1)² median filter of the whole image. */
 export function medianImage(data, w, h, r) {
-  const out = new Float32Array(w * h);
+  const out = pixelsLike(data, w * h); // (the image's precision)
   const scratch = new Float64Array((2 * r + 1) ** 2);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) out[y * w + x] = boxMedian(data, w, h, x, y, r, scratch);
   return out;
@@ -326,7 +327,7 @@ export function laCosmic(data, w, h, opts = {}) {
   for (const [k, v] of Object.entries(opts)) if (v != null && Number.isFinite(Number(v))) o[k] = Number(v);
   const g = o.gain > 0 ? o.gain : 1, rn2 = Math.max(0, o.readNoise) ** 2;
   const n = w * h;
-  const img = Float32Array.from(data);
+  const img = pixelArray(data).from(data); // (64-bit values stay 64-bit)
   const mask = new Uint8Array(n);
   const s5 = new Float64Array(25), s7 = new Float64Array(49);
   const perIteration = [];
@@ -562,9 +563,9 @@ export async function compareCosmic(sources, opts = {}) {
     const e0 = Math.max(0, y0 - 3), e1 = Math.min(H, y1 + 3);
     const len = (e1 - e0) * W, EH = e1 - e0;
     const bands = [];
-    for (const s of sources) bands.push(Float32Array.from(await s.read(e0, e1)));
+    for (const s of sources) { const r = await s.read(e0, e1); bands.push(pixelArray(r).from(r)); } // (each file's precision)
     const flag = new Uint8Array(len * n);  // flag[k·len + i]
-    const med = new Float32Array(len), spr = new Float32Array(len); // median and spread of the values kept
+    const med = new (widest(...bands))(len), spr = new Float32Array(len); // median and spread of the values kept (the median in 64 bits for 64-bit files)
     // The median of all the values at each pixel, and the brightest of those within 2 pixels (above the sky)
     const m0 = new Float32Array(len);
     for (let i = 0; i < len; i++) {

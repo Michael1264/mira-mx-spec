@@ -10,7 +10,9 @@
  */
 
 import { SMOOTHERS } from './smooth.js';
-import { LINE_STYLES } from './plot.js';
+import { LINE_STYLES, SPECTRUM_STYLE_DEFAULT } from './plot.js';
+import { normalizeStyle } from './plot-style.js';
+import { PUB_DEFAULTS } from './pubplot.js';
 import { normalizeColor, DEFAULT_CURSOR_COLOR } from './cursor.js';
 import { SEARCH_BOXES, CENTROID_METHODS, CENTROID_DETECT } from './centroid.js';
 import { FIT_MODELS } from './profiles.js';
@@ -40,7 +42,7 @@ export const PROCESS_SECTIONS = ['reducePanel', 'pmPanel', 'combinePanel', 'crPa
 export const SIDEBAR_SECTIONS = [
   'dataPanel', 'cubePanel', 'infoPanel', 'displayPanel', 'framePanel', 'inspectPanel', 'overlayPanel', 'printPanel', 'sampPanel', 'cursorReadoutPanel',
   'extractPanel', 'calPanel', 'smoothPanel', 'centroidPanel',
-  'contPanel', 'linePanel', 'kwplotPanel',
+  'contPanel', 'linePanel', 'kwplotPanel', 'statsPanel',
   'reducePanel', 'pmPanel', 'combinePanel', 'crPanel', 'arithPanel', 'batchPanel', 'scriptPanel', 'plannerPanel',
 ];
 
@@ -84,6 +86,17 @@ export const SCHEMA = {
   contLow: [number(0.5, 10), 2],
   contHigh: [number(0.5, 10), 3],
   lineModel: [oneOf(Object.keys(FIT_MODELS)), 'gaussian'],
+  statsOver: [oneOf(['view', 'all']), 'view'],
+  // The spectra's Plot style (null: from Draw as and Error band, as before December 2026), White background of PNG,
+  // SVG and Copy plot, and the Publication plot window's look (null: its defaults)
+  plotStyle: [{ check: (v) => (v === null ? null : v && typeof v === 'object' && !Array.isArray(v) ? normalizeStyle(v, SPECTRUM_STYLE_DEFAULT) : undefined), describe: 'a plot style' }, null],
+  graphWhite: [bool(), false],
+  pubplot: [{ check: (v) => (v === null ? null : v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(PUB_DEFAULTS).map(([k, d]) => [k, typeof v[k] === typeof d ? v[k] : d])) : undefined), describe: 'the look of a publication plot' }, null],
+  axisKind: [oneOf(['', 'wave', 'freq', 'wavenumber', 'energy', 'vrad', 'vopt', 'velo', 'z']), ''],
+  axisUnit: [{ check: (v) => (typeof v === 'string' && v.length <= 8 ? v : undefined), describe: 'a unit' }, ''],
+  axisRest: [number(0, 1e12), 0],
+  axisAir: [oneOf(['auto', 'air', 'vacuum']), 'auto'],
+  statsN: [number(0, 50), 3],
   lineIgnoreRegions: [bool(), false],
   lineMeasureAll: [bool(), false],
   smoothAll: [bool(), false],
@@ -146,7 +159,7 @@ export const SCHEMA = {
   lineBary: [bool(), false],
   cubeRadius: [oneOf([0, 1, 1.5, 2, 3, 4, 5, 8, 12]), 2],
   cubeCombine: [oneOf(['sum', 'mean']), 'sum'],
-  cubeImage: [oneOf(['all', 'view', 'm0', 'm1', 'm2']), 'all'],
+  cubeImage: [oneOf(['all', 'view', 'm0', 'm1', 'm2', 'gpeak', 'gcenter', 'gfwhm', 'gerr']), 'all'],
   cubeClip: [number(0, 50), 3],
   cubeContSub: [bool(), true],
   // Pixel mask (from Mira MX's pixmask.js): bad pixels and columns found, opened or saved, and repaired in 2-D frames
@@ -216,10 +229,14 @@ export function validateSettings(raw) {
   return { settings, rejected };
 }
 
-/** The text of a settings file. */
-export function serializeSettings(settings, now = new Date()) {
+/**
+ * The text of a settings file. `extra`: what is kept apart from the settings but goes into the file too (the user's
+ * spectral lines, as spectralLines), each left out when null.
+ */
+export function serializeSettings(settings, now = new Date(), extra = {}) {
   const { settings: clean } = validateSettings(settings);
-  return `${JSON.stringify({ app: SETTINGS_APP, version: SETTINGS_VERSION, saved: now.toISOString(), settings: clean }, null, 2)}\n`;
+  const more = Object.fromEntries(Object.entries(extra ?? {}).filter(([, v]) => v != null));
+  return `${JSON.stringify({ app: SETTINGS_APP, version: SETTINGS_VERSION, saved: now.toISOString(), settings: clean, ...more }, null, 2)}\n`;
 }
 
 /** The file name a settings file is saved under. */

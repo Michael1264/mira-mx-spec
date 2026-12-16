@@ -11,8 +11,9 @@
  *
  * Nothing here touches the page: a frame source is any object with
  * `width`, `height` and an async `read(y0, y1)` returning rows y0 to y1 − 1
- * as a Float32Array, so the same code works on files, on images already in
- * memory, and in the unit tests.
+ * as a Float32Array, or a Float64Array for 64-bit values (with `wide` true;
+ * pixels.js), so the same code works on files, on images already in memory,
+ * and in the unit tests. Results keep the precision of the frames.
  *
  * The statistics are the standard ones: the mean; the median; and
  * sigma-clipped versions of both, where values further than k·σ from the
@@ -30,9 +31,11 @@
  * from being rejected by chance (about 0.2–0.4% of them for 5–15 frames).
  */
 
-import { readHduRows, scanFITSHeaders, parseFITS, imageShape } from './fits-parser.js';
+import { pixelArray, widest, isWide } from './pixels.js';
+import { readHduRows, scanFITSHeaders, parseFITS, imageShape, planePrecision } from './fits-parser.js';
 import { maybeDecompress, needsConverting } from './io.js';
 import { winsorizedClip, esdReject } from './rejection.js';
+import { combinePool } from './combine-pool.js';
 
 /** Ways of combining the values of one pixel across frames. */
 export const COMBINE_METHODS = {
@@ -130,7 +133,7 @@ export function combineValues(v, n, method, opts = {}) {
   const high = opts.high ?? opts.sigma ?? 3;
   const iterations = opts.iterations ?? 5;
   const minKeep = Math.max(1, Math.ceil(n / 2));
-  const dev = opts.dev && opts.dev.length >= n ? opts.dev : new Float32Array(n);
+  const dev = opts.dev && opts.dev.length >= n ? opts.dev : new (pixelArray(v))(n);
   const noise = opts.noise > 0 ? opts.noise : 0;
   let lo = 0, hi = n;
   for (let it = 0; it < iterations && hi - lo > 2; it++) {
@@ -162,6 +165,38 @@ export function combineValues(v, n, method, opts = {}) {
   let s = 0;
   for (let i = lo; i < hi; i++) s += v[i];
   return { value: s / (hi - lo), kept: hi - lo, ...vr };
+}
+
+/**
+ * Combine a strip of pixels across frames: pixel i of the result from pixel i of every strip (non-finite values left
+ * out), by combineValues. The per-pixel work of combineFrames, kept apart so that background workers
+ * (combine-worker.js) can each do part of a strip with exactly the same numbers.
+ * @param {(Float32Array|Float64Array)[]} strips  one per frame, the same length
+ * @param {Float32Array[]|null} vstrips  each value's variance, or null
+ * @param {string} method
+ * @param {{sigma?: number, low?: number, high?: number, iterations?: number, noise?: number}} opts
+ * @returns {{out: Float32Array|Float64Array, vout: Float32Array|null, rejected: number, empty: number}}
+ */
+export function combineStrip(strips, vstrips, method, opts) {
+  const n = strips.length, len = n ? strips[0].length : 0;
+  const Values = widest(...strips);
+  const out = new Values(len), vout = vstrips ? new Float32Array(len) : null;
+  const v = new Values(n), w = vstrips ? new Float32Array(n) : null;
+  const copts = { sigma: opts.sigma, low: opts.low, high: opts.high, iterations: opts.iterations, noise: opts.noise, dev: new Values(n), w, keepFlags: new Uint8Array(n), work: new Float64Array(n) };
+  let rejected = 0, empty = 0;
+  for (let i = 0; i < len; i++) {
+    let k = 0;
+    for (let j = 0; j < n; j++) {
+      const x = strips[j][i];
+      if (x === x && x !== Infinity && x !== -Infinity) { if (w) w[k] = vstrips[j][i]; v[k++] = x; }
+    }
+    const r = combineValues(v, k, method, copts);
+    out[i] = r.value;
+    if (vout) vout[i] = r.variance;
+    if (k === 0) empty++;
+    rejected += k - r.kept;
+  }
+  return { out, vout, rejected, empty };
 }
 
 /**
@@ -237,13 +272,14 @@ export function fileSource(blob, hdu, plane = 0) {
     width,
     height,
     hdu,
+    wide: planePrecision(hdu) === 64, // its rows are 64-bit (fits-parser.js planePrecision)
     read: async (y0, y1) => (await readHduRows(blob, hdu, y0, y1, plane)).data,
   };
 }
 
 /** A frame source for an image already in memory (rows of `width` pixels). */
 export function arraySource(data, width, height) {
-  return { width, height, read: async (y0, y1) => data.slice(y0 * width, y1 * width) };
+  return { width, height, wide: isWide(data), read: async (y0, y1) => data.slice(y0 * width, y1 * width) };
 }
 
 /**
@@ -370,7 +406,7 @@ async function correctedRows(frame, y0, y1, cache, opts, vout = null) {
  */
 export function correctedSource(frame, opts = {}) {
   checkSizes([frame]);
-  return { width: frame.source.width, height: frame.source.height, read: (y0, y1) => correctedRows(frame, y0, y1, new Map(), opts) };
+  return { width: frame.source.width, height: frame.source.height, wide: !!frame.source.wide, read: (y0, y1) => correctedRows(frame, y0, y1, new Map(), opts) };
 }
 
 function checkSizes(frames) {
@@ -429,20 +465,21 @@ export async function combineFrames(frames, opts = {}) {
   if (!COMBINE_METHODS[method]) throw new Error(`Unknown combine method '${method}'.`);
   const n = frames.length;
   const withVar = !!opts.variance;
-  const rows = opts.rows || rowsPerStrip(width, height, (n + 1) * (withVar ? 2 : 1) + masterCount(frames), opts.budget);
+  // (with background workers, the next strip is read while one is combined, and each is copied to them: three at once)
+  const held = n > 1 && opts.workers !== false && combinePool() ? 3 : 1;
+  const rows = opts.rows || rowsPerStrip(width, height, held * ((n + 1) * (withVar ? 2 : 1) + masterCount(frames)), opts.budget);
   const keep = opts.keep !== false;
-  const data = keep ? new Float32Array(width * height) : null;
+  // The combined values have the precision of the frames' (64-bit when any frame's values are; pixels.js),
+  // known from the first strip read; the variance is kept in 32 bits
+  let Values = null, data = null;
   const vdata = keep && withVar ? new Float32Array(width * height) : null;
-  const v = new Float32Array(n);
-  const w = withVar ? new Float32Array(n) : null;
-  const dev = new Float32Array(n);
-  const copts = { sigma: opts.sigma, low: opts.low, high: opts.high, iterations: opts.iterations, dev, w, keepFlags: new Uint8Array(n), work: new Float64Array(n) };
+  const copts = { sigma: opts.sigma, low: opts.low, high: opts.high, iterations: opts.iterations };
   const clipping = isRejecting(method);
   copts.noise = clipping && n >= 3 ? (opts.noise ?? await estimateNoise(frames, opts)) : 0;
   let rejected = 0, empty = 0;
 
-  for (let y0 = 0; y0 < height; y0 += rows) {
-    const y1 = Math.min(height, y0 + rows);
+  // The rows of every frame for a strip, corrected
+  const readStrip = async (y0, y1) => {
     const cache = new Map();
     const strips = [], vstrips = [];
     const len = (y1 - y0) * width;
@@ -452,24 +489,31 @@ export async function combineFrames(frames, opts = {}) {
       if (vs) vstrips.push(vs);
     }
     cache.clear();
-    const out = new Float32Array(len);
-    const vout = withVar ? new Float32Array(len) : null;
+    return { strips, vstrips };
+  };
+  // With the background workers combining a strip, the page reads the next one meanwhile
+  const pool = n > 1 && opts.workers !== false ? combinePool() : null;
+  let ahead = null;
+  for (let y0 = 0; y0 < height; y0 += rows) {
+    const y1 = Math.min(height, y0 + rows);
+    const len = (y1 - y0) * width;
+    const { strips, vstrips } = await (ahead ?? readStrip(y0, y1));
+    ahead = null;
+    if (!Values) {
+      Values = widest(...strips);
+      if (keep) data = new Values(width * height);
+    }
+    let out, vout;
     if (n === 1) {
-      out.set(strips[0]);
-      if (vout) vout.set(vstrips[0]);
+      out = new Values(len); out.set(strips[0]);
+      vout = withVar ? Float32Array.from(vstrips[0]) : null;
     } else {
-      for (let i = 0; i < len; i++) {
-        let k = 0;
-        for (let j = 0; j < n; j++) {
-          const x = strips[j][i];
-          if (x === x && x !== Infinity && x !== -Infinity) { if (w) w[k] = vstrips[j][i]; v[k++] = x; }
-        }
-        const r = combineValues(v, k, method, copts);
-        out[i] = r.value;
-        if (vout) vout[i] = r.variance;
-        if (k === 0) empty++;
-        rejected += k - r.kept;
-      }
+      // On every processor core where the page has background workers (combine-pool.js), else here: the same numbers
+      const sent = pool?.combine(strips, withVar ? vstrips : null, method, copts);
+      if (sent && y1 < height) { ahead = readStrip(y1, Math.min(height, y1 + rows)); ahead.catch(() => {}); }
+      const r = (sent && await sent) || combineStrip(strips, withVar ? vstrips : null, method, copts);
+      ({ out, vout } = r);
+      rejected += r.rejected; empty += r.empty;
     }
     strips.length = 0; vstrips.length = 0;
     if (data) data.set(out, y0 * width);
@@ -498,12 +542,13 @@ export async function frameStatistic(frame, region, stat = 'median', opts = {}) 
   const ry1 = Math.min(height, Math.ceil(r.y1 ?? (3 * height) / 4));
   if (x1 <= x0 || ry1 <= ry0) throw new Error('The region is empty.');
   const rows = opts.rows || rowsPerStrip(width, height, 2 + masterCount([frame]), opts.budget);
-  const values = new Float32Array((x1 - x0) * (ry1 - ry0));
+  let values = null; // (in the frame's precision: 64-bit for 64-bit values)
   let n = 0;
   let sum = 0;
   for (let y0 = ry0; y0 < ry1; y0 += rows) {
     const y1 = Math.min(ry1, y0 + rows);
     const strip = await correctedRows(frame, y0, y1, new Map(), opts);
+    values ??= new (pixelArray(strip))((x1 - x0) * (ry1 - ry0));
     for (let y = 0; y < y1 - y0; y++) {
       for (let x = x0; x < x1; x++) {
         const val = strip[y * width + x];

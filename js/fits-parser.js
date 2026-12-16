@@ -20,6 +20,7 @@
  * Reference: FITS Standard 4.0, https://fits.gsfc.nasa.gov/fits_standard.html
  */
 
+import { precisionFor } from './pixels.js';
 import { describeCompressed, imageCardsFromTable, readCompressedPlane, readCompressedRows } from './fits-compressed.js';
 
 export const BLOCK_SIZE = 2880;
@@ -373,7 +374,7 @@ export async function readHduRows(blob, hdu, y0, y1, plane = 0) {
   if (plane < 0 || plane >= planes) throw new FITSError(`Plane ${plane} out of range (0-${planes - 1}).`);
   y0 = Math.max(0, Math.floor(y0));
   y1 = Math.min(height, Math.floor(y1));
-  if (y1 <= y0) return { data: new Float32Array(0), width, height: 0, y0 };
+  if (y1 <= y0) return { data: new (planeArray(hdu))(0), width, height: 0, y0 };
   if (hdu.compressed) return { data: await readCompressedRows(blob, hdu, plane, y0, y1), width, height: y1 - y0, y0 };
   // Uncompressed: the rows are one run of bytes
   const bpp = Math.abs(hdu.bitpix) / 8;
@@ -389,6 +390,21 @@ export async function readHduPlane(blob, hdu, plane = 0) {
   return readImagePlane(data, { ...hdu, dataOffset: 0, headerOffset: hdu.headerOffset - hdu.dataOffset }, plane);
 }
 
+/**
+ * How precisely an image HDU's values are held (from Mira MX): 64 (64-bit floats) when 32-bit floats would lose any
+ * value the file stores, else 32. 32- and 64-bit integers and 64-bit floats are 64; 8- and 16-bit integers are 32
+ * when their scaled values keep every step; 32-bit floats are 32 unless scaled. A tile-compressed image goes by its
+ * ZBITPIX (hdu.bitpix).
+ */
+export function planePrecision(hdu) {
+  return precisionFor({ bitpix: hdu.bitpix, bscale: Number(hdu.header.get('BSCALE', 1)), bzero: Number(hdu.header.get('BZERO', 0)) });
+}
+
+/** The array type an image HDU's values are held in: Float64Array or Float32Array (planePrecision). */
+export function planeArray(hdu) {
+  return planePrecision(hdu) === 64 ? Float64Array : Float32Array;
+}
+
 /** Width, height and number of planes of an image HDU. */
 export function imageShape(hdu) {
   const [width = 0, height = 1, ...rest] = hdu.axes;
@@ -398,7 +414,8 @@ export function imageShape(hdu) {
 
 /**
  * @typedef {Object} ImagePlane
- * @property {Float32Array} data  Physical values (BSCALE/BZERO applied), NaN for blanks.
+ * @property {Float32Array|Float64Array} data  Physical values (BSCALE/BZERO applied), NaN for blanks; 64-bit
+ *                                when 32 bits would lose any (planePrecision, from Mira MX).
  *                                Row 0 is the FIRST row in the file, which FITS convention
  *                                displays at the BOTTOM of the image.
  * @property {number} width
@@ -425,7 +442,7 @@ export function readImagePlane(buffer, hdu, plane = 0) {
   const available = Math.max(0, Math.min(n, Math.floor((buffer.byteLength - start) / bytesPerPixel)));
 
   const view = new DataView(buffer);
-  const out = new Float32Array(n).fill(NaN); // pixels missing from a truncated file stay NaN
+  const out = new (planeArray(hdu))(n).fill(NaN); // pixels missing from a truncated file stay NaN
 
   const bscale = Number(hdu.header.get('BSCALE', 1));
   const bzero = Number(hdu.header.get('BZERO', 0));

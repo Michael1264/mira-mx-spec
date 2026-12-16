@@ -42,7 +42,7 @@ export function initOnline(ctx) {
     radius: $('onRadius'), max: $('onMax'), search: $('onSearch'), specWrap: $('specResultsWrap'), specTable: $('specResults'),
     zLookup: $('onZLookup'), zWrap: $('zResultsWrap'), zTable: $('zResults'),
     nistSpectra: $('nistSpectra'), nistLow: $('nistLow'), nistHigh: $('nistHigh'), nistFromPlot: $('nistFromPlot'), nistMinRel: $('nistMinRel'),
-    nistFetch: $('nistFetch'), nistInfo: $('nistInfo'), nistMark: $('nistMark'), nistCal: $('nistCal'), nistRest: $('nistRest'),
+    nistFetch: $('nistFetch'), nistInfo: $('nistInfo'), nistMark: $('nistMark'), nistCal: $('nistCal'), nistRest: $('nistRest'), nistState: $('nistState'),
     stdSet: $('stdSet'), stdStar: $('stdStar'), stdOpen: $('stdOpen'), stdOverlay: $('stdOverlay'),
   };
 
@@ -297,6 +297,13 @@ export function initOnline(ctx) {
     el.nistHigh.value = Math.ceil((v.x1 * toA) / (1 + z));
   });
 
+  // Use for calibration and Use as rest λ: grayed out once done (as Mira MX's apply-once buttons), until the next fetch
+  const nistDone = new Set();
+  const showNistDone = () => {
+    const what = [nistDone.has('cal') && 'in the calibration line lists', nistDone.has('rest') && 'in the Rest λ list'].filter(Boolean);
+    el.nistState.hidden = !what.length;
+    el.nistState.textContent = what.length ? `✓ These lines are ${what.join(' and ')}` : '';
+  };
   const nistAsList = () => state.nist.lines.map((l) => [l.wave, `${l.name} ${l.wave.toFixed(2)}`]);
 
   el.nistFetch.addEventListener('click', () => busy(el.nistFetch, 'Fetching…', async () => {
@@ -317,6 +324,7 @@ export function initOnline(ctx) {
         ? `${lines.length} lines (${[...per].map(([k, n]) => `${k} ${n}`).join(', ')})${r.vacuum ? ', vacuum wavelengths' : ''}`
         : 'No lines in that range.';
       for (const b of [el.nistMark, el.nistCal, el.nistRest]) b.disabled = lines.length === 0;
+      nistDone.clear(); showNistDone();
       status(lines.length ? 'Mark them on the plot, add them to the calibration lists, or offer them as rest wavelengths.' : '');
     } catch (err) { fail(err); }
   }));
@@ -330,11 +338,13 @@ export function initOnline(ctx) {
     if (!state.nist) return;
     ctx.addCalibrationList('nist', `NIST: ${state.nist.spectra}`, state.nist.lines.map((l) => [l.wave, l.name]));
     status(`Added "NIST: ${state.nist.spectra}" to the line lists of the WAVELENGTH CALIBRATION section.`);
+    el.nistCal.disabled = true; nistDone.add('cal'); showNistDone();
   });
   el.nistRest.addEventListener('click', () => {
     if (!state.nist) return;
     ctx.addRestLines(nistAsList());
     status('The lines are offered in the Rest λ list of the LINE MEASUREMENT section.');
+    el.nistRest.disabled = true; nistDone.add('rest'); showNistDone();
   });
 
   // ---------------------------------------------------------- standard stars

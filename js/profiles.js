@@ -11,6 +11,9 @@
  *   gausshermite  A exp(−w²/2) [1 + h3 H3(w) + h4 H4(w)], w = (x−c)/σ: a Gaussian
  *                 made asymmetric (h3) or peakier / flatter (h4) (van der Marel & Franx 1993)
  *   gauss2        two Gaussians: blends and two velocity components
+ *   gauss3 … gauss5  three to five Gaussians (as Mira MX's Line fit, up to five
+ *                 components), each started where the fit with one fewer
+ *                 leaves the most behind
  *   lorentz2      two Lorentzians, and voigt2 two Voigts, likewise
  *
  * Every model is fitted by Levenberg–Marquardt with a numerical Jacobian,
@@ -31,6 +34,9 @@ export const FIT_MODELS = {
   pseudovoigt: 'Pseudo-Voigt',
   gausshermite: 'Gauss-Hermite',
   gauss2: 'Double Gaussian',
+  gauss3: 'Triple Gaussian',
+  gauss4: '4 Gaussians',
+  gauss5: '5 Gaussians',
   lorentz2: 'Double Lorentzian',
   voigt2: 'Double Voigt',
 };
@@ -134,39 +140,47 @@ const MODELS = {
 };
 
 /**
- * Two components of a single-line model, summed. Component 1 is the bluer.
- * The center is the flux-weighted mean, the flux the sum, and the FWHM is
- * measured on the fitted curve; fitProfile adds each component's values.
+ * N components of a single-line model, summed (two for the Double models, up
+ * to five Gaussians). Component 1 is the bluest. The center is the
+ * flux-weighted mean, the flux the sum, and the FWHM is measured on the fitted
+ * curve; fitProfile adds each component's values.
  */
-function double(single) {
+function multi(single, N = 2) {
   const k = single.params.length;
-  const half = (p, c) => p.slice(c * k, c * k + k);
+  const part = (p, c) => p.slice(c * k, c * k + k);
+  const comps = Array.from({ length: N }, (_, c) => c);
+  // First guess: the components spread evenly across the line, narrower than it
+  const spread = (s) => comps.flatMap((c) => single.start({ ...s, amp: s.amp * 0.8, center: s.center + s.sigma * 1.2 * (c - (N - 1) / 2) / Math.max(1, (N - 1) / 2) * 0.5, sigma: s.sigma * (N > 2 ? 0.5 : 0.7) }));
   return {
-    single, k,
-    params: [1, 2].flatMap((c) => single.params.map((n) => `${n}${c}`)),
-    f: (p, x) => single.f(half(p, 0), x) + single.f(half(p, 1), x),
-    start: (s) => [
-      ...single.start({ ...s, amp: s.amp * 0.8, center: s.center - s.sigma * 0.6, sigma: s.sigma * 0.7 }),
-      ...single.start({ ...s, amp: s.amp * 0.8, center: s.center + s.sigma * 0.6, sigma: s.sigma * 0.7 }),
-    ],
+    single, k, n: N,
+    params: comps.flatMap((c) => single.params.map((n) => `${n}${c + 1}`)),
+    f: (p, x) => { let y = 0; for (const c of comps) y += single.f(part(p, c), x); return y; },
+    start: spread,
     fix: (p) => {
-      const a = half(p, 0), b = half(p, 1);
-      single.fix(a); single.fix(b);
-      const [lo, hi] = single.center(b) < single.center(a) ? [b, a] : [a, b];
-      for (let i = 0; i < k; i++) { p[i] = lo[i]; p[k + i] = hi[i]; }
+      const parts = comps.map((c) => part(p, c));
+      for (const q of parts) single.fix(q);
+      parts.sort((a, b) => single.center(a) - single.center(b));
+      parts.forEach((q, c) => { for (let i = 0; i < k; i++) p[c * k + i] = q[i]; });
     },
     center: (p) => {
-      const f1 = single.flux(half(p, 0)), f2 = single.flux(half(p, 1));
-      return (f1 * single.center(half(p, 0)) + f2 * single.center(half(p, 1))) / (f1 + f2);
+      let fs = 0, fc = 0;
+      for (const c of comps) { const q = part(p, c), f = single.flux(q); fs += f; fc += f * single.center(q); }
+      return fc / fs;
     },
     fwhm: null,
-    flux: (p) => single.flux(half(p, 0)) + single.flux(half(p, 1)),
+    flux: (p) => comps.reduce((s, c) => s + single.flux(part(p, c)), 0),
     brief: () => [],
   };
 }
-MODELS.gauss2 = double(MODELS.gaussian);
-MODELS.lorentz2 = double(MODELS.lorentzian);
-MODELS.voigt2 = double(MODELS.voigt);
+MODELS.gauss2 = multi(MODELS.gaussian, 2);
+MODELS.gauss3 = multi(MODELS.gaussian, 3);
+MODELS.gauss4 = multi(MODELS.gaussian, 4);
+MODELS.gauss5 = multi(MODELS.gaussian, 5);
+MODELS.lorentz2 = multi(MODELS.lorentzian, 2);
+MODELS.voigt2 = multi(MODELS.voigt, 2);
+
+/** The models of several components: key → how many. */
+export const COMPONENTS = Object.fromEntries(Object.entries(MODELS).filter(([, M]) => M.n).map(([key, M]) => [key, M.n]));
 
 function fmtNum(v) {
   if (!Number.isFinite(v)) return '—';
@@ -222,9 +236,11 @@ function numericFwhm(f, c, span) {
  * @param {ArrayLike<number>} err  NaN where unknown
  * @param {{amp: number, center: number, sigma: number}} start
  * @param {number} [contAt]  continuum at the line, for the equivalent width
+ * @param {Map<string, ProfileFit|null>|null} [cache]  fits of fewer components already made for this line (the
+ *   starts of a fit of more), shared by the calls for one line
  * @returns {ProfileFit|null}
  */
-export function fitProfile(model, x, y, err, start, contAt = NaN) {
+export function fitProfile(model, x, y, err, start, contAt = NaN, cache = null) {
   const M = MODELS[model];
   const n = x.length;
   if (!M || n < M.params.length + 2) return null;
@@ -239,20 +255,27 @@ export function fitProfile(model, x, y, err, start, contAt = NaN) {
   const ampIdx = M.params.map((name, k) => (/^(amp|area)/.test(name) ? k : -1)).filter((k) => k >= 0);
   const s0 = { ...start, sigma: Math.abs(start.sigma) > 0 ? Math.abs(start.sigma) : span / 8 };
   const starts = [M.start(s0)];
-  // Two components: also start the second one where a single component leaves the most behind
+  // Several components: also start the last one where the fit with one fewer (a single component, for two) leaves
+  // the most behind, the others where that fit put them
   if (M.single) {
-    const single = Object.keys(MODELS).find((key) => MODELS[key] === M.single);
-    const g = fitProfile(single, x, y, err, start);
+    const fewer = Object.keys(MODELS).find((key) => (M.n === 2 ? MODELS[key] === M.single : MODELS[key].single === M.single && MODELS[key].n === M.n - 1));
+    let g = cache?.get(fewer);
+    if (g === undefined) { g = fewer ? fitProfile(fewer, x, y, err, start, NaN, cache) : null; cache?.set(fewer, g); }
     if (g) {
-      const sgn = Math.sign(g.flux) || 1;
+      // (the largest residual on the line's side; past two components, on either side, since a blend may mix
+      // emission and absorption)
+      const sgn = Math.sign(g.flux) || 1, either = M.n > 2;
       let kr = -1, best = 0;
-      for (let k = 0; k < n; k++) { const r = (y[k] - g.at(x[k])) * sgn; if (r > best) { best = r; kr = k; } }
+      for (let k = 0; k < n; k++) { const r = (y[k] - g.at(x[k])) * sgn; if ((either ? Math.abs(r) : r) > Math.abs(best)) { best = r; kr = k; } }
       if (kr >= 0) {
-        const sg = g.fwhm / FWHM_G;
-        const second = M.single.start({ amp: best * sgn, center: x[kr], sigma: sg * 0.8 });
+        const widths = (g.components ?? []).map((c) => c.fwhm).filter((v) => v > 0);
+        const sg = (widths.length ? Math.min(...widths) : g.fwhm) / FWHM_G;
+        const next = M.single.start({ amp: best * sgn, center: x[kr], sigma: sg * 0.8 });
         const peak = Math.abs(g.at(g.center)) || 1;
-        starts.push([...g.params, ...second]);
-        starts.push([g.params[0] * Math.max(0.3, 1 - (0.5 * best) / peak), ...g.params.slice(1), ...second]);
+        starts.push([...g.params, ...next]);
+        // (the others lowered a little, to make room for it)
+        const lower = Math.max(0.3, 1 - (0.5 * Math.abs(best)) / peak), kk = M.k;
+        starts.push([...g.params.map((v, i) => (i % kk === 0 ? v * lower : v)), ...next]);
       }
     }
   }
@@ -338,10 +361,10 @@ export function fitProfile(model, x, y, err, start, contAt = NaN) {
   const haveCont = Number.isFinite(contAt) && contAt !== 0;
   const ew = haveCont ? -flux / contAt : NaN;
   let notes = M.extra ? M.extra(P, perr) : [], brief = M.brief(P, perr), components;
-  // Two components: each one's center, FWHM, flux and equivalent width, with errors from the covariance
+  // Several components: each one's center, FWHM, flux and equivalent width, with errors from the covariance
   if (M.single) {
     const S = M.single, k = M.k;
-    components = [0, k].map((o) => {
+    components = Array.from({ length: M.n }, (_, c) => c * k).map((o) => {
       const part = (fn) => derive((q) => fn(q.slice(o, o + k)));
       const [cf, cfErr] = part(S.flux);
       const [cw, cwErr] = part((q) => (S.fwhm ? S.fwhm(q) : NaN));

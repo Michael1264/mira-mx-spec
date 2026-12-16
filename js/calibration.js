@@ -86,6 +86,7 @@
  */
 
 import { imageShape, scanFITSHeaders } from './fits-parser.js';
+import { pixelsLike, floatBitpix } from './pixels.js';
 import { FITSTable } from './fits-table.js';
 import { normalizeFlat } from './frames.js';
 import { dispersionAxis } from './spectrum.js';
@@ -802,12 +803,13 @@ export function overscanSource(raw, os, { order = 3, pieces = 4, saturation } = 
     width,
     height,
     overscan: os,
+    wide: !!raw.wide,
     read: async (y0, y1) => {
       if (!prep) prep = prepare();
       const f = await prep;
       const ry0 = T.y0 + y0, ry1 = T.y0 + y1;
       const strip = await raw.read(ry0, ry1);
-      const out = new Float32Array((y1 - y0) * width);
+      const out = pixelsLike(strip, (y1 - y0) * width); // (the raw frame's precision)
       // For a band of rows, the fitted value of each column (the same for every row)
       const colv = rowsBand ? null : Float64Array.from({ length: width }, (_, i) => f(T.x0 + i));
       for (let r = 0; r < ry1 - ry0; r++) {
@@ -1091,13 +1093,18 @@ export function fringeResidual(data, width, height, block = 128) {
   return { data: out, sky };
 }
 
-/** Big-endian 32-bit floating-point bytes of an array. */
-export function floatBytes(data) {
-  const out = new Uint8Array(data.length * 4);
+/** Big-endian floating-point bytes of an array: 64-bit for BITPIX −64, else 32-bit (default: the array's own precision). */
+export function floatBytes(data, bitpix = floatBitpix(data)) {
+  const bpp = bitpix === -64 ? 8 : 4;
+  const out = new Uint8Array(data.length * bpp);
   const view = new DataView(out.buffer);
-  for (let i = 0; i < data.length; i++) view.setFloat32(i * 4, data[i], false);
+  if (bpp === 8) for (let i = 0; i < data.length; i++) view.setFloat64(i * 8, data[i], false);
+  else for (let i = 0; i < data.length; i++) view.setFloat32(i * 4, data[i], false);
   return out;
 }
+
+/** The BITPIX of a list of header cards. */
+const bitpixOf = (cards) => Number(cards.find((c) => c.keyword === 'BITPIX')?.value ?? -32);
 
 const card = (k, v, c = '') => parseCard(formatCard(k, v, c));
 /** The COMMENT after CALSTAT that spells out its letters. */
@@ -1106,23 +1113,24 @@ const SET_BY_MIRA = /^(MASTTYPE|FLATMETH|MIRAMAST|MIRABSUB|NCOMBINE|CALSTAT)$/;
 const SECTIONS = /^(BIASSEC|TRIMSEC|DATASEC)$/;
 
 /**
- * Header cards of a new image made from a frame's header (32-bit floating
- * point). With an overscan, the section keywords are dropped (the image is all
- * data now) and the WCS reference pixel moves with the trim.
+ * Header cards of a new image made from a frame's header (floating point:
+ * `bitpix` −32, or −64 for 64-bit values). With an overscan, the section
+ * keywords are dropped (the image is all data now) and the WCS reference
+ * pixel moves with the trim.
  */
-function newCards(header, info, extra, history, os = null) {
+function newCards(header, info, extra, history, os = null, bitpix = -32) {
   const cards = header.cards.filter((c) => !SET_BY_MIRA.test(c.keyword) && !(c.keyword === 'COMMENT' && /^CALSTAT:/.test(c.comment ?? '')) && !(os && SECTIONS.test(c.keyword)));
   const crop = os?.trim ? { x0: os.trim.x0, y0: os.trim.y0 } : null;
-  const base = imageCards(cards, { bitpix: -32, axes: [info.width, info.height], keepScaling: false, singlePlane: true, crop, history });
+  const base = imageCards(cards, { bitpix, axes: [info.width, info.height], keepScaling: false, singlePlane: true, crop, history });
   const at = base.findIndex((c) => c.keyword === 'DATE') + 1;
   base.splice(at, 0, ...extra);
   return base;
 }
 
-/** Write rows strip by strip, with the padding at the end. */
-async function writeStrips(writer, strips) {
+/** Write rows strip by strip in the header's BITPIX (−32 or −64), with the padding at the end. */
+async function writeStrips(writer, strips, bitpix = -32) {
   let bytes = 0;
-  for await (const s of strips) { const b = floatBytes(s); bytes += b.length; await writer.write(b); }
+  for await (const s of strips) { const b = floatBytes(s, bitpix); bytes += b.length; await writer.write(b); }
   const pad = (BLOCK_SIZE - (bytes % BLOCK_SIZE)) % BLOCK_SIZE;
   if (pad) await writer.write(new Uint8Array(pad));
 }
@@ -1130,8 +1138,8 @@ async function writeStrips(writer, strips) {
 /** Write an image's header and then its rows, and, when given, a VARIANCE extension after it, then any more extensions' bytes (the FRAMES table). */
 async function writeImage(writer, cards, strips, variance = null, more = []) {
   await writer.write(headerBytes(cards));
-  await writeStrips(writer, strips);
-  if (variance) { await writer.write(headerBytes(variance.cards)); await writeStrips(writer, variance.strips); }
+  await writeStrips(writer, strips, bitpixOf(cards));
+  if (variance) { await writer.write(headerBytes(variance.cards)); await writeStrips(writer, variance.strips, bitpixOf(variance.cards)); }
   for (const b of more) await writer.write(b);
   await writer.close();
 }
@@ -1444,7 +1452,7 @@ export async function runCalibration(plan, io, opts = {}) {
         const ratio = new Float32Array(P.length);
         for (let i = 0; i < P.length; i++) ratio[i] = P[i] > o.minFlat ? I[i] / P[i] : NaN;
         const smooth = smoothByBlocks(ratio, m.info.width, m.info.height, o.smooth);
-        const F = new Float32Array(P.length);
+        const F = pixelsLike(P); // (the pixel flat's precision)
         for (let i = 0; i < P.length; i++) F[i] = P[i] * smooth[i];
         const med = await frameStatistic({ source: { width: m.info.width, height: m.info.height, read: async (a, b) => F.slice(a * m.info.width, b * m.info.width) } });
         for (let i = 0; i < F.length; i++) F[i] /= med;
@@ -1636,7 +1644,7 @@ export async function runCalibration(plan, io, opts = {}) {
       if (m.kind === 'dark') extra.push(card('MIRABSUB', !!m.bias, 'bias subtracted from this dark'), card('EXPTIME', m.info.exptime, 'exposure time of the dark frames (s)'));
       if (m.kind === 'bias') extra.push(card('EXPTIME', 0, 'bias'));
       if (combinedVar) history.push(masterNoise ? varianceNote(masterNoise) : 'Mira MX Spec: VARIANCE extension (from the pixel flat)');
-      let cards = newCards(header, m.info, extra, history.flatMap((h) => (h.length > 72 ? [h.slice(0, 72), `  ${h.slice(72)}`] : [h])), first.overscan ?? null);
+      let cards = newCards(header, m.info, extra, history.flatMap((h) => (h.length > 72 ? [h.slice(0, 72), `  ${h.slice(72)}`] : [h])), first.overscan ?? null, floatBitpix(combined));
       const table = m.frameTable ?? null;
       const flagged = table ? flagFrames(table.rows, table.kind, table.masterMedian) : 0;
       if (combinedVar || table) cards = withExtend(cards);
@@ -1745,7 +1753,7 @@ export async function runCalibration(plan, io, opts = {}) {
       }
       if (place || bayer) {
         const w = info.width, h = info.height;
-        const full = new Float32Array(w * h);
+        const full = new (source.wide ? Float64Array : Float32Array)(w * h); // (the light's precision)
         const fullV = nz ? new Float32Array(w * h) : null;
         let failedRead = null;
         await combineFrames([fr], { ...copts, method: 'mean', minDivisor: o.minFlat, keep: false, variance: !!nz, onStrip: async (y0, rows, vrows) => { full.set(rows, y0 * w); if (fullV) fullV.set(vrows, y0 * w); } }).catch((e) => { failedRead = e; });
@@ -1768,7 +1776,7 @@ export async function runCalibration(plan, io, opts = {}) {
           );
         }
         extra.unshift(card('CALSTAT', applied.join(''), 'calibration by Mira MX Spec (letters in COMMENT)'), CALSTAT_COMMENT);
-        let cards = newCards(hdu.header, info, extra, history.flatMap((hh) => (hh.length > 72 ? [hh.slice(0, 72), `  ${hh.slice(72)}`] : [hh])), l.frame.overscan);
+        let cards = newCards(hdu.header, info, extra, history.flatMap((hh) => (hh.length > 72 ? [hh.slice(0, 72), `  ${hh.slice(72)}`] : [hh])), l.frame.overscan, floatBitpix(data));
         const repairedNote = res ? `; ${res.repaired.toLocaleString('en-US')} bad pixels ${o.mask.method === 'blank' ? 'blanked' : 'repaired'}` : '';
         if (!bayer) {
           if (dataV) cards = withExtend(cards);
@@ -1813,7 +1821,9 @@ export async function runCalibration(plan, io, opts = {}) {
         tick();
         continue;
       }
-      let cards = newCards(hdu.header, info, [card('CALSTAT', applied.join(''), 'calibration by Mira MX Spec (letters in COMMENT)'), CALSTAT_COMMENT], history.flatMap((h) => (h.length > 72 ? [h.slice(0, 72), `  ${h.slice(72)}`] : [h])), l.frame.overscan);
+      // The calibrated values keep the light's precision: 64-bit when its values are (pixels.js)
+      const lightBitpix = source.wide ? -64 : -32;
+      let cards = newCards(hdu.header, info, [card('CALSTAT', applied.join(''), 'calibration by Mira MX Spec (letters in COMMENT)'), CALSTAT_COMMENT], history.flatMap((h) => (h.length > 72 ? [h.slice(0, 72), `  ${h.slice(72)}`] : [h])), l.frame.overscan, lightBitpix);
       if (nz) cards = withExtend(cards);
       const writer = await io.create(l.out);
       let failedWrite = null;
@@ -1824,7 +1834,7 @@ export async function runCalibration(plan, io, opts = {}) {
         let bytes = 0;
         await combineFrames([fr], {
           ...copts, method: 'mean', minDivisor: o.minFlat, keep: false, variance: pass === 'variance',
-          onStrip: async (y0, rows, vrows) => { const bb = floatBytes(pass === 'variance' ? vrows : rows); bytes += bb.length; await writer.write(bb); },
+          onStrip: async (y0, rows, vrows) => { const bb = pass === 'variance' ? floatBytes(vrows, -32) : floatBytes(rows, lightBitpix); bytes += bb.length; await writer.write(bb); },
         }).catch((e) => { failedWrite = e; });
         if (failedWrite) break;
         const pad = (BLOCK_SIZE - (bytes % BLOCK_SIZE)) % BLOCK_SIZE;

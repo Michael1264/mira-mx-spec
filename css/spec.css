@@ -521,6 +521,10 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 
 /* The Save as and Save all windows (they share the SAMP window's former layout classes) */
 .header-dialog.samp-dialog { width: min(640px, calc(100vw - 32px)); height: fit-content; }
+/* Open a binary array: its layout (arrays.js) */
+.header-dialog.binary-dialog { width: min(560px, calc(100vw - 32px)); }
+.binary-dialog #binPreview { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.binary-dialog #binPreview.error { color: var(--warn); }
 .samp-body { padding: 12px 16px 14px; }
 .samp-body h3 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); }
 .samp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
@@ -947,6 +951,115 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 #pmPanel .pm-mark-row .field { flex: 1 1 160px; }
 #pmPanel .pm-mark-row > .btn { margin-bottom: 10px; }
 #pmMark[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink, #fff); }
+
+/* Edit lines… (as Mira MX's Spectral lines window) */
+.header-dialog.line-ed-dialog { width: min(700px, calc(100vw - 32px)); height: min(84vh, 680px); max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); min-width: 480px; min-height: 340px; resize: both; overflow: hidden; display: none; flex-direction: column; }
+.header-dialog.line-ed-dialog[open] { display: flex; }
+.line-ed-body { flex: 1; min-height: 0; padding: 10px 14px; display: flex; flex-direction: column; gap: 10px; }
+.line-ed-wrap { flex: 1 1 auto; min-height: 8em; overflow: auto; scrollbar-gutter: stable; border: 1px solid var(--border); border-radius: var(--radius); }
+.line-ed-table { table-layout: fixed; width: 100%; min-width: 34em; border-collapse: collapse; font-size: 12px; }
+.line-ed-table th { position: sticky; top: 0; background: var(--panel, var(--bg)); text-align: left; padding: 4px 6px; font-weight: 600; z-index: 1; }
+.line-ed-table td { padding: 2px 4px; }
+.line-ed-table input[type="text"] { width: 100%; min-width: 0; height: 26px; padding: 0 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); color: var(--text); font: 12px var(--sans, inherit); box-sizing: border-box; }
+.line-ed-table th:nth-child(2) { width: 10em; }
+.line-ed-table th:nth-child(3) { width: 5.5em; }
+.line-ed-table th:nth-child(4) { width: 7.5em; }
+.line-ed-table th:nth-child(5) { width: 1.6em; }
+.line-ed-table th:nth-child(6) { width: 2.6em; }
+.line-ed-table td:nth-child(3) select { width: 100%; }
+.line-ed-table .le-val { font-family: var(--mono, ui-monospace, monospace) !important; }
+.line-ed-table .le-freq { font-family: var(--mono, ui-monospace, monospace); color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.line-ed-table .le-warn { color: var(--warn); text-align: center; cursor: help; }
+.line-ed-table tr.bad input { border-color: var(--warn); }
+.line-ed-paste textarea { width: 100%; box-sizing: border-box; font-family: var(--mono, ui-monospace, monospace); font-size: 12px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); }
+.line-ed-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.marked-fit-row { align-items: center; gap: 8px; flex-wrap: wrap; }
+.marked-fit-row .check { margin: 0; }
+.marked-fit-dialog { width: min(820px, 96vw); }
+.marked-fit-dialog td small { display: block; color: var(--text-dim); }
+
+/* Statistics */
+.stats-table { width: 100%; border-collapse: collapse; font-size: 12px; margin: 4px 0 6px; }
+.stats-table th { text-align: left; font-weight: normal; color: var(--text-dim); padding: 2px 8px 2px 0; white-space: nowrap; }
+.stats-table td { text-align: right; font-family: var(--mono, ui-monospace, monospace); padding: 2px 0; }
+
+/* Plot style and Publication plot windows (from Mira MX) */
+.plot-style-dialog { width: min(400px, calc(100vw - 32px)); height: fit-content; margin: 72px 24px auto auto; }
+/* The graph behind stays in full view while its style changes */
+.plot-style-dialog::backdrop { background: transparent; }
+.ps-group[hidden], .ps-group label[hidden] { display: none; }
+.ps-body { padding: 12px 16px 4px; display: grid; gap: 10px; }
+.ps-group { border: 1px solid var(--separator); border-radius: var(--radius); padding: 8px 12px 10px; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; align-items: end; }
+.ps-group legend { padding: 0 4px; color: var(--section-title); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
+.ps-group .check { grid-column: span 1; }
+.ps-group[disabled] { opacity: 0.5; }
+.ps-foot { justify-content: flex-end; gap: 8px; }
+
+/* Moving the cards over the image (card-move.js): dragged by the title bar */
+/* The cursor readout and statistics let the cursor through to the image; their title lines take it, to be dragged */
+.card-movable:not(.in-sidebar):not(.docked) .card-drag-head { cursor: move; user-select: none; pointer-events: auto; }
+.card-movable.card-dragging { opacity: 0.92; }
+.card-movable.card-dragging, .card-movable.card-dragging * { cursor: move !important; }
+.cards-reset-note { font-size: 11px; color: var(--text-dim); }
+
+/* A DATA row the image shown doesn't have, kept while another open image has it (so nothing below moves) */
+.field.row-off { opacity: 0.45; }
+.field.row-off * { cursor: default; }
+#planeField .slider-ticks { height: 17px; } /* (the same height with or without labels: nothing below moves) */
+
+/* Spectrum and moments: the card as tall as what it holds (it floats over the image, where pixels are picked),
+   with a taller spectrum */
+.header-dialog.cube-dialog { height: fit-content; }
+.header-dialog.pub-dialog { width: min(1100px, calc(100vw - 32px)); max-height: min(92vh, 720px); height: fit-content; }
+.pub-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px; display: grid; grid-template-columns: minmax(0, 1fr) 390px; gap: 14px; }
+@media (max-width: 800px) { .pub-body { grid-template-columns: minmax(0, 1fr); } }
+.pub-preview { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.pub-preview canvas { max-width: 100%; background: #fff; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.25); border: 1px solid var(--border); }
+.pub-controls { display: flex; flex-direction: column; gap: 6px; font-size: 12px; min-width: 0; }
+.pub-controls .field { display: flex; flex-direction: column; gap: 1px; min-width: 0; margin: 0; }
+.pub-controls .field > span { color: var(--text-dim); font-size: 11px; }
+.pub-controls input, .pub-controls select { min-width: 0; width: 100%; padding-block: 2px; min-height: 0; height: 26px; font-size: 12px; }
+.pub-controls .check { margin: 0; }
+.pub-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 6px; }
+.pub-span2 { grid-column: span 2; }
+.pub-span4 { grid-column: 1 / -1; }
+.pub-hint { margin: 0; font-size: 11px; color: var(--text-dim); line-height: 1.35; }
+.pub-hint code { font-size: 10.5px; }
+.pub-checks { display: flex; flex-wrap: wrap; gap: 0 12px; }
+.pub-series { display: flex; flex-direction: column; gap: 3px; border-top: 1px solid var(--separator); padding-top: 6px; }
+.pub-series:empty { display: none; }
+.pub-series .pub-row { display: grid; grid-template-columns: 12px minmax(0, 1fr) 124px 112px; gap: 5px; align-items: center; }
+.pub-series .pub-swatch { width: 12px; height: 12px; border-radius: 2px; border: 1px solid var(--border); }
+.pub-dpi { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-dim); }
+.pub-dpi select { width: auto; }
+
+/* (from Mira MX) */
+#status { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+/* The status bar's messages in full: the newest first, wrapped, selectable (click the status line; Esc or ✕ closes) */
+.status-full {
+  position: fixed; left: 8px; bottom: 30px; z-index: 60;
+  width: min(760px, calc(100vw - 16px)); max-height: min(50vh, 420px); display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 28px rgba(0,0,0,0.45);
+  font-size: 12.5px; color: var(--text);
+}
+.status-full[hidden] { display: none; }
+.status-full-head { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--border); color: var(--text-dim); }
+.status-full-head span { flex: 1; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+.status-log { list-style: none; margin: 0; padding: 4px 0; overflow-y: auto; user-select: text; }
+.status-log li { display: grid; grid-template-columns: max-content 1fr; gap: 10px; padding: 5px 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.status-log li + li { border-top: 1px solid var(--border); color: var(--text-dim); }
+.status-log time { color: var(--text-dim); font-family: var(--mono); font-size: 11px; padding-top: 1px; }
+.status-log li.error span { color: var(--error); }
+/* Cards moved by their title bars (from Mira MX) */
+.card-movable:not(.in-sidebar):not(.docked) .card-drag-head { cursor: move; user-select: none; pointer-events: auto; }
+.card-movable.card-dragging { opacity: 0.92; }
+.card-movable.card-dragging, .card-movable.card-dragging * { cursor: move !important; }
+.cards-reset-note { font-size: 11px; color: var(--text-dim); }
+.cards-reset-row { display: flex; align-items: center; gap: 8px; }
+/* What an apply-once button (Use this solution, Use for calibration, Use as rest λ, Use as redshift) has done: shown while it is grayed out (from Mira MX) */
+.done-state { margin: 2px 0 6px; font-size: 11px; line-height: 1.4; color: var(--ok); }
+.done-state[hidden] { display: none; }
+.pl-plot-bar { display: flex; justify-content: flex-end; align-items: center; gap: 6px; margin: 4px 0 2px; }
 
 /* Aperture profile and S/N (Extraction › Profile and S/N…) */
 .header-dialog.ap-dialog { width: min(820px, calc(100vw - 32px)); height: fit-content; max-height: 92vh; }

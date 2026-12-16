@@ -179,7 +179,8 @@ export function imageStats(data) {
  * @param {string} src
  * @param {(name: string) => ({data: ArrayLike<number>, variance?: ArrayLike<number>, header?: {get(k: string): any}, stats?: () => object}|null)} resolve  an image by letter
  *   (with variance images for every image used, evaluateVariance gives the result's)
- * @returns {{at: (i: number) => number, images: string[], tree: object, evaluate: (out: Float32Array, i0?: number, i1?: number, offset?: number) => Float32Array}}
+ * @returns {{at: (i: number) => number, images: string[], tree: object, evaluate: (out: Float32Array|Float64Array, i0?: number, i1?: number, offset?: number) => Float32Array|Float64Array}}
+ *   (the values are worked out in 64 bits; `out` of 64-bit values keeps them all)
  *   at(i): the value at pixel i; evaluate fills out[i - offset] for pixels i0 ≤ i < i1
  */
 export function compileImageExpression(src, resolve) {

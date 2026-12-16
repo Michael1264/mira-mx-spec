@@ -8,6 +8,7 @@
 import { computeStats, computeLimits } from './stats.js';
 import { getDisplayLUT } from './colormaps.js';
 import { getStretchTable, equalizeTable, STRETCH_TABLE_SIZE } from './stretch.js';
+import { GLFrame } from './gl-frame.js';
 
 export class FrameView {
   /**
@@ -51,6 +52,11 @@ export class FrameView {
      */
     this.marking = false;
     this.onMark = null;
+    /** Draw the picture with the graphics card (WebGL2, gl-frame.js) where it can; false: on the processor. */
+    this.useGPU = true;
+    /** How the picture shown was drawn: 'gpu' or 'cpu'. */
+    this.drawnBy = null;
+    this._gl = undefined;
     this._markDrag = null;
     new ResizeObserver(() => this.draw()).observe(canvas);
     canvas.addEventListener('mousemove', (e) => {
@@ -109,6 +115,13 @@ export class FrameView {
     const changed = Object.keys(o).some((k) => this.display[k] !== o[k]);
     Object.assign(this.display, o);
     if (this.frame && (changed || !this.image)) { this.image = this._render(this.frame); this.draw(); }
+  }
+
+  /** Draw with the graphics card (true) or the processor (false), and draw the frame again. */
+  setGPU(on) {
+    if (this.useGPU === !!on) return;
+    this.useGPU = !!on;
+    if (this.frame) { this.image = this._render(this.frame); this.draw(); }
   }
 
   /** Outline the square of the region histogram ({d0, s0, n}, the lowest pixels), or null. */
@@ -215,6 +228,12 @@ export class FrameView {
       if (this._eqFor !== data || this._eqKey !== key) { this._eq = equalizeTable(data, min, max); this._eqFor = data; this._eqKey = key; }
       table = this._eq;
     } else table = getStretchTable(dsp.stretch);
+    if (this.useGPU) {
+      if (this._gl === undefined) this._gl = GLFrame.create();
+      const c = this._gl?.render(frame, min, max, table, lut);
+      if (c) { this.drawnBy = 'gpu'; return c; }
+    }
+    this.drawnBy = 'cpu';
     const top = STRETCH_TABLE_SIZE - 1;
     const nD = this.nDisp, nS = this.nSpat;
     const off = document.createElement('canvas');
