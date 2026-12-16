@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Spectrum drawing benchmark</title>
+<!-- For development: times redrawing many spectrum panels the standard (2-D canvas) way and by the graphics card
+     (js/gl-plot.js). Open it through the local server (npm start), at /tools/plot-drawing-bench.html. -->
+<style>
+:root{--plot-bg:#0b0e14;--mono:monospace;--plot-grid:#1d2433;--plot-axis:#3a4660;--plot-text:#8a94a8}
+body{margin:0;background:#0b0e14;color:#dde3ee;font:14px system-ui}
+header{padding:10px 14px}
+pre{margin:0 14px 10px;font:13px ui-monospace,monospace;white-space:pre-wrap}
+#g{display:grid;gap:2px;width:calc(100vw - 4px);height:70vh}
+canvas{width:100%;height:100%;display:block;min-height:0}
+</style></head><body>
+<header><button id="go">Run benchmark</button></header>
+<pre id="out"></pre><div id="g"></div>
+<script type="module">
+import { SpectrumPlot } from '../js/plot.js';
+import { glPlot } from '../js/gl-plot.js';
+const out = document.getElementById('out'), g = document.getElementById('g');
+const log = (s) => { out.textContent += s + '\n'; };
+function make(P, N, { err = false, orig = false } = {}) {
+  g.innerHTML = '';
+  const cols = Math.ceil(Math.sqrt(P));
+  g.style.gridTemplateColumns = `repeat(${cols},minmax(0,1fr))`; g.style.gridTemplateRows = `repeat(${Math.ceil(P / cols)},minmax(0,1fr))`;
+  const plots = [];
+  for (let k = 0; k < P; k++) {
+    const c = document.createElement('canvas'); g.append(c); const p = new SpectrumPlot(c);
+    const wave = new Float64Array(N), flux = new Float64Array(N), error = new Float64Array(N);
+    for (let i = 0; i < N; i++) { wave[i] = 4000 + i * (3000 / N); flux[i] = 1 + 0.3 * Math.sin(i / (N / 100) + k) + 0.05 * Math.sin(i * 1.7); error[i] = 0.03; }
+    p.setLayers([{ spectrum: { wave, flux, error: err ? error : null, name: 's' + k, waveLabel: 'Wavelength', waveUnit: 'Å' }, color: '#7fb4ff', visible: true, scale: 1, offset: 0, original: orig ? { flux: flux.map((v) => v + 0.1) } : null }]);
+    plots.push(p);
+  }
+  return plots;
+}
+const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
+async function time(plots, gpu, iters = 20) {
+  SpectrumPlot.useGPU = gpu;
+  for (const p of plots) p.draw();
+  await frame();
+  const t0 = performance.now();
+  for (let it = 0; it < iters; it++) { const x0 = 4000 + it * 10, x1 = x0 + 2500; for (const p of plots) p.followX(x0, x1); }
+  plots[0].ctx.getImageData(0, 0, 1, 1);
+  const dt = (performance.now() - t0) / iters;
+  await frame();
+  return dt;
+}
+document.getElementById('go').onclick = async () => {
+  out.textContent = '';
+  const gp = glPlot();
+  log('Graphics card: ' + (gp ? gp.rendererName() : 'none (no WebGL2)') + '   devicePixelRatio ' + devicePixelRatio);
+  log('Time to redraw every panel once (a pan step), average of 20:');
+  for (const [P, N, o, label] of [[36, 2000, {}, ''], [36, 20000, {}, ''], [64, 5000, {}, ''], [36, 20000, { err: true, orig: true }, ' + error band + unsmoothed'], [4, 300000, {}, ''], [1, 1000000, {}, '']]) {
+    const plots = make(P, N, o);
+    await frame();
+    const c = await time(plots, false), gg = await time(plots, true);
+    log(`${String(P).padStart(3)} panels x ${String(N).padStart(7)} points${label}: standard ${c.toFixed(1)} ms, graphics card ${gg.toFixed(1)} ms  (${(c / gg).toFixed(1)}x)`);
+    await frame();
+  }
+  log('Done.');
+  document.title = 'done';
+};
+</script></body></html>

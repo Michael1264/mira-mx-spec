@@ -6,6 +6,7 @@
 
 /** Tick values for an axis from lo to hi, about `target` of them, at 1/2/5 × 10^k steps. */
 import { normalizeStyle, stepCorners, drawRuns, drawSymbols, symbolRadius, symbolStroke } from './plot-style.js';
+import { glPlot } from './gl-plot.js';
 
 /** The Plot style the spectra start with: a thin line, no symbols, error bands. */
 export const SPECTRUM_STYLE_DEFAULT = Object.freeze(normalizeStyle({ line: 'line', width: 1, symbol: 'none', size: 'auto', filled: true, errors: true, fill: false }));
@@ -113,6 +114,7 @@ export class SpectrumPlot {
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
+    this._ownCtx = this.ctx;
     /** @type {Layer[]} */
     this.layers = [];
     this.view = { x0: 0, x1: 1, y0: 0, y1: 1 };
@@ -207,6 +209,15 @@ export class SpectrumPlot {
   /** y of point i of a layer after its scale and offset. */
   /** A color change for every plot on the screen (the light theme: darker colors), or null. */
   static screenInk = null;
+
+  /**
+   * Draw the spectra with the graphics card (WebGL2, gl-plot.js) where it can: Settings › Drawing. Pictures for
+   * printing, PNG and SVG are drawn the 2-D way either way.
+   */
+  static useGPU = true;
+
+  /** How the last draw of any plot drew its spectra: 'gpu', 'cpu', or null before one was drawn. */
+  static drawnBy = null;
 
   static y(layer, i, flux = layer.spectrum.flux) { return flux[i] * (layer.scale ?? 1) + (layer.offset ?? 0); }
 
@@ -544,6 +555,13 @@ export class SpectrumPlot {
       ctx.globalAlpha = 1;
     }
     const layers = this.layers.filter((l) => l.visible !== false && l.spectrum);
+    // The spectra by the graphics card on screen (gl-plot.js); a picture for print, PNG or SVG the 2-D way
+    this._gp = null;
+    if (SpectrumPlot.useGPU && !this._fixed && ctx === this._ownCtx && layers.length) {
+      const gp = glPlot();
+      if (gp && gp.begin(ctx, a, dpr, this.view)) this._gp = gp;
+      SpectrumPlot.drawnBy = this._gp ? 'gpu' : 'cpu';
+    } else if (layers.length) SpectrumPlot.drawnBy = 'cpu';
     for (let k = layers.length - 1; k >= 0; k--) {
       const l = layers[k];
       if (l.original) this._drawCurve(l, l.original.flux, l.color, 0.35, 1);
@@ -620,6 +638,13 @@ export class SpectrumPlot {
     const wave = l.spectrum.wave;
     const { from, to } = indexRange(wave, this.view.x0, this.view.x1);
     const st = this.plotStyle;
+    // By the graphics card: the line (and the fill below it) from the points it already holds; symbols below, 2-D
+    const gp = this._gp;
+    const byCard = gp && (st.line === 'none' || gp.drawLine(wave, flux, {
+      from, to, step: st.line === 'step', fill: st.fill, scale: l.scale ?? 1, offset: l.offset ?? 0,
+      color, alpha, width: st.width * width, dpr: this._fixed?.scale ?? (window.devicePixelRatio || 1),
+    }));
+    if (byCard && st.symbol === 'none') return;
     ctx.globalAlpha = alpha;
     ctx.strokeStyle = ctx.fillStyle = color;
     ctx.lineJoin = 'round';
@@ -628,7 +653,7 @@ export class SpectrumPlot {
     // then a symbol at each point. `width` is the layer's own weight (the current spectrum a little heavier).
     const pts = [];
     for (let i = from; i < to; i++) pts.push(Number.isFinite(flux[i]) ? { x: this.toScreenX(wave[i]), y: Y(i) } : null); // blank points break the line
-    if (st.line !== 'none') {
+    if (st.line !== 'none' && !byCard) {
       // A step reaches halfway to each neighbor; the end steps as far out as in
       const runs = st.line === 'step' ? stepCorners(pts) : null;
       drawRuns(ctx, runs ?? joinedRuns(pts), { ...st, width: st.width * width }, { baseY: this.area.y + this.area.h, dpr: 1 });
@@ -681,6 +706,7 @@ export class SpectrumPlot {
     const s = l.spectrum;
     const { from, to } = indexRange(s.wave, this.view.x0, this.view.x1);
     const sc = l.scale ?? 1, off = l.offset ?? 0;
+    if (this._gp?.drawBand(s.wave, s.flux, s.error, { from, to, scale: sc, offset: off, color, alpha: 0.2 })) return;
     ctx.globalAlpha = 0.2;
     ctx.fillStyle = color;
     // One band per run of points with finite flux and error
