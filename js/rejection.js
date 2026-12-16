@@ -18,6 +18,13 @@
 /** The Winsorization limit and the factor that turns the Winsorized standard deviation into σ. */
 const WINSOR_K = 1.5, WINSOR_C = 1.134;
 
+/** Scratch arrays reused from one pixel to the next (allocating them for every pixel is slow, and on many cores at once slower still). */
+const scratch = { f64: new Float64Array(64), i32: new Int32Array(64), u8: new Uint8Array(64) };
+function grow(n) {
+  if (scratch.f64.length < n) { const m = Math.max(n, scratch.f64.length * 2); scratch.f64 = new Float64Array(m); scratch.i32 = new Int32Array(m); scratch.u8 = new Uint8Array(m); }
+  return scratch;
+}
+
 function median(w, n) { return n & 1 ? w[n >> 1] : 0.5 * (w[n / 2 - 1] + w[n / 2]); }
 
 /**
@@ -68,7 +75,7 @@ export function winsorizedSigma(v, n, work, floor = 0) {
 export function winsorizedClip(v, n, keep, work, { k = 3, floor = 0 } = {}) {
   keep.fill(1, 0, n);
   if (n < 3) return n;
-  const vals = new Float64Array(n), idx = new Int32Array(n);
+  const { f64: vals, i32: idx } = grow(n);
   let m = n;
   for (let i = 0; i < n; i++) { vals[i] = v[i]; idx[i] = i; }
   for (let round = 0; round < 10 && m >= 3; round++) {
@@ -185,8 +192,8 @@ export function esdReject(v, n, keep, { alpha = 0.05, maxFrac = 0.3, floor = 0 }
   const r = Math.min(n - 3, Math.max(1, Math.floor(maxFrac * n)));
   if (n < 4 || r < 1) return n;
   const lam = esdCriticalValues(n, r, alpha);
-  const removed = new Int32Array(r);
-  const out = new Uint8Array(n);
+  const { i32: removed, u8: out } = grow(n);
+  out.fill(0, 0, n);
   let s = 0, s2 = 0;
   for (let i = 0; i < n; i++) { s += v[i]; s2 += v[i] * v[i]; }
   let m = n, found = 0;

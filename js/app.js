@@ -20,6 +20,7 @@ import { TREND_KEYS, obsTime, obsAirmass, trendValue, trendWeights, trendScatter
 import { LINE_LISTS } from './linelists.js';
 import { polyFrom } from './polyfit.js';
 import { SpectrumPlot, LINE_STYLES, SPECTRUM_STYLE_DEFAULT } from './plot.js';
+import { glPlot } from './gl-plot.js';
 import { normalizeStyle, describeStyle, pubLook } from './plot-style.js';
 import { initPlotStyleDialog } from './plot-style-panel.js';
 import { SvgContext, svgDocument } from './svg-context.js';
@@ -6636,17 +6637,24 @@ $('themeSelect').addEventListener('change', (e) => { settings.theme = e.target.v
   let choice = 'gpu';
   try { if (localStorage.getItem(DRAWING_STORE) === 'standard') choice = 'standard'; } catch { /* storage off */ }
   const note = () => {
-    const by = frameView.drawnBy;
-    $('drawingNote').textContent = choice === 'standard' ? 'The frame is drawn without the graphics card.'
-      : by === 'cpu' ? 'The graphics card could not draw the frame here (no WebGL2, or the frame is too large), so it is drawn the standard way.'
-        : by === 'gpu' ? `Drawn by the graphics card${frameView._gl ? ` (${frameView._gl.rendererName()})` : ''}.` : 'The graphics card draws the frame when one is shown.';
+    const by = frameView.drawnBy, sp = SpectrumPlot.drawnBy;
+    const card = choice === 'gpu' ? frameView._gl ?? glPlot() : null;
+    $('drawingNote').textContent = choice === 'standard' ? 'Spectra and frames are drawn without the graphics card.'
+      : by === 'cpu' && sp === 'cpu' ? 'The graphics card could not draw here (no WebGL2), so spectra and frames are drawn the standard way.'
+        : sp === 'cpu' ? 'The graphics card could not draw the spectra here (no WebGL2), so they are drawn the standard way.'
+          : by === 'cpu' ? 'The graphics card could not draw the frame here (no WebGL2, or the frame is too large), so it is drawn the standard way.'
+            : sp === 'gpu' || by === 'gpu' ? `Drawn by the graphics card${card ? ` (${card.rendererName()})` : ''}.` : 'The graphics card draws the spectra and frames when they are shown.';
   };
+  const redrawPlots = () => { plot.draw(); for (const f of activeFollowers) f.plot.draw(); };
   frameView.setGPU(choice === 'gpu');
+  SpectrumPlot.useGPU = choice === 'gpu';
   $('drawingSelect').value = choice;
   $('drawingSelect').addEventListener('change', (e) => {
     choice = e.target.value === 'standard' ? 'standard' : 'gpu';
     try { localStorage.setItem(DRAWING_STORE, choice); } catch { /* storage off */ }
     frameView.setGPU(choice === 'gpu');
+    SpectrumPlot.useGPU = choice === 'gpu';
+    redrawPlots();
     note();
     setStatus(`Drawing: ${e.target.selectedOptions[0].textContent}`);
   });

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Frame combine benchmark</title>
+<!-- For development: times combining frames on the page alone and on every processor core (js/combine-pool.js),
+     and checks the results are the same, value for value. Open it through the local server (npm start), at
+     /tools/combine-bench.html. -->
+<style>body{margin:16px;background:#0b0e14;color:#dde3ee;font:14px system-ui}pre{font:13px ui-monospace,monospace;white-space:pre-wrap}</style>
+</head><body><button id="go">Run benchmark</button><pre id="out"></pre>
+<script type="module">
+import { combineFrames, arraySource } from '../js/image-combine.js';
+import { poolSize } from '../js/combine-pool.js';
+const out = document.getElementById('out');
+const log = (s) => { out.textContent += s + '\n'; };
+document.getElementById('go').onclick = async () => {
+  out.textContent = '';
+  const W = 3000, H = 2000, N = 15;
+  log(`${N} frames of ${W} x ${H}; ${poolSize()} logical cores`);
+  const frames = [];
+  let seed = 1; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let k = 0; k < N; k++) {
+    const d = new Float32Array(W * H);
+    for (let i = 0; i < d.length; i++) d[i] = 1000 + 10 * rnd() + (rnd() < 1e-4 ? 5000 : 0);
+    frames.push({ source: arraySource(d, W, H) });
+  }
+  for (const method of ['mean', 'median', 'clipped-mean', 'winsorized', 'esd']) {
+    let t = performance.now();
+    const a = await combineFrames(frames, { method, workers: false });
+    const one = performance.now() - t;
+    t = performance.now();
+    const b = await combineFrames(frames, { method });
+    const all = performance.now() - t;
+    let same = a.data.length === b.data.length && a.rejected === b.rejected;
+    for (let i = 0; same && i < a.data.length; i++) if (!Object.is(a.data[i], b.data[i])) same = false;
+    log(`${method.padEnd(13)} one core ${(one / 1000).toFixed(2)} s, all cores ${(all / 1000).toFixed(2)} s (${(one / all).toFixed(1)}x)  ${same ? 'same values' : 'DIFFERENT VALUES'}`);
+  }
+  log('Done.');
+  document.title = 'done';
+};
+</script></body></html>
