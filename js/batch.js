@@ -1127,9 +1127,12 @@ const jsValue = (v) => JSON.stringify(v);
 export function pipelineToScript(pipeline) {
   const steps = pipeline.steps.filter((s) => s.on && BATCH_STEPS[s.op]);
   const tables = [...new Set(steps.map((s) => BATCH_STEPS[s.op].table).filter(Boolean))];
+  const watch = !!pipeline.input?.watch;
   const L = [];
   L.push(`// ${pipeline.name}: made from a batch on ${new Date().toISOString().slice(0, 10)}.`);
-  L.push('// Choose the folder in the Script window, then Run. Results go into its output folder.');
+  L.push(watch
+    ? '// Choose the folder in the Script window, then Run: each new file saved into it is processed as it arrives, until Stop.'
+    : '// Choose the folder in the Script window, then Run. Results go into its output folder.');
   // The files the steps read (master frames, arcs), read once before the loop
   const vars = new Map();
   for (const s of steps) {
@@ -1142,16 +1145,17 @@ export function pipelineToScript(pipeline) {
     }
   }
   const skip = pipelineFiles(pipeline);
-  if (tables.length) L.push(`const tables = { ${tables.map((t) => `${jsValue(t)}: []`).join(', ')} };`);
+  if (tables.length && !watch) L.push(`const tables = { ${tables.map((t) => `${jsValue(t)}: []`).join(', ')} };`);
   const pattern = pipeline.input?.pattern && pipeline.input.pattern !== '*' ? jsValue(pipeline.input.pattern) : '';
-  L.push(`const files = (await mira.files(${pattern}))${skip.length ? `.filter((f) => !${jsValue(skip)}.includes(f))` : ''};`);
-  L.push('for (const [i, name] of files.entries()) {');
-  L.push('  mira.progress(i, files.length, name);');
-  L.push('  let items = [await mira.read(name)];');
+  // The steps for one file (in a loop over the files, or in mira.watch for each new one)
+  const B = [];
+  const next = watch ? 'return' : 'continue';
+  if (watch && skip.length) B.push(`  if (${jsValue(skip)}.includes(name)) return;`);
+  B.push(watch ? '  let items = [item];' : '  let items = [await mira.read(name)];');
   if (pipeline.input?.keyword) {
     const vals = String(pipeline.input.value ?? '').split(/\s*[|,]\s*/).filter(Boolean).map((v) => v.toLowerCase());
-    L.push(`  const key = items[0].header[${jsValue(String(pipeline.input.keyword).toUpperCase())}];`);
-    L.push(vals.length ? `  if (key === undefined || !${jsValue(vals)}.includes(String(key).trim().toLowerCase())) continue;` : '  if (key === undefined) continue;');
+    B.push(`  const key = items[0].header[${jsValue(String(pipeline.input.keyword).toUpperCase())}];`);
+    B.push(vals.length ? `  if (key === undefined || !${jsValue(vals)}.includes(String(key).trim().toLowerCase())) ${next};` : `  if (key === undefined) ${next};`);
   }
   const add = String(pipeline.output?.add ?? '');
   for (const s of steps) {
@@ -1160,19 +1164,32 @@ export function pipelineToScript(pipeline) {
     for (const q of def.params) if (q.type === 'file' && params[q.key] && vars.has(params[q.key])) params[q.key] = `@@${vars.get(params[q.key])}@@`;
     const p = jsValue(params).replace(/"@@([A-Za-z0-9]+)@@"/g, '$1');
     if (s.op === 'save') {
-      L.push(`  for (const it of items) await mira.save(it, ${jsValue({ format: params.format, add: add + (params.add ?? '') })});`);
+      B.push(`  for (const it of items) await mira.save(it, ${jsValue({ format: params.format, add: add + (params.add ?? '') })});`);
     } else if (s.op === 'open') {
-      L.push('  for (const it of items) await mira.add(it);');
+      B.push('  for (const it of items) await mira.add(it);');
+    } else if (def.table && watch) {
+      // (a watch never finishes, so each file's rows go into a table of its own)
+      B.push(`  for (const it of items) await mira.writeTable(${jsValue(`${def.table}-`)} + name.replace(/\\.[^.]+$/, '') + '.csv', await mira.measure(${jsValue(s.op)}, it, ${p}));`);
     } else if (def.table) {
-      L.push(`  for (const it of items) tables[${jsValue(def.table)}].push(...await mira.measure(${jsValue(s.op)}, it, ${p}));`);
+      B.push(`  for (const it of items) tables[${jsValue(def.table)}].push(...await mira.measure(${jsValue(s.op)}, it, ${p}));`);
     } else {
-      L.push(`  items = (await Promise.all(items.map((it) => mira.run(${jsValue(s.op)}, it, ${p})))).flat(); // ${def.label}`);
+      B.push(`  items = (await Promise.all(items.map((it) => mira.run(${jsValue(s.op)}, it, ${p})))).flat(); // ${def.label}`);
     }
   }
-  L.push('  console.log(`${name}: done`);');
-  L.push('}');
-  for (const t of tables) L.push(`if (tables[${jsValue(t)}].length) await mira.writeTable(${jsValue(`${t}.csv`)}, tables[${jsValue(t)}]);`);
-  L.push("console.log('Finished.');");
+  B.push('  console.log(`${name}: done`);');
+  if (watch) {
+    L.push(`await mira.watch(${pattern || "'*'"}, async (item, name) => {`);
+    L.push(...B);
+    L.push('});');
+  } else {
+    L.push(`const files = (await mira.files(${pattern}))${skip.length ? `.filter((f) => !${jsValue(skip)}.includes(f))` : ''};`);
+    L.push('for (const [i, name] of files.entries()) {');
+    L.push('  mira.progress(i, files.length, name);');
+    L.push(...B);
+    L.push('}');
+    for (const t of tables) L.push(`if (tables[${jsValue(t)}].length) await mira.writeTable(${jsValue(`${t}.csv`)}, tables[${jsValue(t)}]);`);
+    L.push("console.log('Finished.');");
+  }
   return L.join('\n') + '\n';
 }
 
