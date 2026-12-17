@@ -36,6 +36,7 @@ import { solutionWaves, waves2D, resampleLinear, evenGrid } from './wavecal.js';
 import { headerBary, headerFrame, C_KMS } from './barycentric.js';
 import { smooth, SMOOTHERS } from './smooth.js';
 import { fitContinuum, measureLine, estimateNoise, velocity } from './measure.js';
+import { applyResponse, observingFacts, telluricTransmission, telluricCorrect } from './spectools.js';
 
 export const BATCH_FILE_VERSION = 1;
 export const BATCH_EXTENSION = '.mirabatch';
@@ -752,6 +753,70 @@ export const BATCH_STEPS = {
       } else { k = num(p.factor, 1); what = `multiplied by ${k}`; }
       for (let i = 0; i < item.flux.length; i++) { item.flux[i] *= k; if (item.error) item.error[i] *= Math.abs(k); }
       item.history.push(`Mira MX Spec: flux ${what}`);
+      return [item];
+    },
+  },
+
+  fluxcal: {
+    label: 'Flux calibration', group: 'Flux', kind: 'spectrum',
+    hint: 'Turn counts into flux (erg cm⁻² s⁻¹ Å⁻¹) with a response made in FLUX CALIBRATION and saved: each spectrum is divided by its exposure time (EXPTIME) and the response, and corrected for the extinction at its airmass (AIRMASS) with the model of the atmosphere for the site’s height.',
+    params: [
+      { key: 'response', label: 'Response', type: 'file', value: '' },
+      { key: 'extinction', label: 'Correct for the extinction', type: 'check', value: true },
+      { key: 'height', label: 'Site height (m)', type: 'number', value: '', step: 'any', placeholder: 'header', show: (p) => p.extinction },
+    ],
+    describe: (p) => `${p.response ? `with ${p.response}` : 'no response chosen'}${p.extinction ? ', extinction corrected' : ''}`,
+    async run([item], p, ctx) {
+      needKind(item, 'spectrum', 'Flux calibration');
+      if (!p.response) throw new Error('choose the response (make it in FLUX CALIBRATION and save it)');
+      const resp = await ctx.file(p.response);
+      if (!resp || resp.kind !== 'spectrum') throw new Error(`the response ${p.response} isn’t in the folder (choose it again)`);
+      const f = observingFacts(headerOf(item));
+      const notes = [];
+      if (!f.exptime) notes.push('no EXPTIME: 1 s used');
+      if (!f.airmass && p.extinction) notes.push('no AIRMASS: 1 used');
+      const height = isBlank(p.height) ? f.height ?? 0 : num(p.height, 0);
+      const c = applyResponse(item, resp, { exptime: f.exptime ?? 1, airmass: f.airmass ?? 1, extinction: !!p.extinction, ext: { height } });
+      item.flux = c.flux; item.error = c.error;
+      item.fluxUnit = 'erg/cm2/s/Angstrom';
+      setCard(item, 'BUNIT', 'erg/cm2/s/Angstrom', 'flux unit');
+      setCard(item, 'FLUXCAL', 'T', 'flux calibrated');
+      setCard(item, 'RESPONSE', String(p.response).slice(0, 68), 'flux calibration response');
+      item.history.push(`Mira MX Spec: flux calibrated with ${p.response} (exposure ${f.exptime ?? 1} s, airmass ${fmt(f.airmass ?? 1, 4)}${p.extinction ? `, extinction model for ${Math.round(height)} m` : ', no extinction correction'})`);
+      ctx.note([`airmass ${fmt(f.airmass ?? 1, 4)}`, ...notes, c.blank ? `${c.blank} points outside the response blanked` : ''].filter(Boolean).join(', '));
+      return [item];
+    },
+  },
+  telluric: {
+    label: 'Telluric correction', group: 'Flux', kind: 'spectrum',
+    hint: 'Divide out the absorption bands of the atmosphere (O₂, water) with a telluric standard (a hot star, or a transmission spectrum): its spectrum over its continuum in the bands, shifted to line up with each spectrum’s telluric lines, and deepened by the ratio of the airmasses.',
+    params: [
+      { key: 'standard', label: 'Telluric standard', type: 'file', value: '' },
+      { key: 'normalized', label: 'It is a transmission (normalized)', type: 'check', value: false },
+      { key: 'shift', label: 'Find the shift', type: 'check', value: true },
+      { key: 'depth', label: 'Depth', type: 'select', value: 'airmass', options: { airmass: 'from the airmasses', fit: 'found from the lines', typed: 'as typed' } },
+      { key: 'power', label: 'Depth (power)', type: 'number', value: 1, min: 0.1, max: 5, step: 0.05, show: (p) => p.depth === 'typed' },
+    ],
+    describe: (p) => `${p.standard ? `with ${p.standard}` : 'no standard chosen'}, depth ${p.depth === 'typed' ? p.power : p.depth === 'fit' ? 'found' : 'from the airmasses'}`,
+    async run([item], p, ctx) {
+      needKind(item, 'spectrum', 'Telluric correction');
+      if (!p.standard) throw new Error('choose the telluric standard');
+      const std = await ctx.file(p.standard);
+      if (!std || std.kind !== 'spectrum') throw new Error(`the telluric standard ${p.standard} isn’t in the folder (choose it again)`);
+      const key = p.normalized ? 'transN' : 'trans';
+      const T = std[key] ?? (std[key] = telluricTransmission(std, { normalized: !!p.normalized }));
+      let power = num(p.power, 1), how = 'as typed';
+      if (p.depth === 'airmass') {
+        const x = observingFacts(headerOf(item)).airmass, xs = observingFacts(headerOf(std)).airmass;
+        if (x && xs) { power = x / xs; how = `airmass ${fmt(x, 4)} / ${fmt(xs, 4)}`; } else { power = 1; how = 'no AIRMASS, 1 used'; }
+      } else if (p.depth === 'fit') how = 'found';
+      const r = telluricCorrect(item, T, { auto: !!p.shift, fitDepth: p.depth === 'fit', power, shift: 0 });
+      item.flux = r.flux; item.error = r.error;
+      setCard(item, 'TELLURIC', String(p.standard).slice(0, 68), 'telluric standard divided out');
+      setCard(item, 'TELLSHFT', +r.shift.toFixed(4), '[Angstrom] shift of the transmission');
+      setCard(item, 'TELLPOW', +r.power.toFixed(4), 'power of the transmission (depth)');
+      item.history.push(`Mira MX Spec: telluric bands divided by ${p.standard} (shift ${r.shift.toFixed(3)} A, depth ${r.power.toFixed(3)}, ${how})`);
+      ctx.note(`shift ${r.shift.toFixed(3)} Å, depth ${r.power.toFixed(3)} (${how})`);
       return [item];
     },
   },

@@ -194,6 +194,9 @@ export function pickSpectrumColumns(cols) {
 /** An image with this many rows or fewer is read as a stack of 1-D spectra. */
 export const MAX_STACKED_ROWS = 16;
 
+/** Extension names of a 1-D spectrum's uncertainties: σ, variance or inverse variance. */
+const ERROR_EXT = /^(ERR|ERROR|ERRORS|SIGMA|UNC|UNCERT|STDDEV|VAR|VARIANCE|IVAR|INVVAR)$/i;
+
 const hduLabel = (hdu) => `HDU ${hdu.index}${hdu.name && hdu.name !== 'PRIMARY' ? ` ${hdu.name}` : ''}`;
 
 /**
@@ -214,6 +217,10 @@ export function findSpectra(fits) {
         ones.push({ hdu: hdu.index, length: planes, id: `h${hdu.index}:cube`, kind: 'cube', x: width >> 1, y: height >> 1, r: 0, combine: 'sum',
           label: `${hduLabel(hdu)} · IFU cube ${width} × ${height} × ${planes}` });
       } else if (height === 1 && planes === 1) {
+        // An uncertainty extension the length of a 1-D spectrum before it (as Save writes: ERROR) gives that spectrum its errors
+        const unc = ERROR_EXT.exec(String(hdu.name ?? '').trim());
+        const owner = unc && [...ones].reverse().find((s) => s.kind === '1d' && s.length === width && s.errorHdu === undefined);
+        if (owner) { owner.errorHdu = hdu.index; owner.errorKind = /^I(NV)?VAR/i.test(unc[0]) ? 'ivar' : /VAR/i.test(unc[0]) ? 'var' : 'sigma'; continue; }
         ones.push({ ...base, id: `h${hdu.index}`, kind: '1d', label: `${hduLabel(hdu)} · 1-D spectrum, ${width} points` });
       } else if (height === 1) {
         for (let b = 0; b < planes; b++) {
@@ -357,8 +364,16 @@ export function readSpectrum(fits, src, fileName = '') {
     const flux = Float64Array.from(img.data.subarray(row * img.width, (row + 1) * img.width));
     const axis = wavelengthAxis(h, img.width, 1);
     const suffix = src.kind === 'band' ? ` [${src.label.split(' · ')[1]}]` : src.kind === 'row' ? ` [row ${row + 1}${h.get(`APID${row + 1}`) ? `: ${String(h.get(`APID${row + 1}`)).trim()}` : ''}]` : '';
+    let error = null;
+    if (src.errorHdu !== undefined) {
+      const e = readImagePlane(fits.buffer, fits.hdus[src.errorHdu], 0).data;
+      error = Float64Array.from({ length: flux.length }, (_, i) => {
+        const v = e[i];
+        return src.errorKind === 'ivar' ? (v > 0 ? 1 / Math.sqrt(v) : NaN) : src.errorKind === 'var' ? (v >= 0 ? Math.sqrt(v) : NaN) : v;
+      });
+    }
     return {
-      name: nameBase + suffix, wave: axis.values, flux, error: null,
+      name: nameBase + suffix, wave: axis.values, flux, error,
       waveUnit: axis.unit, waveLabel: axis.label, fluxUnit: String(h.get('BUNIT') ?? '').trim(), scale: axis.scale,
       header: h, source: src, description: axis.description,
     };

@@ -175,8 +175,8 @@
         <nav class="sidebar-tabs" role="tablist" aria-label="Sidebar sections">
           <button type="button" role="tab" data-tab="data" title="The spectrum, its details, display, and overlays">Data</button>
           <button type="button" role="tab" data-tab="tools" title="Settings of the tools that are on: extraction, wavelength calibration, and smoothing">Tools</button>
-          <button type="button" role="tab" data-tab="analyze" title="The continuum and line measurement">Analyze</button>
-          <button type="button" role="tab" data-tab="process" title="Frame calibration, the pixel mask, combining frames, cosmic rays, frame arithmetic, batch processing, scripting, and the Airmass planner">Process</button>
+          <button type="button" role="tab" data-tab="analyze" title="The continuum, line measurement, statistics and radial velocities">Analyze</button>
+          <button type="button" role="tab" data-tab="process" title="Frame calibration, the pixel mask, combining frames, cosmic rays, frame arithmetic, flux calibration, telluric correction, combining spectra, batch processing, scripting, and the Airmass planner">Process</button>
           <button type="button" class="gear-btn" id="gearBtn" title="Save, copy, restore or reset your settings; the theme, startup settings, and the program's options" aria-label="Settings" aria-expanded="false">⚙</button>
         </nav>
         <div class="card-dock" id="cardDock" aria-label="Cursor and centroid readouts"></div>
@@ -450,7 +450,7 @@
 
       <div class="tools-head" data-tab="process">
         <label class="check" title="Unfold every section of this tab; clear it to fold them all to their titles"><input type="checkbox" id="showProcessSettings"><span>Show settings of all tools</span></label>
-        <p class="panel-hint">Calibrating, cleaning, combining and reducing 2-D frames, running steps on many files, and planning a night. <strong>FRAME CALIBRATION</strong>, <strong>COMBINE FRAMES</strong>, <strong>BATCH PROCESSING</strong>, <strong>SCRIPTING</strong> and the <strong>AIRMASS PLANNER</strong> work without a frame open; the others appear when a 2-D frame is open.</p>
+        <p class="panel-hint">Calibrating, cleaning, combining and reducing 2-D frames, flux calibrating, correcting and combining spectra, running steps on many files, and planning a night. <strong>FRAME CALIBRATION</strong>, <strong>COMBINE FRAMES</strong>, <strong>BATCH PROCESSING</strong>, <strong>SCRIPTING</strong> and the <strong>AIRMASS PLANNER</strong> work without a frame open; <strong>FLUX CALIBRATION</strong>, <strong>TELLURIC CORRECTION</strong> and <strong>COMBINE SPECTRA</strong> appear when a spectrum is open, and the others when a 2-D frame is open.</p>
       </div>
 
       <section class="panel" id="reducePanel" data-tab="process">
@@ -617,6 +617,77 @@
         </details>
       </section>
 
+      <section class="panel" id="fluxPanel" data-tab="process" hidden>
+        <h2>Flux calibration</h2>
+        <p class="panel-hint">Turn counts into flux (erg cm⁻² s⁻¹ Å⁻¹) with a spectrophotometric standard star observed with the same setup: its spectrum and its flux table give the instrument's response, which then calibrates your other spectra, each corrected for the extinction at its own airmass.</p>
+        <h3 class="panel-sub">1. The response</h3>
+        <label class="field" title="The standard star as you observed it: extracted and wavelength calibrated, in counts (not smoothed or normalized)"><span>Standard star (observed)</span><select id="fcStd"></select></label>
+        <label class="field" title="The star's flux table, in erg cm⁻² s⁻¹ Å⁻¹: Online… › Standards opens it (choose Add as overlay), or add a table file of your own"><span>Its flux table</span><select id="fcTable"></select></label>
+        <div class="field-row">
+          <label class="field" title="The smooth curve fitted to the ratio of the observed counts to the table's flux"><span>Fit</span><select id="fcMethod"><option value="spline">Cubic spline</option><option value="poly">Polynomial</option></select></label>
+          <label class="field narrow-field" title="Spline: the number of equal pieces (more follow the response more closely); polynomial: its order"><span id="fcOrderLabel">Pieces</span><input type="number" id="fcOrder" min="1" max="60" step="1" value="12"></label>
+        </div>
+        <label class="check" title="Leave the star's hydrogen (and helium) lines out of the fit: a flux table is too coarse to follow them"><input type="checkbox" id="fcMaskLines" checked><span>Leave out the star's lines</span></label>
+        <label class="check" title="Leave the oxygen and water bands of the atmosphere out of the fit (correct them with TELLURIC CORRECTION)"><input type="checkbox" id="fcMaskTell" checked><span>Leave out the telluric bands</span></label>
+        <div class="field-row actions">
+          <button class="btn small primary" id="fcMake" type="button" title="Fit the response and add it to the Spectra list as a spectrum of its own (save it to use again, or in a batch)">Make the response</button>
+        </div>
+        <h3 class="panel-sub">2. Calibrate</h3>
+        <label class="field" title="The response: one just made, or one saved before and opened or added"><span>Response</span><select id="fcResp"></select></label>
+        <label class="field" title="The spectra to calibrate; each calibrated copy is added to the Spectra list"><span>Calibrate</span><select id="fcWhich"><option value="current">The current spectrum</option><option value="visible">Every spectrum shown (not the standard)</option></select></label>
+        <div class="field-row actions">
+          <button class="btn small primary" id="fcApply" type="button" title="Divide by the exposure time and the response, and correct for the extinction at the spectrum's airmass">Calibrate</button>
+        </div>
+        <h3 class="panel-sub">Extinction</h3>
+        <label class="check" title="Correct each spectrum (the standard too) for the light the atmosphere took at its airmass (AIRMASS in the header)"><input type="checkbox" id="fcExt" checked><span>Correct for the atmospheric extinction</span></label>
+        <div class="field-row">
+          <label class="field grow" title="A model of the atmosphere (air, aerosols and ozone) for the site's height, or a table of mag per airmass measured at your site"><span>Extinction from</span><select id="fcExtFrom"><option value="model">A model of the atmosphere</option><option value="table">A table of your site</option></select></label>
+          <label class="btn small" id="fcExtTableBtn" hidden title="Open a text or CSV file of wavelength and mag per airmass (such as IRAF's onedstds extinction files)">Open table…<input type="file" id="fcExtFile" accept=".dat,.txt,.csv,.tsv,.ext" hidden></label>
+        </div>
+        <div class="field-row" id="fcModelRow">
+          <label class="field" title="The site's height above sea level (m); blank: from the header (OBSGEO-H, ALT-OBS, SITEELEV), else sea level"><span>Height (m)</span><input type="number" id="fcHeight" step="any" placeholder="header"></label>
+          <label class="field" title="The aerosols' extinction at 5500 Å (mag per airmass); blank: 0.05 at sea level, less higher up"><span>Aerosols</span><input type="number" id="fcAerosol" min="0" step="0.01" placeholder="by height"></label>
+        </div>
+        <p class="panel-note mono" id="fcInfo" aria-live="polite"></p>
+      </section>
+
+      <section class="panel" id="tellPanel" data-tab="process" hidden>
+        <h2>Telluric correction</h2>
+        <p class="panel-hint">Remove the absorption bands of the Earth's atmosphere (O₂ A and B, water vapor) by dividing by a telluric standard: a hot star with few lines of its own, observed near your target in time and airmass. Only the telluric bands are changed.</p>
+        <label class="field" title="The telluric standard, extracted and calibrated in wavelength like the spectrum, or a transmission spectrum"><span>Telluric standard</span><select id="tcStd"></select></label>
+        <label class="check" title="The standard is a transmission already (normalized to 1, or a model of the atmosphere): it is used as it is, with no continuum fitted"><input type="checkbox" id="tcNormalized"><span>It is a transmission (normalized, or a model)</span></label>
+        <label class="check" title="Keep the star's hydrogen lines out of the transmission (it is 1 across them), so they aren't taken for the atmosphere's"><input type="checkbox" id="tcMaskLines" checked><span>Ignore the standard's hydrogen lines</span></label>
+        <label class="check" title="Find the shift (Å) that lines the telluric lines of the standard up with the spectrum's (flexure, a slightly different wavelength scale)"><input type="checkbox" id="tcAuto" checked><span>Find the shift</span></label>
+        <label class="field" title="How deep the telluric lines are made: the transmission is raised to a power. The airmasses' ratio (the spectrum's over the standard's, from AIRMASS) suits the oxygen bands; Found from the lines fits it to the spectrum's telluric lines (the star's own lines in the bands make it less certain); As typed uses Depth below."><span>Depth</span><select id="tcDepth"><option value="airmass">From the airmasses (spectrum ÷ standard)</option><option value="fit">Found from the lines</option><option value="typed">As typed</option></select></label>
+        <div class="field-row">
+          <label class="field" title="Shift of the transmission in Å (found when Find the shift is ticked)"><span>Shift (Å)</span><input type="number" id="tcShift" step="0.01" value="0"></label>
+          <label class="field" title="The transmission is raised to this power (shown after each correction; used when Depth is As typed)"><span>Depth (power)</span><input type="number" id="tcPower" min="0.1" max="5" step="0.05" value="1"></label>
+        </div>
+        <label class="field" title="The spectra to correct; each corrected copy is added to the Spectra list"><span>Correct</span><select id="tcWhich"><option value="current">The current spectrum</option><option value="visible">Every spectrum shown (not the standard)</option></select></label>
+        <div class="field-row actions">
+          <button class="btn small primary" id="tcApply" type="button" title="Divide by the telluric transmission">Correct</button>
+          <button class="btn small" id="tcShow" type="button" title="Add the transmission found to the Spectra list, to see it or save it">Add the transmission</button>
+        </div>
+        <p class="panel-note mono" id="tcInfo" aria-live="polite"></p>
+      </section>
+
+      <section class="panel" id="specCombinePanel" data-tab="process" hidden>
+        <h2>Combine spectra</h2>
+        <p class="panel-hint">Combine the spectra shown in the Spectra list (hide the ones to leave out) into one: each is put on one wavelength grid, scaled if you ask, and combined point by point. The errors come from the spectra's errors when they all have them, else from the scatter between them.</p>
+        <div class="field-row">
+          <label class="field grow" title="How the values at each wavelength are combined"><span>Combine by</span><select id="scMethod"></select></label>
+          <label class="field narrow-field" title="Sigma-clipped mean: leave out values this many σ from the median (σ from the errors, or the scatter)"><span>Clip σ</span><input type="number" id="scSigma" min="1" max="10" step="0.5" value="3"></label>
+        </div>
+        <div class="field-row">
+          <label class="field grow" title="Bring the spectra to one level first: to the first spectrum's median where they all overlap, or per second of exposure (EXPTIME)"><span>Scale</span><select id="scScale"></select></label>
+          <label class="field grow" title="The wavelengths of the result: the first spectrum's, an even grid where they all overlap, or one covering all of them"><span>Wavelengths</span><select id="scGrid"></select></label>
+        </div>
+        <div class="field-row actions">
+          <button class="btn small primary" id="scCombine" type="button" title="Combine the spectra shown and add the result to the Spectra list">Combine</button>
+        </div>
+        <p class="panel-note mono" id="scInfo" aria-live="polite"></p>
+      </section>
+
       <section class="panel" id="batchPanel" data-tab="process">
         <h2>Batch processing</h2>
         <p class="panel-hint">Run a series of Mira MX Spec’s steps (calibrate, remove cosmic rays, extract, add wavelengths, correct to the barycenter, normalize, measure, save) on every file of a folder, or on the spectra shown, with no programming.</p>
@@ -752,6 +823,31 @@
           <button class="btn small" id="statsCopy" type="button" title="Copy the values as CSV (name, value)">Copy</button>
         </div>
         <p class="panel-hint">As Mira MX's Channel statistics: σ is 1.4826 × the median absolute deviation of the points (lines widen it); the noise is the point-to-point scatter (DER_SNR), which lines barely change; S/N is the median over the noise. The integral is the flux summed over wavelength, with its error from the errors in the file or else from the noise.</p>
+      </section>
+
+      <section class="panel" id="rvPanel" data-tab="analyze" hidden>
+        <h2>Radial velocity</h2>
+        <p class="panel-hint">The velocity of the current spectrum relative to a template (a star of similar type with a known velocity, or a synthetic spectrum), by cross-correlation over many lines at once.</p>
+        <label class="field" title="The template: a spectrum in the Spectra list (open or add it)"><span>Template</span><select id="rvTmpl"></select></label>
+        <div class="field-row">
+          <label class="field" title="The template's own velocity (km/s), added to the result"><span>Template v (km/s)</span><input type="number" id="rvTmplV" step="any" value="0"></label>
+          <label class="field" title="The velocities searched (km/s), from −this to +this"><span>Search ± (km/s)</span><input type="number" id="rvRange" min="10" step="10" value="500"></label>
+        </div>
+        <div class="field-row">
+          <label class="field" title="The wavelengths used (in the spectrum's units); blank: all the overlap. Zoom to a part and click Use the view"><span>From</span><input type="number" id="rvFrom" step="any" placeholder="start"></label>
+          <label class="field" title="The end of the wavelengths used"><span>To</span><input type="number" id="rvTo" step="any" placeholder="end"></label>
+          <button class="btn small" id="rvView" type="button" title="Use the wavelengths shown on the plot">Use the view</button>
+        </div>
+        <label class="check" title="Leave the telluric bands out (they don't move with the star)"><input type="checkbox" id="rvMaskTell" checked><span>Leave out the telluric bands</span></label>
+        <label class="check" title="Add the barycentric correction of each spectrum (from its header's time, target and site; not when SPECSYS says it is barycentric already). The template should be barycentric, or synthetic."><input type="checkbox" id="rvBary"><span>Barycentric velocities</span></label>
+        <div class="field-row actions">
+          <button class="btn small primary" id="rvMeasure" type="button" title="Cross-correlate the current spectrum with the template">Measure</button>
+          <button class="btn small" id="rvAll" type="button" title="Measure every spectrum shown (not the template), one row each">Every spectrum shown</button>
+          <button class="btn small" id="rvCopy" type="button" title="Copy the results as CSV">Copy</button>
+        </div>
+        <canvas class="rv-ccf" id="rvCcf" width="260" height="110" hidden aria-label="The cross-correlation against velocity"></canvas>
+        <table class="stats-table rv-table" id="rvTable" aria-label="Radial velocities"><thead><tr><th>Spectrum</th><th>v (km/s)</th><th>±</th><th>r</th></tr></thead><tbody></tbody></table>
+        <p class="panel-hint">r (Tonry &amp; Davis) is the peak's height over the noise of the correlation: above about 5 the match is clear. The error comes from the peak's height and width (Zucker 2003).</p>
       </section>
 
       <section class="panel" id="displayPanel" data-tab="data" hidden>

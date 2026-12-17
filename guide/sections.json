@@ -156,7 +156,11 @@
   "Live processing": "21-batch-processing.html#live-processing",
   "Live processing in a script": "22-scripting.html#live-processing-in-a-script",
   "Drawing": "23-settings.html#drawing",
-  "Card positions": "23-settings.html#card-positions"
+  "Card positions": "23-settings.html#card-positions",
+  "Flux calibration": "11-long-slit-extraction.html#flux-calibration",
+  "Telluric correction": "11-long-slit-extraction.html#telluric-correction",
+  "Combining spectra": "07-comparing-spectra.html#combining-spectra",
+  "Radial velocities by cross-correlation": "13-measuring-lines.html#radial-velocities-by-cross-correlation"
  },
  "chapters": {
   "1. Introduction": "01-introduction.html",
