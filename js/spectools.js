@@ -531,10 +531,25 @@ export function crossCorrelate(spec, tmpl, { vmin = -1000, vmax = 1000, from = n
   for (const w of sa) if (w >= lo && w <= hi) nPix++;
   if (nPix < 32) throw new Error('too few points in the overlap to cross-correlate');
   const grid = { start: Math.log(lo), step: dl, n };
+  // Gaps: runs of 3 or more zeros, or of points that are not numbers (as between the CCDs of an echelle), are left out,
+  // with two pixels to spare on each side (the cubic reaches one beyond)
+  const gaps = (wa, fl) => {
+    const out = [];
+    for (let i = 0; i < fl.length;) {
+      if (fl[i] === 0 || !Number.isFinite(fl[i])) {
+        let j = i;
+        while (j + 1 < fl.length && (fl[j + 1] === 0 || !Number.isFinite(fl[j + 1]))) j++;
+        if (j - i >= 2 || !Number.isFinite(fl[i])) out.push({ from: wa[Math.max(0, i - 2)], to: wa[Math.min(fl.length - 1, j + 2)] });
+        i = j + 1;
+      } else i++;
+    }
+    return out;
+  };
   const prep = (wa, fl) => {
+    const holes = gaps(wa, fl);
     const w = Float64Array.from({ length: n }, (_, i) => Math.exp(grid.start + i * dl));
     const r = interpolateCubic(wa, fl, w); // cubic: linear interpolation would smooth the lines by an amount that changes with the shift
-    const f = Float64Array.from(r, (v, i) => (maskTelluric && inBand(w[i], TELLURIC_BANDS) ? NaN : v));
+    const f = Float64Array.from(r, (v, i) => ((maskTelluric && inBand(w[i], TELLURIC_BANDS)) || (holes.length && inBand(w[i], holes)) ? NaN : v));
     const c = fitContinuum(w, f, { method: 'spline', order: pieces, low: 2, high: 3 }).continuum;
     const out = Float64Array.from(f, (v, i) => (Number.isFinite(v) && c[i] ? v / c[i] - 1 : 0));
     // No taper at the ends: the sums are direct, not by FFT, so nothing wraps around; and a taper weights a line

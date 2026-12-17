@@ -214,3 +214,14 @@ test('radial velocity: no bias from strong lines near the ends at 10 Å a pixel'
     assert.ok(Math.abs(r.v - V) < 15, `v ${r.v.toFixed(1)} for ${V}`);
   }
 });
+
+test('radial velocity: a run of zeros (a gap between CCDs) is left out', () => {
+  const w = grid(5000, 5600, 3001);
+  const lines = Array.from({ length: 40 }, (_, i) => 5010 + i * 14.6 + 3 * Math.sin(i));
+  const make = (V) => Float64Array.from(w, (x) => { const y = x / (1 + V / C_KMS); return 1 - lines.reduce((s, c) => s + 0.4 * Math.exp(-0.5 * ((y - c) / 0.5) ** 2), 0); });
+  const tmpl = { wave: w, waveUnit: 'Å', flux: make(0) };
+  const spec = { wave: w, waveUnit: 'Å', flux: make(25) };
+  for (let i = 1500; i < 1600; i++) spec.flux[i] = 0;
+  const r = crossCorrelate(spec, tmpl, { vmin: -100, vmax: 100 });
+  assert.ok(Math.abs(r.v - 25) < 0.3, `v ${r.v}`);
+});
