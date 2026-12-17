@@ -102,3 +102,11 @@ test('the slit is drawn at its position angle, east of north with east to the le
   assert.deepEqual(scaleBar(8), { arcmin: 2, label: '2′' });
   assert.deepEqual(scaleBar(2), { arcmin: 0.5, label: '30″' });
 });
+
+test('vizierTsvProblem: a web page or an unreachable database instead of the table is worth asking a mirror', async () => {
+  const { vizierTsvProblem, VIZIER_SERVERS } = await import('../js/sky.js');
+  assert.equal(VIZIER_SERVERS.map((s) => new URL(s.url).hostname).join(' '), 'vizier.cds.unistra.fr vizier.idia.ac.za vizier.cfa.harvard.edu');
+  assert.equal(vizierTsvProblem('<!DOCTYPE html><html><head><title>Page unavailable — CDS</title><style>:root{}</style></head></html>'), 'VizieR sent a web page instead of the table (Page unavailable — CDS)');
+  assert.equal(vizierTsvProblem('#\n# Postgres connect error\n'), 'its database is not reachable');
+  assert.equal(vizierTsvProblem('#\n#   VizieR Astronomical Server vizier.cds.unistra.fr\n_r\tTYC\n'), '');
+});

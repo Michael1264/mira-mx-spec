@@ -310,3 +310,67 @@ test('each measured line keeps its own fitting model in the CSV', () => {
   assert.match(lines[1], /,Lorentzian,6001,/);
   assert.match(lines[2], /,,,/);
 });
+
+// ------------------------------------------------------------ several services for one answer (from Mira MX)
+
+test('unreachableDetail says in a few words why a service could not be reached', async () => {
+  const { unreachableDetail, unreachable } = await import('../js/remote.js');
+  assert.match(unreachableDetail('vizier.cds.unistra.fr answered with an error (HTTP 504): Could not reach the archive: ENOTFOUND'), /name could not be looked up/);
+  assert.match(unreachableDetail('x answered with an error (HTTP 504): Could not reach the archive: ECONNREFUSED'), /refused/);
+  assert.equal(unreachableDetail('x answered with an error (HTTP 504): Could not reach the archive: fetch failed'), 'no connection (fetch)');
+  assert.equal(unreachableDetail('x answered with an error (HTTP 504): The archive did not respond in time'), 'no answer in time');
+  assert.equal(unreachableDetail('vizier.cds.unistra.fr answered with an error (HTTP 404): Page unavailable — CDS'), 'the server answered HTTP 404, page unavailable');
+  assert.equal(unreachableDetail('x answered with an error (HTTP 503).'), 'the server answered HTTP 503, a server error');
+  assert.ok(unreachable(new Error('x answered with an error (HTTP 404): Page unavailable')));
+  assert.ok(!unreachable(new Error('x answered with an error (HTTP 400): bad query')));
+});
+
+test('firstAnswer takes the first good answer and asks the backups when the first service fails', async () => {
+  const { firstAnswer } = await import('../js/remote.js');
+  const calls = [];
+  setTransport(async (url) => {
+    calls.push(url);
+    if (url.startsWith('https://a.example/')) return new Response('<html><title>Page unavailable</title></html>', { status: 404 });
+    return new Response(`answer from ${new URL(url).hostname}`);
+  });
+  const later = [];
+  const r = await firstAnswer([
+    { label: 'A', url: 'https://a.example/q' },
+    { label: 'B', url: 'https://b.example/q', startAfter: 60000 },
+    { label: 'C', url: 'https://c.example/q', startAfter: 60000 },
+  ], (src, text) => text, { onLater: (s, why) => later.push([s.map((x) => x.label).join(','), why]) });
+  assert.match(r.result, /answer from [bc]\.example/);
+  assert.deepEqual(later, [['B,C', 'failed']]); // asked at once, not after a minute
+  assert.match(r.problems[0], /^A: could not be reached \(the server answered HTTP 404, page unavailable\)/);
+  assert.equal(calls.length, 3);
+});
+
+test('firstAnswer gives up on a silent service after its time and reports every problem', async () => {
+  const { firstAnswer } = await import('../js/remote.js');
+  setTransport((url, { signal } = {}) => new Promise((resolve, reject) => {
+    if (url.startsWith('https://b.example/')) { resolve(new Response('x', { status: 503 })); return; }
+    // Silent for 5 s (a timer that keeps the test running, as AbortSignal.timeout's does not)
+    const late = setTimeout(() => resolve(new Response('too late')), 5000);
+    signal?.addEventListener('abort', () => { clearTimeout(late); reject(signal.reason ?? new DOMException('Aborted', 'AbortError')); }, { once: true });
+  }));
+  const r = await firstAnswer([
+    { label: 'A', url: 'https://a.example/q', timeoutMs: 50 },
+    { label: 'B', url: 'https://b.example/q', startAfter: 20 },
+  ], (src, text) => text);
+  assert.equal(r.result, null);
+  assert.equal(r.src, null);
+  assert.equal(r.problems.length, 2);
+  assert.match(r.problems.join(' | '), /A: no answer within 0 s/);
+  assert.match(r.problems.join(' | '), /B: could not be reached \(the server answered HTTP 503, a server error\)/);
+});
+
+test('firstAnswer stops at once when the program on this computer cannot be reached', async () => {
+  const { firstAnswer } = await import('../js/remote.js');
+  setTransport(async () => { throw new TypeError('Failed to fetch'); }, 'proxy');
+  await assert.rejects(firstAnswer([{ label: 'A', url: 'https://a.example/q' }, { label: 'B', url: 'https://b.example/q' }], (s, t) => t), (e) => e.local === true);
+  setTransport(async () => new Response(''), 'direct');
+});
+
+test('the proxy may reach the VizieR mirrors', () => {
+  for (const u of ['https://vizier.idia.ac.za/viz-bin/asu-tsv?-source=I/259/tyc2', 'https://vizier.cfa.harvard.edu/viz-bin/asu-tsv?-source=I/259/tyc2']) assert.ok(isAllowedUrl(u), u);
+});

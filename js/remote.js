@@ -343,6 +343,117 @@ export async function resolveName(name, signal, { onFallback, timeoutMs = NAME_T
   }
 }
 
+// ------------------------------------------------------------ several services for one answer (from Mira MX)
+
+/**
+ * Whether an error means the service couldn't be reached or is down (rather
+ * than that it refused the query). A 404 counts: on November 20, 2026 CDS
+ * answered every VizieR query with a 404 "Page unavailable" page while its
+ * mirrors worked, so a 404 is worth trying a mirror for.
+ */
+export function unreachable(err) {
+  return err.name === 'TimeoutError' || err.name === 'AbortError'
+    || /UND_ERR_CONNECT_TIMEOUT|UND_ERR_|ETIMEDOUT|ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|HTTP 50[0234]|HTTP 404|HTTP 429|Page unavailable/i.test(err.message ?? '');
+}
+
+export function unreachableReason(err, timeoutMs = 45000) {
+  if (err.name === 'TimeoutError' || err.name === 'AbortError') return `no answer within ${Math.round(timeoutMs / 1000)} s`;
+  if (!unreachable(err)) return err.message;
+  const why = unreachableDetail(err.message ?? '');
+  return `could not be reached${why ? ` (${why})` : ''}`;
+}
+
+/**
+ * What went wrong, in a few words, from the error the page or the program on
+ * this computer got: so a message tells a network that can't reach the service (its name
+ * not found, the connection refused or timed out) from a service that is up
+ * but failing (an HTTP error).
+ */
+export function unreachableDetail(message) {
+  const m = String(message);
+  if (/ENOTFOUND|EAI_AGAIN/.test(m)) return 'its name could not be looked up: check the internet connection';
+  if (/ECONNREFUSED/.test(m)) return 'the connection was refused';
+  if (/ECONNRESET/.test(m)) return 'the connection was cut off';
+  if (/ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT/.test(m)) return 'the connection timed out';
+  if (/did not respond in time/.test(m)) return 'no answer in time';
+  // The program reports a network problem as HTTP 504 with the reason in its text
+  const c = /Could not reach the archive: ([^\s;]+)/.exec(m);
+  if (c) return `no connection (${c[1].replace(/[.,]$/, '')})`;
+  const h = /HTTP (\d{3})/.exec(m);
+  if (h) return `the server answered HTTP ${h[1]}${h[1] === '404' ? ', page unavailable' : h[1] === '429' ? ', too many requests' : /^5/.test(h[1]) ? ', a server error' : ''}`;
+  if (/UND_ERR_[A-Z_]+/.test(m)) return /UND_ERR_[A-Z_]+/.exec(m)[0];
+  if (/Page unavailable/.test(m)) return 'page unavailable';
+  return '';
+}
+
+/** A signal that also aborts after `ms`. */
+export function withTimeout(signal, ms) {
+  const t = AbortSignal.timeout?.(ms);
+  if (!t) return signal;
+  return signal && AbortSignal.any ? AbortSignal.any([signal, t]) : t;
+}
+
+/**
+ * Ask several services at once for the same thing, and take the first good
+ * answer, stopping the others: so a service that is down or slow costs no
+ * more time than the slowest of those asked, not the sum of their waits.
+ * `use(src, text)` turns an answer into the result, or throws an error
+ * marked `answered` when the service answered with something unusable.
+ * A source fetches its `url`, or runs its own `run(signal)` (whose result goes to
+ * `use` in place of the text). A source may have its own `timeoutMs`, and a `startAfter` (ms): it is asked
+ * that long after the others, or as soon as every one asked so far has failed
+ * (the backup services), with `onLater(sources, why, problems)` told when
+ * (why: 'slow', none answered in time, or 'failed').
+ * @returns {Promise<{result: any, src: object|null, problems: string[]}>}  result null when none answered
+ */
+export function firstAnswer(sources, use, { signal, timeoutMs = 45000, onLater = () => {} } = {}) {
+  const n = sources.length;
+  const problems = new Array(n);
+  const stops = sources.map(() => new AbortController());
+  return new Promise((resolve, reject) => {
+    let left = n, done = false;
+    const started = new Array(n).fill(false), settled = new Array(n).fill(false);
+    let timer = null;
+    const finish = (fn) => { done = true; clearTimeout(timer); stops.forEach((c) => c.abort()); fn(); };
+    if (!n) { resolve({ result: null, src: null, problems: [] }); return; }
+    const startLater = (why) => {
+      const ids = sources.map((_, i) => i).filter((i) => !started[i]);
+      if (!ids.length || done) return;
+      clearTimeout(timer);
+      onLater(ids.map((i) => sources[i]), why, problems.filter(Boolean));
+      ids.forEach(start);
+    };
+    function start(i) {
+      if (started[i] || done) return;
+      started[i] = true;
+      const src = sources[i], ms = src.timeoutMs ?? timeoutMs;
+      const mine = signal && AbortSignal.any ? AbortSignal.any([signal, stops[i].signal]) : stops[i].signal;
+      // (a source with run(signal) fetches for itself: several requests, say)
+      (src.run ? src.run(withTimeout(mine, ms)) : fetchRemote(src.url, 'text', withTimeout(mine, ms)))
+        .then((text) => { if (!done) { const r = use(src, text); finish(() => resolve({ result: r, src, problems: problems.filter(Boolean) })); } })
+        .catch((err) => {
+          if (done) return;
+          // Stopped from outside, or the program on this computer not running: no point waiting for the others
+          if (signal?.aborted || err.local) { finish(() => reject(err)); return; }
+          problems[i] = `${src.label}: ${err.answered ? err.message : unreachableReason(err, ms)}`;
+        })
+        .finally(() => {
+          settled[i] = true;
+          if (done) return;
+          if (--left === 0) { finish(() => resolve({ result: null, src: null, problems: problems.filter(Boolean) })); return; }
+          // Every service asked so far has failed: ask the backups now
+          if (started.every((s, k) => !s || settled[k])) startLater('failed');
+        });
+    }
+    sources.forEach((src, i) => { if (!src.startAfter) start(i); });
+    if (!started.some(Boolean)) startLater('failed');
+    else {
+      const wait = Math.min(...sources.filter((x) => x.startAfter).map((x) => x.startAfter));
+      if (Number.isFinite(wait)) timer = setTimeout(() => startLater('slow'), wait);
+    }
+  });
+}
+
 // ------------------------------------------------------------ spectra: SDSS
 
 export const SDSS_SQL_URL = 'https://skyserver.sdss.org/dr17/SkyServerWS/SearchTools/SqlSearch';

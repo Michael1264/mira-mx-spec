@@ -4,10 +4,10 @@
  * (CDS hips2fits, as in Mira MX), with the slit drawn on it.
  */
 
-import { fetchRemote, OnlineError } from './remote.js';
+import { fetchRemote, OnlineError, firstAnswer } from './remote.js';
 import {
   FINDER_SURVEYS, FINDER_FIELDS, finderUrl, fitsSurvey, imageKind, slitFromHeader, slitCorners, scaleBar,
-  VIZIER_SERVERS, STAR_CATALOGS, vizierUrl, parseVizierTsv, nearestRow, starSummary, starText,
+  VIZIER_SERVERS, VIZIER_TIMEOUT_MS, VIZIER_MIRRORS_AFTER_MS, STAR_CATALOGS, vizierUrl, parseVizierTsv, vizierTsvProblem, nearestRow, starSummary, starText,
 } from './sky.js';
 import { formatRA, formatDec } from './wcs.js';
 
@@ -35,20 +35,28 @@ export function initSkyPane(ctx) {
 
   let lastStar = null; // {label, summary}
 
-  /** One catalog's nearest row: VizieR at CDS, then the Harvard mirror. */
+  /**
+   * One catalog's nearest row: VizieR at CDS first; its mirrors (IDIA, then Harvard) are asked as well when CDS
+   * fails, or hasn't answered within VIZIER_MIRRORS_AFTER_MS, and the first good answer is taken. Each server
+   * has VIZIER_TIMEOUT_MS, so one that doesn't answer can't hold the lookup for minutes (as in Mira MX).
+   */
   async function askCatalog(cat, pos, radius, signal) {
-    let firstErr = null;
-    for (const server of VIZIER_SERVERS) {
-      try {
-        const table = parseVizierTsv(await fetchRemote(vizierUrl(server.url, cat.source, pos.ra, pos.dec, radius), 'text', signal));
-        if (table.error && !table.rows.length) throw new OnlineError(`VizieR (${cat.label}): ${table.error}`);
-        return nearestRow(table, cat);
-      } catch (err) {
-        if (err?.name === 'AbortError') throw err;
-        firstErr ??= err;
-      }
-    }
-    throw firstErr;
+    const sources = VIZIER_SERVERS.map((server, i) => ({
+      label: server.label, url: vizierUrl(server.url, cat.source, pos.ra, pos.dec, radius),
+      ...(i ? { startAfter: VIZIER_MIRRORS_AFTER_MS } : {}),
+    }));
+    const r = await firstAnswer(sources, (src, text) => {
+      const problem = vizierTsvProblem(text);
+      if (problem) throw Object.assign(new Error(problem), { answered: true });
+      const table = parseVizierTsv(text);
+      if (table.error && !table.rows.length) throw Object.assign(new Error(table.error), { answered: true });
+      return nearestRow(table, cat);
+    }, {
+      signal, timeoutMs: VIZIER_TIMEOUT_MS,
+      onLater: (later, why) => { if (!signal.aborted) online.status(`VizieR at CDS ${why === 'slow' ? `has not answered within ${VIZIER_MIRRORS_AFTER_MS / 1000} s` : 'could not be reached'}: asking ${later.map((x) => x.label).join(' and ')} as well…`); },
+    });
+    if (!r.src) throw new OnlineError(`${cat.label}: no VizieR server answered (${r.problems.join('; ')}).`);
+    return { row: r.result, via: r.src.label };
   }
 
   el.lookup.addEventListener('click', () => online.busy(el.lookup, 'Looking up…', async () => {
@@ -59,11 +67,13 @@ export function initSkyPane(ctx) {
       online.status(`Asking VizieR about ${pos.label}…`);
       const answers = await Promise.allSettled(STAR_CATALOGS.map((c) => askCatalog(c, pos, radius, signal)));
       if (signal.aborted) return;
-      const found = {}, failed = [];
+      const found = {}, failed = [], mirrors = new Set();
       STAR_CATALOGS.forEach((c, i) => {
         const a = answers[i];
-        if (a.status === 'fulfilled') found[c.key] = a.value;
-        else { found[c.key] = null; failed.push(c.label); }
+        if (a.status === 'fulfilled') {
+          found[c.key] = a.value.row;
+          if (a.value.via !== VIZIER_SERVERS[0].label) mirrors.add(a.value.via);
+        } else { found[c.key] = null; failed.push(c.label); }
       });
       if (failed.length === STAR_CATALOGS.length) throw answers[0].reason;
       const s = starSummary(found, fmt);
@@ -72,7 +82,7 @@ export function initSkyPane(ctx) {
       renderStar(s);
       const missing = STAR_CATALOGS.filter((c) => !found[c.key] && !failed.includes(c.label)).map((c) => c.label);
       online.status(s.rows.length
-        ? `${pos.label}: ${s.rows.length} catalog${s.rows.length === 1 ? '' : 's'} within ${radius}″${missing.length ? `; none in ${missing.join(', ')}` : ''}${failed.length ? `; ${failed.join(', ')} could not be reached` : ''}`
+        ? `${pos.label}: ${s.rows.length} catalog${s.rows.length === 1 ? '' : 's'} within ${radius}″${missing.length ? `; none in ${missing.join(', ')}` : ''}${failed.length ? `; ${failed.join(', ')} could not be reached` : ''}${mirrors.size ? ` (from ${[...mirrors].join(' and ')})` : ''}`
         : `No star in these catalogs within ${radius}″ of ${pos.label}. Check the position, or make the radius larger.`, s.rows.length ? '' : 'warn');
     } catch (err) { online.fail(err); }
   }));
