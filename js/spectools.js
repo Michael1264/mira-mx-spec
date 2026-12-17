@@ -9,7 +9,6 @@
  */
 
 import { fitContinuum } from './measure.js';
-import { resampleLinear } from './wavecal.js';
 
 export const C_KMS = 299792.458;
 
@@ -501,7 +500,7 @@ export function combineSpectra(list, { grid = 'first', method = 'mean', scale = 
 /**
  * The radial velocity of a spectrum relative to a template, by cross-correlation (Tonry & Davis 1979): both
  * are put on one grid even in log λ (so a velocity is a shift), divided by their continua and less 1, tapered
- * at the ends, and correlated; the peak is found to a fraction of a step with a Gaussian through its top. The
+ * at the ends, and correlated, on a grid a quarter of the spectrum's pixel apart (cubic interpolation, so the lines keep their shape whatever the shift); the peak is found by a Gaussian fitted to its top (the points above 70% of it). The
  * error comes from the peak's height and curvature (Zucker 2003); the Tonry–Davis r (the peak's height over
  * √2 × the rms of the correlation's antisymmetric part) says how clear the peak is (above 3–5: a good match).
  * @param {{wave, flux, waveUnit?}} spec
@@ -522,18 +521,20 @@ export function crossCorrelate(spec, tmpl, { vmin = -1000, vmax = 1000, from = n
   if (Number.isFinite(from) && from !== null) lo = Math.max(lo, Math.min(from, to ?? from));
   if (Number.isFinite(to) && to !== null) hi = Math.min(hi, Math.max(to, from ?? to));
   if (!(hi > lo)) throw new Error('the spectrum and the template don’t overlap in wavelength (in the range chosen)');
-  // The grid's step: the spectrum's finest step, as a velocity
-  let dl = Infinity;
-  for (let i = 1; i < sa.length; i++) { const d = Math.log(sa[i] / sa[i - 1]); if (d > 0 && d < dl) dl = d; }
+  // The grid's step: a quarter of the spectrum's typical step in log λ, so the correlation's peak is drawn by many
+  // points and found without a bias that depends on where it falls between two of them
   const medStep = Math.log(sa[sa.length - 1] / sa[0]) / (sa.length - 1);
-  dl = Math.max(dl, medStep / 2);
+  const dl = medStep / 4;
   const n = Math.floor(Math.log(hi / lo) / dl) + 1;
-  if (n < 32) throw new Error('too few points in the overlap to cross-correlate');
+  // The spectrum's own points in the overlap: what the error counts (the grid's are not independent)
+  let nPix = 0;
+  for (const w of sa) if (w >= lo && w <= hi) nPix++;
+  if (nPix < 32) throw new Error('too few points in the overlap to cross-correlate');
   const grid = { start: Math.log(lo), step: dl, n };
   const prep = (wa, fl) => {
-    const r = resampleLinear(Float64Array.from(wa, Math.log), fl, null, grid);
-    const w = Float64Array.from(r.wave, Math.exp);
-    const f = Float64Array.from(r.flux, (v, i) => (maskTelluric && inBand(w[i], TELLURIC_BANDS) ? NaN : v));
+    const w = Float64Array.from({ length: n }, (_, i) => Math.exp(grid.start + i * dl));
+    const r = interpolateCubic(wa, fl, w); // cubic: linear interpolation would smooth the lines by an amount that changes with the shift
+    const f = Float64Array.from(r, (v, i) => (maskTelluric && inBand(w[i], TELLURIC_BANDS) ? NaN : v));
     const c = fitContinuum(w, f, { method: 'spline', order: pieces, low: 2, high: 3 }).continuum;
     const out = Float64Array.from(f, (v, i) => (Number.isFinite(v) && c[i] ? v / c[i] - 1 : 0));
     // A cosine taper over 5% at each end
@@ -561,13 +562,29 @@ export function crossCorrelate(spec, tmpl, { vmin = -1000, vmax = 1000, from = n
   let p = 0;
   for (let q = 1; q < lags; q++) if (cc[q] > cc[p]) p = q;
   // A parabola through the peak and its neighbors
+  // A Gaussian (a parabola in log) fitted to the top of the peak, the points above 70% of it (3 to 15)
   let off = 0;
   if (p > 0 && p < lags - 1) {
-    // A Gaussian through the three (a parabola in log), which fits a correlation peak better than a parabola
-    const pos = cc[p - 1] > 0 && cc[p + 1] > 0;
-    const y0 = pos ? Math.log(cc[p - 1]) : cc[p - 1], y1 = pos ? Math.log(cc[p]) : cc[p], y2 = pos ? Math.log(cc[p + 1]) : cc[p + 1];
-    const den = y0 - 2 * y1 + y2;
-    if (den < 0) off = Math.max(-0.5, Math.min(0.5, (0.5 * (y0 - y2)) / den));
+    let a = p, b = p;
+    while (a > 0 && p - a < 7 && cc[a - 1] > 0.7 * cc[p]) a--;
+    while (b < lags - 1 && b - p < 7 && cc[b + 1] > 0.7 * cc[p]) b++;
+    if (p - a < 1) a = p - 1;
+    if (b - p < 1) b = p + 1;
+    const pos = cc.slice(a, b + 1).every((v) => v > 0);
+    let s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, t0 = 0, t1 = 0, t2 = 0;
+    for (let k = a; k <= b; k++) {
+      const x = k - p, y = pos ? Math.log(cc[k]) : cc[k];
+      s0++; s1 += x; s2 += x * x; s3 += x ** 3; s4 += x ** 4; t0 += y; t1 += x * y; t2 += x * x * y;
+    }
+    // Least squares y = c0 + c1 x + c2 x²
+    const M = [[s0, s1, s2], [s1, s2, s3], [s2, s3, s4]], v = [t0, t1, t2];
+    const det = (m) => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+    const D = det(M);
+    if (D) {
+      const col = (j) => M.map((row, i) => row.map((x, k) => (k === j ? v[i] : x)));
+      const c1 = det(col(1)) / D, c2 = det(col(2)) / D;
+      if (c2 < 0) off = Math.max(a - p, Math.min(b - p, -c1 / (2 * c2)));
+    }
   }
   const kPeak = k0 + p + off;
   const v = C_KMS * (Math.exp(kPeak * dl) - 1);
@@ -591,11 +608,11 @@ export function crossCorrelate(spec, tmpl, { vmin = -1000, vmax = 1000, from = n
   let error = NaN;
   if (p > 0 && p < lags - 1 && height > 0 && height < 1) {
     const c2 = (cc[p - 1] - 2 * cc[p] + cc[p + 1]) / (dv * dv);
-    const q = n * (c2 / height) * (height * height) / (1 - height * height);
+    const q = nPix * (c2 / height) * (height * height) / (1 - height * height);
     if (q < 0) error = Math.sqrt(-1 / q);
   }
   if (!Number.isFinite(error)) error = (3 / 8) * fwhm / (1 + rTD);
-  return { v, error, r: rTD, height, fwhm, step: dv, ccf: { v: Float64Array.from({ length: lags }, (_, q) => C_KMS * (Math.exp((k0 + q) * dl) - 1)), c: cc }, points: n };
+  return { v, error, r: rTD, height, fwhm, step: dv, ccf: { v: Float64Array.from({ length: lags }, (_, q) => C_KMS * (Math.exp((k0 + q) * dl) - 1)), c: cc }, points: nPix };
 }
 
 /** Velocities added relativistically: (1 + v/c) = (1 + a/c)(1 + b/c). */

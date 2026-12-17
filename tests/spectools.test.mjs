@@ -177,3 +177,16 @@ test('batch steps: Flux calibration and Telluric correction', async () => {
   const j = w.findIndex((x) => x > 7620);
   assert.ok(Math.abs(t.items[0].flux[j] / 1e-14 - 1) < 0.03, `A band divided out (${t.items[0].flux[j]})`);
 });
+
+test('radial velocity: no bias with where the peak falls between grid points', () => {
+  const w = grid(4000, 6800, 5601); // 0.5 Å steps, lines 2.1 px wide (FWHM)
+  const g0 = rng(21);
+  const lines = Array.from({ length: 200 }, (_, i) => [4020 + i * 13.9 + 4 * g0(), 0.1 + 0.4 * Math.abs(g0())]);
+  const star = (x) => 1 - lines.reduce((s, [c, d]) => s + d * Math.exp(-0.5 * ((x - c) / 0.45) ** 2), 0);
+  const tmpl = { wave: w, waveUnit: 'Å', flux: Float64Array.from(w, star) };
+  for (const v0 of [-151.3, -20.2, 13.7, 42.7, 88.1, 163.9]) {
+    const s = { wave: w, waveUnit: 'Å', flux: Float64Array.from(w, (x) => star(x / (1 + v0 / C_KMS))) };
+    const r = crossCorrelate(s, tmpl, { vmin: -500, vmax: 500 });
+    assert.ok(Math.abs(r.v - v0) < 0.05, `v = ${r.v} for ${v0}`);
+  }
+});
