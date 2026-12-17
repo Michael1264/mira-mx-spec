@@ -180,11 +180,18 @@ const MIME = {
   '.gz': 'application/gzip', // served as-is; the app gunzips it itself
 };
 
+// Reach the archives over IPv4 first, and try IPv6 and IPv4 side by side ("happy eyeballs"),
+// as browsers do: on a network whose IPv6 is broken, an archive with an IPv6 address
+// (such as CDS) otherwise fails or hangs for the program while the browser reaches it (from Mira MX).
+try { dns.setDefaultResultOrder('ipv4first'); } catch { /* older Node */ }
+try { net.setDefaultAutoSelectFamily?.(true); } catch { /* older Node */ }
+
 /** Hosts (and their subdomains) the proxy may contact. */
 export const ALLOWED_HOSTS = [
   'cds.unistra.fr', // CDS: Sesame name resolver (SIMBAD)
   'u-strasbg.fr', // CDS legacy domain
-  'vizier.cfa.harvard.edu', // CDS mirror at Harvard (Sesame), when CDS is unreachable
+  'vizier.cfa.harvard.edu', // CDS mirror at Harvard (Sesame, VizieR), when CDS is unreachable
+  'vizier.idia.ac.za', // VizieR mirror (IDIA, South Africa), when CDS is unreachable
   'ipac.caltech.edu', // NED: names and redshifts
   'sdss.org', // SDSS: SkyServer searches and the spectra (SAS)
   'stsci.edu', // MAST (Hubble, JWST, IUE spectra) and CALSPEC standards
@@ -215,6 +222,10 @@ async function proxy(req, res, target) {
     res.writeHead(403, { 'Content-Type': 'text/plain' }).end(`The proxy does not relay requests to ${target}`);
     return;
   }
+  // Stop asking the archive when the page gives up (Stop, a mirror that answered first, or the tab closed),
+  // so a service that doesn't answer doesn't hold a connection for minutes (from Mira MX)
+  const gaveUp = new AbortController();
+  res.on('close', () => { if (!res.writableFinished) gaveUp.abort(); });
   try {
     let url = target;
     let upstream;
@@ -222,7 +233,7 @@ async function proxy(req, res, target) {
     for (let hop = 0; ; hop++) {
       upstream = await fetch(url, {
         redirect: 'manual',
-        signal: AbortSignal.timeout(PROXY_TIMEOUT_MS),
+        signal: AbortSignal.any ? AbortSignal.any([AbortSignal.timeout(PROXY_TIMEOUT_MS), gaveUp.signal]) : AbortSignal.timeout(PROXY_TIMEOUT_MS),
         headers: { 'User-Agent': 'Mira-MX-Spec (local dev server)' },
       });
       const location = upstream.headers.get('location');
@@ -249,6 +260,7 @@ async function proxy(req, res, target) {
     if (upstream.body) pipeline(Readable.fromWeb(upstream.body), res, () => {});
     else res.end();
   } catch (err) {
+    if (gaveUp.signal.aborted) { res.end(); return; }
     const msg = err.name === 'TimeoutError' ? 'The archive did not respond in time' : `Could not reach the archive: ${err.cause?.code ?? err.message}`;
     if (!res.headersSent) res.writeHead(504, { 'Content-Type': 'text/plain' });
     res.end(msg);

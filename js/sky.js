@@ -233,11 +233,31 @@ export function scaleBar(fovArcmin) {
 
 // ---------------------------------------------------------------- VizieR
 
-/** VizieR at CDS, and its mirror at Harvard (as Mira MX tries them). */
+/** VizieR at CDS, and its mirrors in South Africa (IDIA) and at Harvard (CfA), in the order Mira MX tries them. */
 export const VIZIER_SERVERS = [
   { url: 'https://vizier.cds.unistra.fr/viz-bin/asu-tsv', label: 'VizieR at CDS' },
+  { url: 'https://vizier.idia.ac.za/viz-bin/asu-tsv', label: 'the VizieR mirror at IDIA (South Africa)' },
   { url: 'https://vizier.cfa.harvard.edu/viz-bin/asu-tsv', label: 'the VizieR mirror at Harvard' },
 ];
+
+/** How long each VizieR server may take, and how long CDS has before the mirrors are asked as well (as in Mira MX). */
+export const VIZIER_TIMEOUT_MS = 45000;
+export const VIZIER_MIRRORS_AFTER_MS = 15000;
+
+/**
+ * Why a VizieR answer can't be used although it came with HTTP 200, or '':
+ * a web page instead of the table (CDS's "Page unavailable", say), or VizieR
+ * saying its database can't be reached. Either is worth asking a mirror.
+ */
+export function vizierTsvProblem(text) {
+  const t = String(text ?? '');
+  if (/^\s*<(!doctype|html|\?xml)/i.test(t)) {
+    const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(t)?.[1]?.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+    return `VizieR sent a web page instead of the table${title ? ` (${title})` : ''}`;
+  }
+  if (/not currently reachable|No server is available|Postgres connect error|Couldn't connect/i.test(t)) return 'its database is not reachable';
+  return '';
+}
 
 /**
  * The catalogs asked for a star's facts: each with the columns read (the first name found is used).
