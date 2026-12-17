@@ -545,11 +545,16 @@ export function crossCorrelate(spec, tmpl, { vmin = -1000, vmax = 1000, from = n
     }
     return out;
   };
+  // At low resolution (pixels of 2 Å or more) the telluric lines spread past the bands: they're widened by 3 pixels a side.
+  // (Not at higher resolution, where moving the bands' edges only moves where lines are cut.)
+  const pixA = (sa[sa.length - 1] - sa[0]) / (sa.length - 1);
+  const pad = pixA >= 2 ? 3 * pixA : 0;
+  const tellBands = TELLURIC_BANDS.map((b) => ({ from: b.from - pad, to: b.to + pad }));
   const prep = (wa, fl) => {
     const holes = gaps(wa, fl);
     const w = Float64Array.from({ length: n }, (_, i) => Math.exp(grid.start + i * dl));
     const r = interpolateCubic(wa, fl, w); // cubic: linear interpolation would smooth the lines by an amount that changes with the shift
-    const f = Float64Array.from(r, (v, i) => ((maskTelluric && inBand(w[i], TELLURIC_BANDS)) || (holes.length && inBand(w[i], holes)) ? NaN : v));
+    const f = Float64Array.from(r, (v, i) => ((maskTelluric && inBand(w[i], tellBands)) || (holes.length && inBand(w[i], holes)) ? NaN : v));
     const c = fitContinuum(w, f, { method: 'spline', order: pieces, low: 2, high: 3 }).continuum;
     const out = Float64Array.from(f, (v, i) => (Number.isFinite(v) && c[i] ? v / c[i] - 1 : 0));
     // No taper at the ends: the sums are direct, not by FFT, so nothing wraps around; and a taper weights a line
