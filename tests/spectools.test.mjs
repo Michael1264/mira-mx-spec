@@ -190,3 +190,27 @@ test('radial velocity: no bias with where the peak falls between grid points', (
     assert.ok(Math.abs(r.v - v0) < 0.05, `v = ${r.v} for ${v0}`);
   }
 });
+
+test('radial velocity: no bias from strong lines near the ends at 10 Å a pixel', () => {
+  // A low-resolution galaxy (FWHM 25 Å, pixel-integrated): Ca H and K sit near the blue end; a taper there pulled v by ~60 km/s
+  const erf = (x) => { const t = 1 / (1 + 0.3275911 * Math.abs(x)); const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x); return x >= 0 ? y : -y; };
+  const Phi = (z) => 0.5 * (1 + erf(z / Math.SQRT2));
+  const lines = [[3933.7, 15], [3968.5, 12], [4101.7, 3], [4300, 6], [4340.5, 3], [4861.3, 3], [5175, 5], [5270, 2], [5335, 1.5], [5893, 3], [6562.8, 2], [8498, 1.5], [8542, 3], [8662, 2.5]];
+  for (let i = 0; i < 300; i++) lines.push([3720 + i * 17.3 + 4 * Math.sin(i * 7.1), 0.6 * (5000 / (3720 + i * 17.3)) ** 2]);
+  const D = 10, n = 520, sInst = 25 / 2.3548;
+  const make = (V) => {
+    const z = 1 + V / C_KMS;
+    const wave = Float64Array.from({ length: n }, (_, i) => 3800 + (i + 0.5) * D);
+    const flux = Float64Array.from(wave, (w) => {
+      let a = 0;
+      for (const [c0, ew] of lines) { const c = c0 * z; if (Math.abs(c - w) > 120) continue; const s = Math.hypot(1.5 * z, c * 150 / C_KMS, sInst); a += ew * z * (Phi((w + D / 2 - c) / s) - Phi((w - D / 2 - c) / s)); }
+      return (1 + 0.0002 * (w - 5000)) * (1 - a / D);
+    });
+    return { wave, waveUnit: 'Å', flux };
+  };
+  const tmpl = make(0);
+  for (const V of [3000, 11700, 20400, 29100]) {
+    const r = crossCorrelate(make(V), tmpl, { vmin: 0, vmax: 35000 });
+    assert.ok(Math.abs(r.v - V) < 15, `v ${r.v.toFixed(1)} for ${V}`);
+  }
+});

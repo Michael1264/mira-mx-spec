@@ -499,8 +499,8 @@ export function combineSpectra(list, { grid = 'first', method = 'mean', scale = 
 
 /**
  * The radial velocity of a spectrum relative to a template, by cross-correlation (Tonry & Davis 1979): both
- * are put on one grid even in log λ (so a velocity is a shift), divided by their continua and less 1, tapered
- * at the ends, and correlated, on a grid a quarter of the spectrum's pixel apart (cubic interpolation, so the lines keep their shape whatever the shift); the peak is found by a Gaussian fitted to its top (the points above 70% of it). The
+ * are put on one grid even in log λ (so a velocity is a shift), divided by their continua and less 1, and
+ * correlated, on a grid a quarter of the spectrum's pixel apart (cubic interpolation, so the lines keep their shape whatever the shift); the peak is found by a Gaussian fitted to its top (the points above 70% of it). The
  * error comes from the peak's height and curvature (Zucker 2003); the Tonry–Davis r (the peak's height over
  * √2 × the rms of the correlation's antisymmetric part) says how clear the peak is (above 3–5: a good match).
  * @param {{wave, flux, waveUnit?}} spec
@@ -537,9 +537,8 @@ export function crossCorrelate(spec, tmpl, { vmin = -1000, vmax = 1000, from = n
     const f = Float64Array.from(r, (v, i) => (maskTelluric && inBand(w[i], TELLURIC_BANDS) ? NaN : v));
     const c = fitContinuum(w, f, { method: 'spline', order: pieces, low: 2, high: 3 }).continuum;
     const out = Float64Array.from(f, (v, i) => (Number.isFinite(v) && c[i] ? v / c[i] - 1 : 0));
-    // A cosine taper over 5% at each end
-    const m = Math.max(1, Math.round(0.05 * n));
-    for (let i = 0; i < m; i++) { const t = 0.5 * (1 - Math.cos((Math.PI * i) / m)); out[i] *= t; out[n - 1 - i] *= t; }
+    // No taper at the ends: the sums are direct, not by FFT, so nothing wraps around; and a taper weights a line
+    // near an end more on one side than the other, which pulls the velocity (by about 60 km/s at 10 Å a pixel)
     const mean = out.reduce((s, v) => s + v, 0) / n;
     for (let i = 0; i < n; i++) out[i] -= mean;
     return out;
