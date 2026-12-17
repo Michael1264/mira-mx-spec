@@ -150,6 +150,14 @@ plot.onMarginChange = () => frameView.draw();
 /** Colors for the current spectrum and the overlays, in order. */
 const CURRENT_COLOR = '#ffbe50';
 const OVERLAY_COLORS = ['#7fb4ff', '#5fe08a', '#ff7a7a', '#c792ff', '#5fe0c8', '#ff8a1f', '#e6e66a', '#ff9ad5'];
+/**
+ * Settings › Spectrum colors, All black or white: every spectrum drawn in white, which the light theme and paper
+ * (inkColor) turn to black. Each spectrum keeps its own color underneath, so Each its own color brings them back.
+ */
+const MONO_COLOR = '#ffffff';
+const monoSpectra = () => settings.spectrumColors === 'mono';
+/** A spectrum's color as drawn on the plots. */
+const drawnColor = (c) => (monoSpectra() ? MONO_COLOR : c);
 
 // ---------------------------------------------------------------------------
 // Settings remembered in this browser (all optional)
@@ -1050,8 +1058,8 @@ function refresh(keepView = true) {
   warmRun++;
   const smoothing = settings.smoothOn;
   const layers = [
-    { spectrum: state.spectrum, color: CURRENT_COLOR, visible: true, original: smoothing && settings.smoothShowOriginal ? (isNormalized() ? divideBy(state.raw, cont.fit.continuum) : state.raw) : null },
-    ...(multiPanel() || settings.plotLayout === 'single' ? [] : state.overlays.map((o) => { const p = processed(o); return { spectrum: p.spectrum, color: o.color, visible: o.visible, original: smoothing && settings.smoothShowOriginal ? p.original : null }; })),
+    { spectrum: state.spectrum, color: drawnColor(CURRENT_COLOR), visible: true, original: smoothing && settings.smoothShowOriginal ? (isNormalized() ? divideBy(state.raw, cont.fit.continuum) : state.raw) : null },
+    ...(multiPanel() || settings.plotLayout === 'single' ? [] : state.overlays.map((o) => { const p = processed(o); return { spectrum: p.spectrum, color: drawnColor(o.color), visible: o.visible, original: smoothing && settings.smoothShowOriginal ? p.original : null }; })),
   ];
   if (state.frame && ex.sky1d && els.exShowSky.checked) layers.push({ spectrum: calibrate(ex.sky1d), color: '#7fb4ff', visible: true });
   const step = Number(els.offsetStep.value) || 0;
@@ -1144,13 +1152,13 @@ function layoutPlots() {
     const f = followerAt(k);
     f.overlay = o;
     f.name.textContent = short(o.spectrum.name);
-    f.name.style.color = o.color;
+    f.name.style.color = monoSpectra() ? '' : o.color;
     f.tile.title = `${o.spectrum.name}\nClick to make it the current spectrum`;
     f.plot.plotStyle = plot.plotStyle;
     f.plot.axisMap = plot.axisMap;
     f.plot.showErrors = plot.showErrors;
     const p = processed(o);
-    f.plot.layers = [{ spectrum: p.spectrum, color: o.color, visible: true, scale: els.normalize.checked ? 1 / medianFlux(p.spectrum) : 1, offset: 0, original: settings.smoothOn && settings.smoothShowOriginal ? p.original : null }];
+    f.plot.layers = [{ spectrum: p.spectrum, color: drawnColor(o.color), visible: true, scale: els.normalize.checked ? 1 / medianFlux(p.spectrum) : 1, offset: 0, original: settings.smoothOn && settings.smoothShowOriginal ? p.original : null }];
     f.plot.curves = overlayContCurves(p);
     const last = order[order.length - 1] === o;
     f.plot.margin = { ...f.plot.margin, top: 16, bottom: stacked && !last ? 6 : 44 };
@@ -1170,7 +1178,7 @@ function layoutPlots() {
   plot.showXTitle = !stacked || lastIsMain;
   plot.showXTicks = !stacked || lastIsMain;
   els.mainTileName.textContent = shown.length ? `${short(state.spectrum?.name ?? '')} (current)` : '';
-  els.mainTileName.style.color = CURRENT_COLOR;
+  els.mainTileName.style.color = monoSpectra() ? '' : CURRENT_COLOR;
   els.offsetStep.disabled = shown.length > 0;
 }
 
@@ -2507,7 +2515,7 @@ function renderLayerList() {
       moveInList(from, to);
     });
     const color = document.createElement('input');
-    color.type = 'color'; color.value = o.color; color.title = 'Line color'; color.disabled = !!o.current;
+    color.type = 'color'; color.value = o.color; color.title = monoSpectra() ? 'Line color (Settings › Spectrum colors draws every spectrum in black or white; this color comes back with Each its own color)' : 'Line color'; color.disabled = !!o.current;
     color.addEventListener('input', () => { o.color = color.value; refresh(true); });
     const vis = document.createElement('input');
     vis.type = 'checkbox'; vis.checked = o.visible !== false; vis.title = 'Show on the plot'; vis.disabled = !!o.current;
@@ -6782,6 +6790,17 @@ function applyTheme() {
   queueMicrotask(() => { try { updatePlotExtras(); frameView.draw(); if (!$('cubePanel').hidden) drawCube(); } catch { /* not ready yet */ } });
 }
 $('themeSelect').addEventListener('change', (e) => { settings.theme = e.target.value; saveSettings(); applyTheme(); });
+// Settings › Spectrum colors: each spectrum its own color, or all in black or white
+function applySpectrumColors() {
+  $('spectrumColorsSelect').value = settings.spectrumColors;
+  if (state.spectrum) { refresh(true); renderLayerList(); }
+}
+$('spectrumColorsSelect').addEventListener('change', (e) => {
+  settings.spectrumColors = e.target.value === 'mono' ? 'mono' : 'cycle';
+  saveSettings();
+  applySpectrumColors();
+  setStatus(`Spectrum colors: ${e.target.selectedOptions[0].textContent}`);
+});
 // Drawing (as Mira MX): the frame's picture by the graphics card (WebGL2) or the standard way; kept on its own
 {
   const DRAWING_STORE = 'miraSpec.drawing';
@@ -6849,6 +6868,7 @@ showCacheInfo();
 // the count changes as the online tools fetch: shown fresh when the Settings tab opens
 document.querySelector('.sidebar-tabs [data-tab="settings"]')?.addEventListener('click', () => showCacheInfo());
 applyTheme();
+applySpectrumColors();
 
 /** Put settings into every control and redraw (Restore and Defaults). */
 function applySettings(next) {
@@ -6878,6 +6898,7 @@ function applySettings(next) {
   els.contAll.checked = settings.contAll;
   csvHeadingBox.checked = settings.csvHeading;
   applyTheme();
+  applySpectrumColors();
   showCacheInfo();
   askUnsavedBox.checked = settings.askUnsaved;
   els.exRectMethod.value = settings.rectMethod;

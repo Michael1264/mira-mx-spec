@@ -116,6 +116,8 @@ export const SCHEMA = {
   showAllAnalyze: [bool(), false],
   csvHeading: [bool(), true],
   theme: [oneOf(['dark', 'light', 'system']), 'dark'],
+  // Spectrum colors: each spectrum its own color, in turn (cycle), or all in one ink, white on dark and black on light (mono)
+  spectrumColors: [oneOf(['cycle', 'mono']), 'cycle'],
   cacheKeep: [bool(), true],
   cacheFirst: [bool(), true],
   // FRAME DISPLAY: how a 2-D frame is shown
