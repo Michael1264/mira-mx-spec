@@ -14,6 +14,7 @@ import { BINARY_TYPES, binaryShape, binaryPreview } from './arrays.js';
 import {
   findSpectra, readSpectrum, read2DFrame, spatialProfile, quickAperture, waveSummary,
 } from './spectrum.js';
+import { initEchellePanel } from './echelle-panel.js';
 import { traceSpectrum, extractSpectrum, flatTrace, detectorFromHeader, nSpatOf, nDispOf } from './extract.js';
 import { findLines, autoIdentify, fitSolution, solutionWaves, meanDispersion, resampleLinear, evenGrid, traceArcLines, fitSolution2D, waves2D, tiltPixels, blend2D, predictUnidentified } from './wavecal.js';
 import { TREND_KEYS, obsTime, obsAirmass, trendValue, trendWeights, trendScatter, formatTrendValue, blendWaves } from './wavetrend.js';
@@ -917,11 +918,13 @@ function selectSource(src, keepView = false) {
       els.extractBtn.disabled = false;
       initExtraction(state.frame);
       runExtraction(false);
+      echPanel?.frameChanged();
       renderCosmic();
       renderCalib(); renderArith(); renderPixelMask();
     } else {
       state.frame = state.frameRaw = state.viewFrame = null;
       frameView.setFrame(null);
+      echPanel?.frameChanged();
       els.stage.classList.remove('with-frame');
       els.framePane.hidden = true;
       els.extractPanel.hidden = true;
@@ -3828,6 +3831,17 @@ var apPanel = initAperturePanel({
   status: (t) => setStatus(t),
 });
 els.exProfile.addEventListener('click', () => apPanel.open());
+
+// Echelle orders (Echelle orders…): find, trace and extract every order of an echelle frame
+var echPanel = initEchellePanel({
+  frame: () => state.frame,
+  fileName: () => state.fileName ?? 'frame',
+  detector: () => { readExtractSettings(); return { gain: ex.gain, readNoise: ex.readNoise, bias: ex.bias }; },
+  show: (ech) => frameView.setEchelle(ech),
+  open: (bytes, name) => openMadeFrame(bytes, name),
+  status: (t, err) => setStatus(t, err),
+});
+$('exEchelle').addEventListener('click', () => echPanel.open());
 
 function onExtractChange() {
   readExtractSettings();
