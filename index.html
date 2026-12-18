@@ -293,6 +293,7 @@
           <button class="btn small" id="exFind" type="button" title="Put the aperture on the brightest spectrum">Brightest</button>
           <button class="btn small" id="exWhole" type="button" title="Sum the whole slit with no sky subtraction (for an arc lamp)">Whole slit (arc)</button>
           <button class="btn small" id="exProfile" type="button" title="The frame along the trace, with the aperture and sky bands (drag their edges), the S/N for each aperture width, and the aperture and sky bands with the best S/N">Profile and S/N…</button>
+          <button class="btn small" id="exEchelle" type="button" title="An echelle frame: find and trace all its orders, and extract them all, with the scattered light between the orders subtracted, into a new file with one row per order">Echelle orders…</button>
         </div>
         <div class="rect-box" id="exRectBox" hidden>
           <div class="field-row">
@@ -1553,6 +1554,49 @@
       <div class="pub-wrap ap-wrap"><canvas class="ap-curve" id="apCurve" aria-label="S/N against the aperture's half-width"></canvas><button class="pub-btn on-canvas" id="apCurvePub" type="button" title="Publication plot: open the S/N against the aperture's half-width in the Publication plot window" aria-label="Publication plot of the S/N curve"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13"/><path d="M1.5 5h1.6M1.5 9h1.6M5 14.5v-1.6M9 14.5v-1.6M4 11l2.5-4 2.5 2.5 3-5"/></svg></button></div>
       <p class="panel-note mono ap-info" id="apInfo"></p>
       <p class="panel-hint">Drag the green aperture edges or the blue sky band edges to move them. The profile is the median of the columns at each distance from the trace; the S/N is a typical column's, from the gain and read noise (or the frame's variance image).</p>
+    </div>
+  </dialog>
+
+  <dialog id="echDialog" class="header-dialog ech-dialog" data-floating aria-labelledby="echTitle">
+    <form method="dialog" class="dialog-head">
+      <h2 id="echTitle">Echelle orders</h2>
+      <span class="dialog-sub" id="echSub"></span>
+      <span class="dialog-spacer"></span>
+      <button class="btn icon" value="close" aria-label="Close" title="Close (Esc)">✕</button>
+    </form>
+    <div class="ap-body">
+      <div class="field-row ap-controls">
+        <label class="field narrow-field" title="An order is found where it stands this many times the noise above the gaps either side (lower it for faint orders; raise it if dust or a bad column is taken for an order)"><span>Detection σ</span><input type="number" id="echSigma" min="2" step="1" value="8"></label>
+        <label class="field narrow-field" title="The polynomial order of each trace along the dispersion">
+          <span>Trace order</span>
+          <select id="echOrder"><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option></select>
+        </label>
+        <label class="field narrow-field" title="Trace from this column (1 = the first; empty for the first). Leave out a bad strip at the frame's edge"><span>From column</span><input type="number" id="echCol0" min="1" step="1" placeholder="first"></label>
+        <label class="field narrow-field" title="Trace to this column (empty for the last)"><span>to</span><input type="number" id="echCol1" min="1" step="1" placeholder="last"></label>
+        <label class="check" title="Fit the traces of all the orders together: the tilt and curvature change smoothly from order to order, so the bright orders carry them to the faint ones, and stray points are left out"><input type="checkbox" id="echGlobal" checked><span>Fit the orders together</span></label>
+        <span class="dialog-spacer"></span>
+        <button class="btn small primary" id="echFind" type="button" title="Find the orders in the middle of the frame (and toward the ends, for orders faint in the middle) and trace them across it">Find orders</button>
+      </div>
+      <div class="table-wrap cal-table-wrap ech-table-wrap">
+        <table class="cal-table" id="echTable">
+          <thead><tr><th scope="col">Order</th><th scope="col">Row (middle)</th><th scope="col">FWHM</th><th scope="col">Aperture</th><th scope="col">Points used</th><th scope="col">Columns traced</th><th scope="col">rms px</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="field-row ap-controls">
+        <label class="field narrow-field" title="The aperture: this many half widths at half maximum either side of the trace (1 = the FWHM; never past halfway to the next order)"><span>Aperture × HWHM</span><input type="number" id="echScale" min="0.3" step="0.05" value="1.25"></label>
+        <label class="field narrow-field" title="Sum: add the aperture's pixels. Optimal: weight them by the order's profile (Horne 1986), which lowers the noise of faint orders and rejects cosmic rays">
+          <span>Method</span>
+          <select id="echMethod"><option value="sum">Sum</option><option value="optimal">Optimal</option></select>
+        </label>
+        <label class="check" title="Model the light between the orders (the median of each gap, joined across the orders and smoothed along them) and subtract it before extracting"><input type="checkbox" id="echScat" checked><span>Subtract scattered light</span></label>
+        <label class="check" title="Mark the centers measured along each order (red: left out of the fit)"><input type="checkbox" id="echPoints"><span>Show traced points</span></label>
+        <span class="dialog-spacer"></span>
+        <button class="btn small" id="echClear" type="button" title="Take the orders off the frame">Clear</button>
+        <button class="btn small primary" id="echExtract" type="button" title="Extract every order into a new file, one row per order (FLUX and ERROR), and open it">Extract orders</button>
+      </div>
+      <p class="panel-note mono ap-info" id="echInfo"></p>
+      <p class="panel-hint">The orders should run along the rows (turn the frame if they run up and down). Gain, read noise and bias for the errors come from the Extraction section. Orders are numbered from the bottom of the frame; true order numbers come with the wavelength calibration.</p>
     </div>
   </dialog>
 

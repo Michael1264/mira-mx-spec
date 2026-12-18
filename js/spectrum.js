@@ -250,7 +250,7 @@ export function findSpectra(fits) {
           const len = fluxCol.isVar ? (table.cell(r, pickArrays.flux)?.length ?? 0) : fluxCol.repeat;
           ones.push({
             hdu: hdu.index, id: `h${hdu.index}:t${r}`, kind: 'table-row', index: r, length: len, columns: pickArrays, axis,
-            label: `${hduLabel(hdu)} · row ${r + 1}, ${len} points`,
+            label: `${hduLabel(hdu)} · ${hdu.name === 'ORDERS' ? 'order' : 'row'} ${r + 1}, ${len} points`,
           });
         }
       } else if (scalars.length >= 1) {
@@ -392,7 +392,7 @@ export function readSpectrum(fits, src, fileName = '') {
   let waveUnit = wcol ? normalizeUnit(wcol.unit) : 'pixel';
   if (wcol && /^log/i.test(wcol.name)) { wave = wave.map((v) => 10 ** v); waveUnit = waveUnit && !/log|dex/i.test(waveUnit) ? waveUnit : 'Å'; }
   if (wcol && !waveUnit) waveUnit = 'Å';
-  const suffix = src.kind === 'table-row' ? ` [row ${src.index + 1}]` : '';
+  const suffix = src.kind === 'table-row' ? ` [${hdu.name === 'ORDERS' ? 'order' : 'row'} ${src.index + 1}]` : '';
   return {
     name: nameBase + suffix, wave, flux, error,
     waveUnit, waveLabel: wcol ? quantityFor(wcol.name.toUpperCase().startsWith('FREQ') ? 'FREQ' : '', waveUnit) : 'Pixel',

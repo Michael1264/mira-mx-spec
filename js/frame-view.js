@@ -33,6 +33,11 @@ export class FrameView {
      * @type {{center: Float64Array, lower: number, upper: number, skyInner?: number, skyOuter?: number, points?: {d: number, c: number, used: boolean}[]}|null}
      */
     this.overlay = null;
+    /**
+     * Echelle orders (Echelle orders…): each order's trace and aperture, numbered from the bottom.
+     * @type {{orders: {center: Float64Array, lower: number, upper: number, points?: {d: number, c: number, used: boolean}[]}[]}|null}
+     */
+    this.echelle = null;
     /** How the values become colors: scale limits (computeLimits' modes), stretch, color map, inverted. */
     this.display = { scale: 'zscale', stretch: 'linear', colormap: 'gray', invert: false, boost: false, contrast: 1, brightness: 0 };
     /** Left-drag changes the contrast and brightness too (the right button always does). */
@@ -163,6 +168,12 @@ export class FrameView {
 
   setOverlay(ov) {
     this.overlay = ov;
+    this.draw();
+  }
+
+  /** Show echelle orders on the frame (null: none). */
+  setEchelle(ech) {
+    this.echelle = ech;
     this.draw();
   }
 
@@ -298,6 +309,7 @@ export class FrameView {
       ctx.drawImage(this.image, s0, 0, s1 - s0, this.nSpat, px(s0), a.y, px(s1) - px(s0), a.h);
     }
 
+    if (this.echelle) this._drawEchelle(a, from, to);
     if (this.overlay) this._drawOverlay(a, from, to);
     else if (this.aperture) {
       const rowY = (s) => a.y + a.h - (s / this.nSpat) * a.h;
@@ -466,6 +478,54 @@ FrameView.prototype._drawOverlay = function (a, from, to) {
     ctx.strokeStyle = p.used ? green : css('--error', '#ff7a7a');
     ctx.beginPath(); ctx.moveTo(x - 3, y); ctx.lineTo(x + 3, y); ctx.moveTo(x, y - 3); ctx.lineTo(x, y + 3); ctx.stroke();
   }
+  ctx.restore();
+};
+
+FrameView.prototype._drawEchelle = function (a, from, to) {
+  const { ctx } = this;
+  const nS = this.nSpat;
+  const X = (d) => a.x + ((d + 0.5 - from) / (to - from)) * a.w;
+  const Y = (s) => a.y + a.h - ((s + 0.5) / nS) * a.h;
+  const css = (n, f) => getComputedStyle(document.documentElement).getPropertyValue(n).trim() || f;
+  const d0 = Math.max(0, Math.floor(from - 1)), d1 = Math.min(this.nDisp - 1, Math.ceil(to + 1));
+  const step = Math.max(1, Math.floor((d1 - d0) / 300));
+  const color = css('--echelle', '#ffb347'), bad = css('--error', '#ff7a7a');
+  const path = (c, off) => {
+    ctx.beginPath();
+    for (let d = d0; d <= d1; d += step) ctx.lineTo(X(d), Y(c[d] + off));
+    ctx.lineTo(X(d1), Y(c[d1] + off));
+  };
+  ctx.save();
+  ctx.beginPath(); ctx.rect(a.x, a.y, a.w, a.h); ctx.clip();
+  ctx.lineWidth = 1;
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.textBaseline = 'middle';
+  this.echelle.orders.forEach((o, i) => {
+    // Aperture edges solid and faint, the trace fainter still: many orders close together stay readable
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = 0.7;
+    path(o.center, -o.lower); ctx.stroke();
+    path(o.center, o.upper); ctx.stroke();
+    ctx.globalAlpha = 0.35;
+    path(o.center, 0); ctx.stroke();
+    ctx.globalAlpha = 1;
+    if (this.echelle.points !== false) {
+      for (const p of o.points ?? []) {
+        if (p.d < from - 1 || p.d > to + 1) continue;
+        const x = X(p.d), y = Y(p.c);
+        ctx.strokeStyle = p.used ? color : bad;
+        ctx.beginPath(); ctx.moveTo(x - 2.5, y); ctx.lineTo(x + 2.5, y); ctx.moveTo(x, y - 2.5); ctx.lineTo(x, y + 2.5); ctx.stroke();
+      }
+    }
+    // The order's number at the left of the view
+    const dl = Math.max(d0, Math.min(d1, Math.round(from + 2)));
+    const label = String(o.label ?? i + 1);
+    const tx = X(dl) + 3, ty = Y(o.center[dl]);
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    ctx.fillRect(tx - 2, ty - 7, ctx.measureText(label).width + 4, 14);
+    ctx.fillStyle = color;
+    ctx.fillText(label, tx, ty);
+  });
   ctx.restore();
 };
 
