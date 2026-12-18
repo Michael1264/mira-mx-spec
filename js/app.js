@@ -102,6 +102,7 @@ import { initBatchPanel } from './batch-panel.js';
 import { initScriptPanel } from './script-panel.js';
 import { initCalibrationDialog } from './calibration-panel.js';
 import { itemFromSpectrum } from './batch.js';
+import { initSpecTools } from './spectools-panel.js';
 
 const $ = (id) => /** @type {any} */ (document.getElementById(id));
 
@@ -210,6 +211,9 @@ const state = {
   /** Where the current spectrum sits in the Spectra list, among the overlays (0 = first). */
   currentAt: 0,
 };
+
+/** FLUX CALIBRATION, TELLURIC CORRECTION, COMBINE SPECTRA and RADIAL VELOCITY (spectools-panel.js), set up at the end. */
+let specTools = null;
 
 // ---------------------------------------------------------------------------
 // Status line and number formatting
@@ -750,7 +754,7 @@ function showNothing() {
   frameView.setFrame(null);
   els.stage.classList.remove('with-frame');
   els.framePane.hidden = true;
-  for (const p of [$('cubePanel'), $('framePanel'), els.infoPanel, els.extractPanel, $('calibFrameBox'), $('pmPanel'), els.crPanel, els.arithPanel, els.calPanel, els.smoothPanel, els.centroidPanel, els.contPanel, els.linePanel, els.displayPanel, els.overlayPanel, els.printPanel, $('kwplotPanel'), $('statsPanel'), $('inspectPanel')]) p.hidden = true;
+  for (const p of [$('cubePanel'), $('framePanel'), els.infoPanel, els.extractPanel, $('calibFrameBox'), $('pmPanel'), els.crPanel, els.arithPanel, els.calPanel, els.smoothPanel, els.centroidPanel, els.contPanel, els.linePanel, els.displayPanel, els.overlayPanel, els.printPanel, $('kwplotPanel'), $('statsPanel'), $('inspectPanel'), $('fluxPanel'), $('tellPanel'), $('specCombinePanel'), $('rvPanel')]) p.hidden = true;
   $('cubeFrom').value = $('cubeTo').value = '';
   els.extractBtn.disabled = true;
   lastOverlay = null;
@@ -885,7 +889,7 @@ function setToolsEnabled(on) {
 }
 
 function showPanels() {
-  for (const p of [els.smoothPanel, els.centroidPanel, els.contPanel, els.linePanel, els.displayPanel, els.overlayPanel, els.printPanel, $('kwplotPanel'), $('statsPanel')]) p.hidden = false;
+  for (const p of [els.smoothPanel, els.centroidPanel, els.contPanel, els.linePanel, els.displayPanel, els.overlayPanel, els.printPanel, $('kwplotPanel'), $('statsPanel'), $('fluxPanel'), $('tellPanel'), $('specCombinePanel'), $('rvPanel')]) p.hidden = false;
   setToolsEnabled(true);
   updateCursorCard();
 }
@@ -2476,7 +2480,7 @@ document.addEventListener('change', (e) => {
 // Overlays
 
 function renderLayerList() {
-  queueMicrotask(() => { fillKwControls(); drawKw(); });
+  queueMicrotask(() => { fillKwControls(); drawKw(); specTools?.update(); });
   const scrolled = els.layerList.scrollTop; // keep a long list where it was
   els.layerList.innerHTML = '';
   const list = spectraList();
@@ -7249,6 +7253,16 @@ async function showBatchResult(bytes, name) {
   return Math.max(0, shownSpectra().length - 1);
 }
 const offerBatchFile = async (name, blob) => { const ok = await download(blob, name); return { ok: ok ? true : null, message: els.status.textContent }; };
+specTools = initSpecTools({
+  spectra: () => shownSpectra().map((e) => ({ name: e.name, file: e.key === CURRENT ? (state.source ? state.fileName : '') : e.key.origin?.fileName ?? '', spectrum: e.spectrum, current: e.key === CURRENT, visible: e.key === CURRENT || e.key.visible !== false })),
+  add: async (bytes, name, current) => {
+    const at = await showBatchResult(bytes, name);
+    const e = spectraList()[at];
+    if (current && e && e !== CURRENT) makeCurrent(e);
+  },
+  viewRange: () => (state.spectrum ? { x0: plot.view.x0, x1: plot.view.x1 } : null),
+  setStatus,
+});
 const scriptPanel = initScriptPanel({ openSpectra: batchSources, open: showBatchResult, offerFile: offerBatchFile, setStatus });
 const batchPanel = initBatchPanel({ openSpectra: batchSources, open: showBatchResult, offerFile: offerBatchFile, openScript: (text, name) => scriptPanel.show(text, name), setStatus });
 $('batchOpen').addEventListener('click', () => batchPanel.open());
