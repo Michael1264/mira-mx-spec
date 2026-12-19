@@ -1982,6 +1982,8 @@ function removeRegionAt(x) {
  */
 /** @type {LineRow[]} */
 let lineRows = [];
+/** The row clicked in the Line measurements card, which Refit fits again (null: the latest line). */
+let selectedRow = null;
 let lineBatch = 0; // (the lines of one drag, the current spectrum's and, with Apply to all spectra, the others', share a batch)
 /** Measurements made since the card was last copied or saved (asked about when leaving the page). */
 let linesUnsaved = false;
@@ -2063,6 +2065,7 @@ async function measure(x0, x1) {
   const row = measureRow(s, c, x0, x1, isNormalized());
   if (!row) { setStatus('Too few points in that range: drag across more of the line', true); return; }
   row.batch = ++lineBatch;
+  selectedRow = null; // (a new line is the one selected)
   lineRows.push(row);
   linesUnsaved = true;
   // Measure all spectra: the same range in each visible overlay, with a continuum through the same regions if any
@@ -2137,6 +2140,7 @@ function renderLines() {
   tb.innerHTML = '';
   const cur = state.spectrum?.name;
   const short = shortNamer([...new Set(lineRows.map((r) => r.spectrum))]);
+  const sel = selectedLineRow();
   lineRows.forEach((r, k) => {
     // Each line keeps the model it was measured with; Fitting Model applies to the next lines and the latest one
     const model = r.model ?? settings.lineModel;
@@ -2146,8 +2150,8 @@ function renderLines() {
     const kind = document.createElement('td'); kind.textContent = m.kind === 'absorption' ? 'Abs' : 'Em'; kind.title = m.kind;
     const spec = document.createElement('td'); spec.className = 'spec-col'; spec.textContent = short(r.spectrum); spec.title = r.spectrum;
     if (r.spectrum !== cur) tr.className = 'other';
-    else if (k === lineRows.length - 1) tr.className = 'latest';
-    tr.title = `${r.spectrum}\n${m.kind}, ${fmt(m.x0)} – ${fmt(m.x1)}${r.waveUnit !== 'pixel' ? ` ${r.waveUnit}` : ''}${Number.isFinite(r.rest) ? `\nRest λ ${fmt(r.rest)}${r.z ? `, velocity relative to z = ${r.z}` : ''}${Number.isFinite(r.bc) ? `, barycentric (${signed(r.bc)} km/s added)` : ''}` : ''}${g ? `\n${modelName(model)} fit${r.hasErrors ? `: χ²ᵣ ${fmt(g.chi2r)}` : ''}${g.notes.length ? `\n${g.notes.join('\n')}` : ''}` : model !== 'none' ? `\nThe ${modelName(model)} fit did not converge: direct values shown` : ''}${Number.isFinite(m.noise) ? `\nDirect errors estimated from the scatter of the data (noise ${fmt(m.noise)} per point)` : ''}${widthsText(m, r.waveUnit)}\nClick to show it`;
+    else if (r === sel) tr.className = 'latest';
+    tr.title = `${r.spectrum}\n${m.kind}, ${fmt(m.x0)} – ${fmt(m.x1)}${r.waveUnit !== 'pixel' ? ` ${r.waveUnit}` : ''}${Number.isFinite(r.rest) ? `\nRest λ ${fmt(r.rest)}${r.z ? `, velocity relative to z = ${r.z}` : ''}${Number.isFinite(r.bc) ? `, barycentric (${signed(r.bc)} km/s added)` : ''}` : ''}${g ? `\n${modelName(model)} fit${r.hasErrors ? `: χ²ᵣ ${fmt(g.chi2r)}` : ''}${g.notes.length ? `\n${g.notes.join('\n')}` : ''}` : model !== 'none' ? `\nThe ${modelName(model)} fit did not converge: direct values shown` : ''}${Number.isFinite(m.noise) ? `\nDirect errors estimated from the scatter of the data (noise ${fmt(m.noise)} per point)` : ''}${widthsText(m, r.waveUnit)}\nClick to select it (for Refit) and show it`;
     const cell = ([v, e]) => { const td = document.createElement('td'); td.textContent = v; if (e) { const sm = document.createElement('small'); sm.textContent = e; td.append(sm); } return td; };
     const center = g ? g.center : m.center;
     const v0 = Number.isFinite(r.rest) ? velocity(center, r.rest, r.z) : NaN;
@@ -2177,9 +2181,15 @@ function renderLines() {
     tr.append(fitTd);
     const del = document.createElement('button');
     del.className = 'btn icon remove-x'; del.type = 'button'; del.textContent = '×'; del.title = 'Delete this fit (row)'; del.setAttribute('aria-label', `Delete the fit of the line at ${fmt(center)}`);
-    del.addEventListener('click', (e) => { e.stopPropagation(); lineRows.splice(k, 1); renderLines(); updatePlotExtras(); });
+    del.addEventListener('click', (e) => { e.stopPropagation(); lineRows.splice(k, 1); if (selectedRow === r) selectedRow = null; renderLines(); updatePlotExtras(); });
     const c6 = document.createElement('td'); c6.append(del); tr.append(c6);
     tr.addEventListener('click', () => {
+      // Select it (for Refit), and show it
+      if (selectedRow !== r) {
+        selectedRow = r;
+        for (const row of tb.rows) row.classList.remove('latest');
+        if (!tr.classList.contains('other')) tr.classList.add('latest');
+      }
       if (r.spectrum !== cur) return;
       const w = m.x1 - m.x0;
       plot.showRange(m.x0 - w, m.x1 + w);
@@ -2226,35 +2236,58 @@ function renderLines() {
   els.lineInfo.textContent = info.join('\n');
 }
 
-// A new Fitting Model applies to the lines measured next, and fits the latest line (with the lines of the other
-// spectra measured in the same drag) again: a new row with that model, so the fits can be compared and the ones not
-// wanted deleted with their ×. A model it already has a row for is not added again.
+// Refit (LINE MEASUREMENT): fit the selected line (clicked in the card; the latest line until one is), or all lines,
+// again with the Fitting Model. Each new fit is a new row just below the rows of the same measurement, so the fits can
+// be compared and the ones not wanted deleted with their ×; a model a measurement already has a row for is not added
+// again. With Refit on model change ticked, choosing a model refits at once; else it applies to the lines measured next.
+/** The row selected in the Line measurements card: the latest line unless another was clicked. */
+function selectedLineRow() { return lineRows.includes(selectedRow) ? selectedRow : lineRows.at(-1) ?? null; }
+function refitLines(scope = settings.lineRefitScope) {
+  const model = settings.lineModel;
+  if (!lineRows.length) { setStatus('Measure a line first: drag across it with Lines on', true); return; }
+  if (model === 'none') { setStatus('Choose a Fitting Model to refit with', true); return; }
+  const sel = selectedLineRow();
+  // The measurements to refit: the selected one (with those of the other spectra measured in the same drag), or all
+  const ms = [];
+  for (const r of lineRows) {
+    if (scope !== 'all' && !(r.m === sel.m || (sel.batch != null && r.batch === sel.batch))) continue;
+    if (!ms.includes(r.m)) ms.push(r.m);
+  }
+  let added = 0, failed = 0, have = 0, newSel = null;
+  for (const m of ms) {
+    const rows = lineRows.filter((r) => r.m === m);
+    if (rows.some((r) => r.model === model)) { have++; if (scope !== 'all' && rows[0].spectrum === sel.spectrum) newSel ??= rows.find((r) => r.model === model); continue; }
+    const tpl = rows.at(-1);
+    // (three to five Gaussians are fitted only once chosen)
+    if (m.fitMore && !(model in (m.fits ?? {}))) m.fitMore(fitKeysFor(model));
+    const row = { ...tpl, model, curves: fitCurves(m) };
+    lineRows.splice(lineRows.indexOf(tpl) + 1, 0, row);
+    added++;
+    if (!fitOf(m, model)) failed++;
+    if (scope !== 'all' && tpl.spectrum === sel.spectrum) newSel = row;
+  }
+  if (newSel) selectedRow = newSel;
+  if (added) linesUnsaved = true;
+  renderLines();
+  updatePlotExtras();
+  const what = scope === 'all' ? `${added} line${added === 1 ? '' : 's'}` : 'the selected line';
+  if (!added) setStatus(`${scope === 'all' ? 'Every line' : 'The selected line'} already has a ${modelName(model)} fit`);
+  else {
+    const g = scope !== 'all' && newSel ? fitOf(newSel.m, model) : null;
+    setStatus(`Fitted ${what} again with ${modelName(model)}${g ? (g.components ? `: ${g.components.length} components at ${g.components.map((c) => fmt(c.center)).join(', ')}` : ` at ${fmt(g.center)}`) : ''}${failed ? ` (${failed} did not converge; direct values shown)` : ''}${have ? `; ${have} already had one` : ''}. The earlier fits are kept above (× deletes a row).`, failed > 0 && failed === added);
+  }
+}
 els.lineModel.addEventListener('change', () => {
   settings.lineModel = els.lineModel.value;
   saveSettings();
-  const last = lineRows.at(-1);
-  if (last && settings.lineModel !== 'none') {
-    const batch = lineRows.filter((r) => r === last || (last.batch != null && r.batch === last.batch));
-    // (one row for each spectrum of the drag, with the measurement's first row)
-    const firsts = [...new Map(batch.map((r) => [r.spectrum, r])).values()];
-    const have = new Set(batch.map((r) => `${r.spectrum}\u0000${r.model}`));
-    const added = [];
-    for (const r of firsts) {
-      if (have.has(`${r.spectrum}\u0000${settings.lineModel}`)) continue;
-      // (three to five Gaussians are fitted only once chosen)
-      if (r.m.fitMore && !(settings.lineModel in (r.m.fits ?? {}))) { r.m.fitMore(fitKeysFor()); r.curves = fitCurves(r.m); }
-      added.push({ ...r, model: settings.lineModel, curves: r.curves });
-    }
-    if (added.length) {
-      lineRows.push(...added.sort((a, b) => (a.spectrum === last.spectrum ? 1 : 0) - (b.spectrum === last.spectrum ? 1 : 0)));
-      linesUnsaved = true;
-      const nl = lineRows.at(-1), g = fitOf(nl.m);
-      setStatus(g ? `Latest line fitted again with ${modelName()}${g.components ? `: ${g.components.length} components at ${g.components.map((c) => fmt(c.center)).join(', ')}` : ` at ${fmt(g.center)}`}; the earlier fit is kept above it (× deletes a row)` : `The ${modelName()} fit of the latest line did not converge; direct values shown`, !g);
-    }
-  }
-  renderLines();
-  updatePlotExtras();
+  if (settings.lineRefitAuto && settings.lineModel !== 'none' && lineRows.length) refitLines();
+  else { renderLines(); updatePlotExtras(); }
 });
+$('lineRefitBtn').addEventListener('click', () => refitLines());
+$('lineRefitScope').value = settings.lineRefitScope;
+$('lineRefitScope').addEventListener('change', () => { settings.lineRefitScope = $('lineRefitScope').value; saveSettings(); });
+$('lineRefitAuto').checked = settings.lineRefitAuto;
+$('lineRefitAuto').addEventListener('change', () => { settings.lineRefitAuto = $('lineRefitAuto').checked; saveSettings(); });
 els.lineFold.addEventListener('click', () => { settings.lineCardCollapsed = !settings.lineCardCollapsed; saveSettings(); renderLines(); });
 /** The Line measurements card sits over the plot, or in the sidebar's Line measurement section. */
 const lineCardHome = { parent: els.lineCard.parentNode, next: els.lineCard.nextSibling };

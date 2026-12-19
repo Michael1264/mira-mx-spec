@@ -723,7 +723,7 @@
         <label class="check" title="Show the Line measurements card here in the sidebar, where its table scrolls sideways, instead of over the plot"><input type="checkbox" id="lineInSidebar"><span>Show output in the sidebar</span></label>
         <label class="check" id="lineMeasureAllField" title="Measure the same wavelength range in every spectrum shown (the current one and each visible overlay), one row each in the Line measurements card"><input type="checkbox" id="lineMeasureAll"><span>Apply to all spectra</span></label>
         <div class="field-row">
-          <label class="field grow" title="The profile fitted to the lines you measure next; choosing a model also fits the latest line again with it, in a new row of the card below the earlier fit, so fits can be compared (× on a row deletes it). Its values (with errors) are shown in the card and its curve drawn. None: the values measured directly from the data. Fit marked lines always fits one Gaussian per line, whatever the model.">
+          <label class="field grow" title="The profile fitted to the lines you measure next, and by Refit; with Refit on model change ticked, choosing a model also fits the selected line (or all lines) again with it, in a new row of the card below the earlier fit, so fits can be compared (× on a row deletes it). Its values (with errors) are shown in the card and its curve drawn. None: the values measured directly from the data. Fit marked lines always fits one Gaussian per line, whatever the model.">
             <span>Fitting Model</span>
             <select id="lineModel"></select>
           </label>
@@ -732,6 +732,14 @@
             <input type="number" id="lineRest" step="any" list="restLines" placeholder="none">
           </label>
           <datalist id="restLines"></datalist>
+        </div>
+        <div class="field-row refit-row">
+          <button class="btn small" id="lineRefitBtn" type="button" title="Fit the selected line, or all lines, again with the Fitting Model: each new fit is a new row below the earlier one, so they can be compared (× on a row deletes it)">Refit</button>
+          <select id="lineRefitScope" title="What Refit (and a change of model, with Refit on model change) fits again: the line selected in the Line measurements card (click its row; the latest line until you do), or every line measured" aria-label="Lines to refit">
+            <option value="selected">Selected line</option>
+            <option value="all">All lines</option>
+          </select>
+          <label class="check" title="Fit again at once when the Fitting Model is changed (the selected line, or all lines); untick to have a new model apply only to the lines measured next, until you click Refit"><input type="checkbox" id="lineRefitAuto"><span>Refit on model change</span></label>
         </div>
         <div class="field-row marked-fit-row">
           <button class="btn small" id="markedFitBtn" type="button" title="Fit every marked line in the part of the spectrum shown together, one Gaussian each (whatever the Fitting Model) on a straight-line baseline, in velocity relative to the redshift: Tied gives them one velocity and one width, so the strong lines pin down the weak ones ([N II] beside Hα, the [S II] doublet)">Fit marked lines</button>

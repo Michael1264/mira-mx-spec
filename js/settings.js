@@ -86,6 +86,9 @@ export const SCHEMA = {
   contLow: [number(0.5, 10), 2],
   contHigh: [number(0.5, 10), 3],
   lineModel: [oneOf(Object.keys(FIT_MODELS)), 'gaussian'],
+  // Refit (LINE MEASUREMENT): the selected line or all lines, and whether choosing a model refits at once
+  lineRefitScope: [oneOf(['selected', 'all']), 'selected'],
+  lineRefitAuto: [bool(), true],
   statsOver: [oneOf(['view', 'all']), 'view'],
   // The spectra's Plot style (null: from Draw as and Error band, as before December 2026), White background of PNG,
   // SVG and Copy plot, and the Publication plot window's look (null: its defaults)

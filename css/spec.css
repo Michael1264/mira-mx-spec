@@ -1104,3 +1104,7 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 #linePanel .marked-fit-row .check { height: auto; margin: 0; font-size: 11px; }
 /* (Edit lines… under the Mark lines list, past the Redshift z box) */
 #linePanel .edit-lines-row { margin-top: 2px; padding-left: 100px; }
+/* Refit · Selected line / All lines · Refit on model change */
+#linePanel .refit-row { align-items: center; flex-wrap: wrap; row-gap: 4px; }
+#linePanel .refit-row select { width: auto; font-size: 11px; padding: 2px 4px; }
+#linePanel .refit-row .check { height: auto; margin: 0; font-size: 11px; }
