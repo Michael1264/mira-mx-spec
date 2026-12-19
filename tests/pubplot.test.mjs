@@ -61,3 +61,43 @@ test('Normalize divides each group by its spectrum median, before the offset', (
   assert.deepEqual(s[2].yerr, [0.1, 0.1, 0.1]);
   assert.equal(autoOffset(sp, { normalize: true }), 1.1);
 });
+
+import { fitLegend, PUB_LEGEND_SIZES } from '../js/pubplot.js';
+
+test('Legend (pt): a legend larger than half the plot is drawn smaller, or left out', () => {
+  // the rule: at most half the plot box's width and height; smaller in steps down to 0.7 of the size (never under 5 pt)
+  const box = (rows, chars) => (ls) => ({ w: ls * (3 + chars * 0.5), h: ls * 1.4 * rows });
+  const fits = fitLegend(box(2, 10), 8, 200, 150);
+  assert.deepEqual([fits.size, fits.shrunk, fits.hidden], [8, false, false]);
+  const shrunk = fitLegend(box(8, 10), 8, 200, 150);        // 8 rows at 8 pt: 89.6 pt tall, over 75
+  assert.ok(shrunk.shrunk && !shrunk.hidden && shrunk.size < 8 && shrunk.size >= 5.6 && shrunk.h <= 75, JSON.stringify(shrunk));
+  const hidden = fitLegend(box(30, 10), 8, 200, 150);
+  assert.ok(hidden.hidden && hidden.size >= 5.6 - 1e-9);
+  assert.equal(fitLegend(box(30, 10), 6, 200, 150).size, 5, 'never under 5 pt');
+  assert.ok(fitLegend(box(2, 200), 8, 200, 150).hidden, 'too wide: left out');
+  assert.equal(PUB_LEGEND_SIZES[0], 'auto');
+  assert.equal(PUB_DEFAULTS.legendSize, 'auto');
+  // in the plot: the text measures with the lettering's size
+  const draw = (n, o = {}) => {
+    const calls = [];
+    const ctx = new Proxy({ font: '9px serif' }, {
+      get: (t, k) => (k in t ? t[k] : k === 'measureText' ? (s) => ({ width: String(s).length * 0.55 * Number(/([\d.]+)px/.exec(t.font)?.[1] ?? 9) }) : (...a) => { calls.push([k, ...a]); }),
+      set: (t, k, v) => { t[k] = v; return true; },
+    });
+    const series = [...Array(n)].map((_, k) => ({ name: `Comparison star C${k + 1}`, x: [0, 1, 2], y: [k, k + 1, k] }));
+    const r = drawPubPlot(ctx, { series }, { ...PUB_DEFAULTS, legend: 'ur', ...o }, 252, 187.2);
+    return { r, names: calls.filter((c) => c[0] === 'fillText').map((c) => c[1]) };
+  };
+  const two = draw(2);
+  assert.deepEqual([two.r.legend.hidden, two.r.legend.shrunk], [false, false]);
+  assert.ok(Math.abs(two.r.legend.size - PUB_DEFAULTS.fontSize * 0.9) < 1e-9, 'Auto: 0.9 of the lettering');
+  assert.ok(two.names.includes('Comparison star C2'));
+  const many = draw(30);
+  assert.ok(many.r.legend.hidden && many.r.legend.count === 30);
+  assert.ok(!many.names.includes('Comparison star C1'), 'a legend that does not fit is not drawn');
+  const small = draw(4, { legendSize: 6 });
+  assert.equal(small.r.legend.asked, 6);
+  assert.ok(!small.r.legend.hidden && small.r.legend.size <= 6);
+  assert.equal(draw(4, { legend: 'off' }).r.legend, null);
+  assert.equal(draw(4, { legend: 'beside' }).r.legend, null, 'names beside the spectra: no legend box');
+});

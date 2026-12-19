@@ -12,7 +12,7 @@
 import { SMOOTHERS } from './smooth.js';
 import { LINE_STYLES, SPECTRUM_STYLE_DEFAULT } from './plot.js';
 import { normalizeStyle } from './plot-style.js';
-import { PUB_DEFAULTS } from './pubplot.js';
+import { PUB_DEFAULTS, PUB_LEGEND_SIZES } from './pubplot.js';
 import { normalizeColor, DEFAULT_CURSOR_COLOR } from './cursor.js';
 import { SEARCH_BOXES, CENTROID_METHODS, CENTROID_DETECT } from './centroid.js';
 import { FIT_MODELS } from './profiles.js';
@@ -91,7 +91,7 @@ export const SCHEMA = {
   // SVG and Copy plot, and the Publication plot window's look (null: its defaults)
   plotStyle: [{ check: (v) => (v === null ? null : v && typeof v === 'object' && !Array.isArray(v) ? normalizeStyle(v, SPECTRUM_STYLE_DEFAULT) : undefined), describe: 'a plot style' }, null],
   graphWhite: [bool(), false],
-  pubplot: [{ check: (v) => (v === null ? null : v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(PUB_DEFAULTS).map(([k, d]) => [k, typeof v[k] === typeof d ? v[k] : d])) : undefined), describe: 'the look of a publication plot' }, null],
+  pubplot: [{ check: (v) => (v === null ? null : v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(PUB_DEFAULTS).map(([k, d]) => [k, k === 'legendSize' ? (PUB_LEGEND_SIZES.includes(v[k]) ? v[k] : d) : typeof v[k] === typeof d ? v[k] : d])) : undefined), describe: 'the look of a publication plot' }, null],
   axisKind: [oneOf(['', 'wave', 'freq', 'wavenumber', 'energy', 'vrad', 'vopt', 'velo', 'z']), ''],
   axisUnit: [{ check: (v) => (typeof v === 'string' && v.length <= 8 ? v : undefined), describe: 'a unit' }, ''],
   axisRest: [number(0, 1e12), 0],

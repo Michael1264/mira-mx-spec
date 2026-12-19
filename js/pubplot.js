@@ -61,8 +61,27 @@ export const PUB_COLORS = ['#000000', '#0072b2', '#d55e00', '#009e73', '#cc79a7'
 /** The look a publication plot starts with (kept with the settings). */
 export const PUB_DEFAULTS = {
   size: 'single', w: 3.5, h: 2.6, font: 'serif', fontSize: 9, lineWidth: 0.8, markerSize: 2.5,
-  ticks: 'in', minor: true, mirror: true, grid: false, legend: 'ur', dpi: 600, colors: 'color',
+  ticks: 'in', minor: true, mirror: true, grid: false, legend: 'ur', legendSize: 'auto', dpi: 600, colors: 'color',
 };
+/** The legend's lettering (and the names beside the spectra): Auto (a little smaller than the plot's, 0.9 of it) or a size in points. */
+export const PUB_LEGEND_SIZES = ['auto', 5, 6, 7, 8, 9, 10, 11, 12, 14];
+/** The legend may take at most this share of the plot box's width and height; a larger one is drawn smaller, down to
+ *  PUB_LEGEND_SHRINK of its size (and never under 5 pt), or else not at all, so it never hides the data. */
+export const PUB_LEGEND_ROOM = 0.5, PUB_LEGEND_SHRINK = 0.7;
+
+/**
+ * The legend's size for the plot box: { size, w, h } at the lettering asked for (or Auto), made smaller in steps when
+ * it is wider or taller than PUB_LEGEND_ROOM of the box; hidden: true when it still doesn't fit.
+ * @param {(size: number) => {w: number, h: number}} measure  the legend box at a lettering size
+ */
+export function fitLegend(measure, asked, plotW, plotH) {
+  const floor = Math.max(5, asked * PUB_LEGEND_SHRINK);
+  for (let size = asked; ; size = Math.max(floor, size * 0.92)) {
+    const { w, h } = measure(size);
+    if (w <= plotW * PUB_LEGEND_ROOM && h <= plotH * PUB_LEGEND_ROOM) return { size, w, h, asked, shrunk: size < asked - 1e-9, hidden: false };
+    if (size <= floor) return { size, w, h, asked, shrunk: false, hidden: true };
+  }
+}
 
 /** TeX names for Greek letters and the symbols astronomers use, as \\alpha or \\odot in a label. */
 export const PUB_SYMBOLS = {
@@ -270,12 +289,15 @@ function drawRich(ctx, text, x, y, { size, family, align = 'left', baseline = 'a
  * @param {{title?: string, xLabel?: string, yLabel?: string, xMin?: number|null, xMax?: number|null, yMin?: number|null,
  *          yMax?: number|null, logX?: boolean, logY?: boolean, font: string, fontSize: number, lineWidth: number,
  *          markerSize: number, ticks: 'in'|'out', minor: boolean, mirror: boolean, grid: boolean, legend: string,
- *          styles?: string[], colors?: string[], names?: string[]}} o
- * @returns {{plot: {x: number, y: number, w: number, h: number}}}  where the axes are
+ *          styles?: string[], colors?: string[], names?: string[], legendSize?: 'auto'|number}} o
+ * @returns {{plot: {x: number, y: number, w: number, h: number}, legend: null|{size: number, asked: number, shrunk: boolean, hidden: boolean, count: number}}}
+ *          where the axes are, and the legend box as drawn (null without one): its lettering, made smaller to fit, or hidden
  */
 export function drawPubPlot(ctx, spec, o, W, H) {
   const family = (PUB_FONTS[o.font] ?? PUB_FONTS.serif).css;
   const fs = o.fontSize, lw = o.lineWidth;
+  // The legend's lettering (Legend (pt); Auto: 0.9 of the plot's), also used for the names beside the spectra
+  const lsAsked = o.legendSize !== 'auto' && Number.isFinite(Number(o.legendSize)) && Number(o.legendSize) > 0 ? Number(o.legendSize) : fs * 0.9;
   const mono = o.colors === 'mono';
   const series = stackSeries(spec, o).map((s, i) => ({
     ...s,
@@ -319,7 +341,7 @@ export function drawPubPlot(ctx, spec, o, W, H) {
   let right = Math.max(fs * 0.6, lastX / 2 + fs * 0.2);
   // Names beside the spectra: room on the right for the longest
   const beside = o.legend === 'beside' && series.length > 1 ? series.filter((s, i) => series.findIndex((t, j) => groupOf(t, j) === groupOf(s, i)) === i) : [];
-  if (beside.length) right = Math.max(right, fs * 0.5 + Math.max(...beside.map((s) => richWidth(ctx, parseRich(s.name), fs * 0.9, family))) + fs * 0.4);
+  if (beside.length) right = Math.max(right, fs * 0.5 + Math.max(...beside.map((s) => richWidth(ctx, parseRich(s.name), lsAsked, family))) + fs * 0.4);
   const plot = { x: left, y: top, w: Math.max(10, W - left - right), h: Math.max(10, H - top - bottom) };
   xt = pre(x0, x1, plot.w, o.logX, 5); yt = pre(y0, y1, plot.h, o.logY, 3);
   // The ticks at the plot's size can need wider labels (5 → 5.0): then the left margin widens to them
@@ -437,35 +459,47 @@ export function drawPubPlot(ctx, spec, o, W, H) {
       if (!tail.length) for (let i = s.x.length - 1; i >= 0 && !tail.length; i--) if (inX(s.x[i]) && Number.isFinite(s.y[i])) tail.push(s.y[i]);
       if (!tail.length) continue;
       tail.sort((p, q) => p - q);
-      let cy = Math.min(plot.y + plot.h - fs * 0.5, Math.max(plot.y + fs * 0.5, Y(tail[tail.length >> 1])));
+      const rh = lsAsked / 0.9;
+      let cy = Math.min(plot.y + plot.h - rh * 0.5, Math.max(plot.y + rh * 0.5, Y(tail[tail.length >> 1])));
       // Apart from the names already placed
-      for (const p of placed.sort((a, b) => a - b)) if (Math.abs(cy - p) < fs) cy = p + (cy >= p ? fs : -fs);
+      for (const p of placed.sort((a, b) => a - b)) if (Math.abs(cy - p) < rh) cy = p + (cy >= p ? rh : -rh);
       placed.push(cy);
       ctx.fillStyle = s.color;
-      drawRich(ctx, s.name, plot.x + plot.w + fs * 0.4, cy, { size: fs * 0.9, family, baseline: 'middle' });
+      drawRich(ctx, s.name, plot.x + plot.w + fs * 0.4, cy, { size: lsAsked, family, baseline: 'middle' });
     }
   }
 
-  // Legend (with two or more series)
+  // Legend (with two or more series), its lettering ls: everything in it scales with ls (Auto: 0.9 of the plot's).
+  // A legend wider or taller than half the plot is drawn smaller to fit, or else left out (fitLegend).
+  let legend = null;
   if (o.legend !== 'off' && o.legend !== 'beside' && series.length > 1) {
-    const sw = fs * 1.8, rowH = fs * 1.25, pad = fs * 0.45;
-    const tw = Math.max(...series.map((s) => richWidth(ctx, parseRich(s.name), fs * 0.9, family)));
-    const bw = pad * 2 + sw + fs * 0.4 + tw, bh = pad * 2 + rowH * series.length - (rowH - fs);
+    const names = series.map((s) => parseRich(s.name));
+    const box = (ls) => {
+      const tw = Math.max(...names.map((n) => richWidth(ctx, n, ls, family)));
+      const sw = ls * 2, rowH = ls * 1.25 / 0.9, pad = ls * 0.5;
+      return { w: pad * 2 + sw + ls * 0.4 / 0.9 + tw, h: pad * 2 + rowH * (series.length - 1) + ls / 0.9 };
+    };
+    const fit = fitLegend(box, lsAsked, plot.w, plot.h);
+    legend = { size: fit.size, asked: lsAsked, shrunk: fit.shrunk, hidden: fit.hidden, count: series.length };
+    if (!fit.hidden) drawLegend(fit);
+  }
+  function drawLegend({ size: ls, w: bw, h: bh }) {
+    const sw = ls * 2, rowH = ls * 1.25 / 0.9, pad = ls * 0.5;
     const bx = o.legend === 'ul' || o.legend === 'll' ? plot.x + pad : plot.x + plot.w - bw - pad;
     const byy = o.legend === 'ul' || o.legend === 'ur' ? plot.y + pad : plot.y + plot.h - bh - pad;
     ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#000000'; ctx.lineWidth = lw * 0.6;
     ctx.fillRect(bx, byy, bw, bh); ctx.strokeRect(bx, byy, bw, bh);
     series.forEach((s, i) => {
-      const cy = byy + pad + fs / 2 + i * rowH;
+      const cy = byy + pad + ls / 0.9 / 2 + i * rowH;
       ctx.strokeStyle = s.color; ctx.fillStyle = s.color; ctx.lineWidth = lw;
       if (s.style !== 'points') { ctx.setLineDash(s.dash); ctx.beginPath(); ctx.moveTo(bx + pad, cy); ctx.lineTo(bx + pad + sw, cy); ctx.stroke(); ctx.setLineDash([]); }
       if (s.style === 'points' || s.style === 'both') drawMarkers(ctx, s.marker, [bx + pad + sw / 2, cy], o.markerSize / 2, lw, s.color);
       ctx.fillStyle = '#000000';
-      drawRich(ctx, s.name, bx + pad + sw + fs * 0.4, cy, { size: fs * 0.9, family, baseline: 'middle' });
+      drawRich(ctx, s.name, bx + pad + sw + ls * 0.4 / 0.9, cy, { size: ls, family, baseline: 'middle' });
     });
   }
   ctx.restore();
-  return { plot };
+  return { plot, legend };
 }
 
 /**

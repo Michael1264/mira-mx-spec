@@ -26,7 +26,7 @@ import { normalizeStyle, describeStyle, pubLook } from './plot-style.js';
 import { initPlotStyleDialog } from './plot-style-panel.js';
 import { SvgContext, svgDocument } from './svg-context.js';
 import { parseColor, onWhitePixel } from './theme-colors.js';
-import { drawPubPlot, pubCsv, pubGroups, autoOffset, groupMedians, PUB_SIZES, PUB_FONTS, PUB_STYLES, PUB_LEGEND, PUB_COLORS, PUB_MARKERS, PUB_MARKER_ORDER, PUB_COLOR_MODES, PUB_DEFAULTS } from './pubplot.js';
+import { drawPubPlot, pubCsv, pubGroups, autoOffset, groupMedians, PUB_SIZES, PUB_FONTS, PUB_STYLES, PUB_LEGEND, PUB_LEGEND_SIZES, PUB_COLORS, PUB_MARKERS, PUB_MARKER_ORDER, PUB_COLOR_MODES, PUB_DEFAULTS } from './pubplot.js';
 import { makeDialogsMovable } from './dialog-move.js';
 import { initListMaker } from './list-maker.js';
 import { initSkyPane } from './sky-pane.js';
@@ -5787,7 +5787,8 @@ function showPubStyle() {
   $('pubW').value = String(w); $('pubH').value = String(h);
   $('pubW').disabled = $('pubH').disabled = st.size !== 'custom';
   $('pubFont').value = st.font; $('pubFontSize').value = String(st.fontSize); $('pubTicks').value = st.ticks;
-  $('pubLine').value = String(st.lineWidth); $('pubMarker').value = String(st.markerSize); $('pubLegend').value = st.legend;
+  $('pubLine').value = String(st.lineWidth); $('pubMarker').value = String(st.markerSize); $('pubLegend').value = st.legend; $('pubLegendSize').value = String(st.legendSize);
+  $('pubLegendSize').disabled = st.legend === 'off';
   $('pubMinor').checked = st.minor; $('pubMirror').checked = st.mirror; $('pubGrid').checked = st.grid; $('pubDpi').value = String(st.dpi);
   $('pubColors').value = st.colors;
   if (pub.spec) renderPubSeries();
@@ -5831,8 +5832,18 @@ function drawPub() {
   const g = c.getContext('2d');
   const k = c.width / Wpt;
   g.setTransform(k, 0, 0, k, 0, 0);
-  drawPubPlot(g, pub.spec, pubOptions(), Wpt, Hpt);
-  $('pubSizeNote').textContent = `${w} × ${h} in, shown at ${Math.round((cssW / (w * 96)) * 100)}% of its printed size · lettering ${pub.style.fontSize} pt`;
+  const { legend } = drawPubPlot(g, pub.spec, pubOptions(), Wpt, Hpt);
+  $('pubSizeNote').textContent = `${w} × ${h} in, shown at ${Math.round((cssW / (w * 96)) * 100)}% of its printed size · lettering ${pub.style.fontSize} pt${pubLegendNote(legend)}`;
+  $('pubSizeNote').classList.toggle('warn', !!legend?.hidden);
+}
+
+/** What happened to a legend too large for the plot: drawn smaller to fit, or left out, and what to do about it. */
+function pubLegendNote(legend) {
+  const pt = (v) => `${Math.round(v * 10) / 10} pt`;
+  if (!legend) return '';
+  if (legend.hidden) return ` · Legend left out: its ${legend.count} entries take more than half the plot even at ${pt(Math.max(5, legend.asked * 0.7))}. Choose a smaller Legend (pt), shorten the series names, make the plot larger, put the names beside each spectrum, or turn the legend off`;
+  if (legend.shrunk) return ` · legend drawn at ${pt(legend.size)} (not ${pt(legend.asked)}) to fit in half the plot`;
+  return '';
 }
 
 function pubSvgText() {
@@ -5858,6 +5869,7 @@ const pubFileBase = () => (pub.spec?.file ?? 'plot').replace(/[^\w.-]+/g, '_');
   $('pubSize').replaceChildren(...Object.entries(PUB_SIZES).map(([v, p]) => new Option(p.label, v)));
   $('pubFont').replaceChildren(...Object.entries(PUB_FONTS).map(([v, p]) => new Option(p.label, v)));
   $('pubLegend').replaceChildren(...Object.entries(PUB_LEGEND).map(([v, t]) => new Option(t, v)));
+  $('pubLegendSize').replaceChildren(...PUB_LEGEND_SIZES.map((v) => new Option(v === 'auto' ? 'Auto' : String(v), String(v))));
   $('pubColors').replaceChildren(...Object.entries(PUB_COLOR_MODES).map(([v, t]) => new Option(t, v)));
   const text = (id, key) => $(id).addEventListener('input', () => { pub.o[key] = $(id).value; drawPub(); });
   text('pubTitleText', 'title'); text('pubXLabel', 'xLabel'); text('pubYLabel', 'yLabel');
@@ -5892,7 +5904,7 @@ const pubFileBase = () => (pub.spec?.file ?? 'plot').replace(/[^\w.-]+/g, '_');
   style('pubSize', 'size');
   style('pubW', 'w', (el) => Math.min(20, Math.max(1, parseFloat(el.value) || pub.style.w)));
   style('pubH', 'h', (el) => Math.min(20, Math.max(1, parseFloat(el.value) || pub.style.h)));
-  style('pubFont', 'font'); style('pubTicks', 'ticks'); style('pubLegend', 'legend'); style('pubColors', 'colors');
+  style('pubFont', 'font'); style('pubTicks', 'ticks'); style('pubLegend', 'legend'); style('pubLegendSize', 'legendSize', (el) => (el.value === 'auto' ? 'auto' : Number(el.value))); style('pubColors', 'colors');
   style('pubFontSize', 'fontSize', (el) => Number(el.value)); style('pubLine', 'lineWidth', (el) => Number(el.value));
   style('pubMarker', 'markerSize', (el) => Number(el.value)); style('pubDpi', 'dpi', (el) => Number(el.value));
   style('pubMinor', 'minor', (el) => el.checked); style('pubMirror', 'mirror', (el) => el.checked); style('pubGrid', 'grid', (el) => el.checked);
