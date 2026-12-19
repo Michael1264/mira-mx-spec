@@ -2447,8 +2447,8 @@ function markedFitCurves(s, curves) {
   const w0 = Math.min(...fit.lines.map((o) => o.center)) - 4 * Math.max(...fit.lines.map((o) => o.center * o.sigma / C_KMS));
   const w1 = Math.max(...fit.lines.map((o) => o.center)) + 4 * Math.max(...fit.lines.map((o) => o.center * o.sigma / C_KMS));
   const wave = Float64Array.from({ length: n }, (_, i) => w0 + ((w1 - w0) * i) / (n - 1));
-  curves.push({ wave, y: Float64Array.from(wave, (w) => fit.at(w)), color: cssVar('--line-fit', '#5fe0c8'), width: 1.6 });
-  if (fit.lines.length > 1) fit.lines.forEach((_, l) => curves.push({ wave, y: Float64Array.from(wave, (w) => fit.at(w, l)), color: cssVar('--line-fit', '#5fe0c8'), width: 1, dash: [3, 3] }));
+  curves.push({ wave, y: Float64Array.from(wave, (w) => fit.at(w)), color: cssVar('--marked-fit', '#c4a5ff'), width: 1.6 });
+  if (fit.lines.length > 1) fit.lines.forEach((_, l) => curves.push({ wave, y: Float64Array.from(wave, (w) => fit.at(w, l)), color: cssVar('--marked-fit', '#c4a5ff'), width: 1, dash: [3, 3] }));
 }
 
 $('markedFitBtn').addEventListener('click', runMarkedFit);

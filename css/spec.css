@@ -80,7 +80,7 @@
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* Step 4: mouse modes, continuum and line measurement */
-:root { --continuum: #ff6fb5; --region: #5fe08a; --line-fit: #5fe0c8; --line-span: #ffbe50; }
+:root { --continuum: #ff6fb5; --region: #5fe08a; --line-fit: #5fe0c8; --marked-fit: #c4a5ff; --line-span: #ffbe50; }
 .mode-switch { flex: 0 0 auto; }
 .mode-switch button { padding: 0 9px; }
 .mode-switch button:disabled { opacity: 0.45; cursor: default; }
@@ -603,7 +603,7 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
   --plot-legend-bg: rgba(255, 255, 255, 0.92); --plot-cursor: #2f5fb3; --plot-zoom-fill: rgba(47, 95, 179, 0.10);
   --plot-error: rgba(176, 110, 0, 0.18); --sky-band: rgba(47, 95, 179, 0.14);
   --mark: #1d8a78; --line-mark: #7a3fc0; --continuum: #c2306f; --centroid-mark: #2b8a3e;
-  --region: #2b8a3e; --line-fit: #1d8a78; --line-span: #b06e00;
+  --region: #2b8a3e; --line-fit: #1d8a78; --marked-fit: #6d28d9; --line-span: #b06e00;
   color-scheme: light;
 }
 :root[data-theme="light"] .btn.toggle[aria-pressed="true"] { color: #8a5300; background: rgba(214, 140, 20, 0.14); border-color: #d08a1a; }
