@@ -1121,6 +1121,25 @@ test('Fit marked lines: Hα and [N II] tied in velocity and width, or each on it
   assert.equal(fitMarkedLines(wave, flux, { lines: [lines[3]], z }).ok, false);
 });
 
+test('Fit marked lines: the Na D doublet over a wide view is not fitted as one broad line', () => {
+  // (samples/spectrum-bands.fits seen over 5800–6280 Å: started from a flat baseline, the fit used to end in one broad
+  // absorption between the two lines, the others in emission)
+  const file = path.join(root, 'samples', 'spectrum-bands.fits');
+  if (!fs.existsSync(file)) return; // run `npm run samples` to make it
+  const b = fs.readFileSync(file);
+  const fits = parseFITS(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
+  const s = readSpectrum(fits, findSpectra(fits)[0], 'spectrum-bands.fits');
+  const lines = [{ name: 'He I', rest: 5875.62 }, { name: 'Na D2', rest: 5889.95 }, { name: 'Na D1', rest: 5895.92 }];
+  for (const [w0, w1] of [[5800, 6255], [5800, 6283], [5800, 6299], [5855, 6035]]) {
+    const k0 = s.wave.findIndex((w) => w >= w0), k1 = s.wave.findLastIndex((w) => w <= w1);
+    for (const tied of [true, false]) {
+      const fit = fitMarkedLines(s.wave, s.flux, { lines, tied, k0, k1 });
+      assert.ok(fit.ok, fit.message);
+      for (const o of fit.lines.slice(1)) assert.ok(Math.abs(o.fwhm - 100) < 30 && Math.abs(o.v) < 10 && o.peak < -500, `${w0}–${w1} ${tied} ${o.name}: v ${o.v}, FWHM ${o.fwhm}, peak ${o.peak}`);
+    }
+  }
+});
+
 import { parseLinesCsv, linesCsv, makeLines, isShippedLines, SHIPPED_LINES, lineAngstrom } from '../js/line-editor.js';
 
 test('Edit lines: CSV read and written, units turned to Å, the shipped list recognized', () => {

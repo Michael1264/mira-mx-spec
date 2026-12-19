@@ -1982,6 +1982,7 @@ function removeRegionAt(x) {
  */
 /** @type {LineRow[]} */
 let lineRows = [];
+let lineBatch = 0; // (the lines of one drag, the current spectrum's and, with Apply to all spectra, the others', share a batch)
 /** Measurements made since the card was last copied or saved (asked about when leaving the page). */
 let linesUnsaved = false;
 
@@ -2061,6 +2062,7 @@ async function measure(x0, x1) {
   } else if (x1 === undefined) return;
   const row = measureRow(s, c, x0, x1, isNormalized());
   if (!row) { setStatus('Too few points in that range: drag across more of the line', true); return; }
+  row.batch = ++lineBatch;
   lineRows.push(row);
   linesUnsaved = true;
   // Measure all spectra: the same range in each visible overlay, with a continuum through the same regions if any
@@ -2079,7 +2081,7 @@ async function measure(x0, x1) {
       const oc = p.normalized ? new Float64Array(os.flux.length).fill(1) : p.fit ? p.fit.continuum
         : gap?.left && gap?.right ? continuumThrough(os, gap.left, gap.right) : null;
       const r = measureRow(os, oc, x0, x1, p.normalized);
-      if (r) { lineRows.push(r); others++; } else missed++;
+      if (r) { r.batch = row.batch; lineRows.push(r); others++; } else missed++;
     }
     hideBusy();
   }
@@ -2089,13 +2091,19 @@ async function measure(x0, x1) {
   setStatus(`${row.m.kind === 'emission' ? 'Emission' : 'Absorption'} line at ${fmt(g ? g.center : row.m.center)}${unitSuffix(s)}${settings.lineModel !== 'none' && !g ? ` (the ${modelName()} fit did not converge; direct values shown)` : ''}${others ? `; also measured in ${others} other spectr${others === 1 ? 'um' : 'a'}` : ''}${missed ? `; ${missed} could not be measured there` : ''}`);
 }
 
+/** The curve of each model fitted to a measured line (with its continuum), for the plot. */
+function fitCurves(m) {
+  const curves = {};
+  const n = 300, wave = Float64Array.from({ length: n }, (_, i) => m.x0 + ((m.x1 - m.x0) * i) / (n - 1));
+  for (const [k, f] of Object.entries(m.fits ?? {})) if (f) curves[k] = { wave, y: Float64Array.from(wave, (x) => m.contAt(x) + f.at(x)) };
+  return curves;
+}
+
 /** Measure spectrum s between x0 and x1 (continuum c, or null for a line between the ends) as a row of the card. */
 function measureRow(s, c, x0, x1, normalized) {
   const m = measureLine(s.wave, s.flux, s.error, c, x0, x1, { gaussian: true, models: fitKeysFor() });
   if (!m) return null;
-  const curves = {};
-  const n = 300, wave = Float64Array.from({ length: n }, (_, i) => m.x0 + ((m.x1 - m.x0) * i) / (n - 1));
-  for (const [k, f] of Object.entries(m.fits)) if (f) curves[k] = { wave, y: Float64Array.from(wave, (x) => m.contAt(x) + f.at(x)) };
+  const curves = fitCurves(m);
   const rest = Number(els.lineRest.value);
   return { model: settings.lineModel, spectrum: s.name, waveUnit: s.waveUnit, fluxUnit: s.fluxUnit, normalized, hasErrors: !!s.error, rest: rest > 0 ? rest : NaN, z: redshift(), bc: baryFor(s), m, curves };
 }
@@ -2130,7 +2138,7 @@ function renderLines() {
   const cur = state.spectrum?.name;
   const short = shortNamer([...new Set(lineRows.map((r) => r.spectrum))]);
   lineRows.forEach((r, k) => {
-    // Each line keeps the model it was measured with; Fitting Model applies to the next lines
+    // Each line keeps the model it was measured with; Fitting Model applies to the next lines and the latest one
     const model = r.model ?? settings.lineModel;
     const { m } = r, g = fitOf(m, model);
     const tr = document.createElement('tr');
@@ -2218,7 +2226,25 @@ function renderLines() {
   els.lineInfo.textContent = info.join('\n');
 }
 
-els.lineModel.addEventListener('change', () => { settings.lineModel = els.lineModel.value; saveSettings(); renderLines(); updatePlotExtras(); });
+// A new Fitting Model applies to the lines measured next and to the latest line (with the lines of the other spectra
+// measured in the same drag), so one line can be fitted with one model after another; earlier lines keep theirs
+els.lineModel.addEventListener('change', () => {
+  settings.lineModel = els.lineModel.value;
+  saveSettings();
+  const last = lineRows.at(-1);
+  if (last) {
+    for (const r of lineRows) {
+      if (r !== last && (last.batch == null || r.batch !== last.batch)) continue;
+      r.model = settings.lineModel;
+      // (three to five Gaussians are fitted only once chosen)
+      if (r.m.fitMore && settings.lineModel !== 'none' && !(settings.lineModel in (r.m.fits ?? {}))) { r.m.fitMore(fitKeysFor()); r.curves = fitCurves(r.m); }
+    }
+    const g = fitOf(last.m);
+    if (settings.lineModel !== 'none') setStatus(g ? `Latest line fitted with ${modelName()}${g.components ? `: ${g.components.length} components at ${g.components.map((c) => fmt(c.center)).join(', ')}` : ` at ${fmt(g.center)}`}` : `The ${modelName()} fit of the latest line did not converge; direct values shown`, !g);
+  }
+  renderLines();
+  updatePlotExtras();
+});
 els.lineFold.addEventListener('click', () => { settings.lineCardCollapsed = !settings.lineCardCollapsed; saveSettings(); renderLines(); });
 /** The Line measurements card sits over the plot, or in the sidebar's Line measurement section. */
 const lineCardHome = { parent: els.lineCard.parentNode, next: els.lineCard.nextSibling };
@@ -2429,6 +2455,19 @@ $('markedFitBtn').addEventListener('click', runMarkedFit);
 $('markedFitAgain').addEventListener('click', runMarkedFit);
 $('markedFitTied').addEventListener('change', () => { if ($('markedFitDialog').open) runMarkedFit(); });
 $('markedFitClear').addEventListener('click', () => { markedFit = null; renderMarkedFit({ ok: false, message: 'Cleared.' }); updatePlotExtras(); });
+// Delete fits…: the lines measured and the fit of the marked lines, after asking
+$('lineDeleteFits').addEventListener('click', () => {
+  const n = lineRows.length;
+  if (!n && !markedFit) { setStatus('There are no fits to delete'); return; }
+  const what = [n ? `${n === 1 ? 'the line measured' : `all ${n} lines measured`} (the Line measurements card)` : '', markedFit ? `the fit of ${markedFit.fit.lines.length} marked line${markedFit.fit.lines.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ');
+  confirmFirst('Delete the fits?', `This deletes ${what}, and takes their curves off the plot. It cannot be undone${n ? ': copy or save the measurements first to keep them' : ''}.`, 'Delete', () => {
+    lineRows = []; linesUnsaved = false;
+    markedFit = null;
+    if ($('markedFitDialog').open) $('markedFitDialog').close();
+    renderLines(); updatePlotExtras();
+    setStatus('Deleted the fits');
+  });
+});
 $('markedFitCopy').addEventListener('click', () => {
   if (!markedFit) return;
   navigator.clipboard?.writeText(markedFitCsv(markedFit.fit, markedFit))

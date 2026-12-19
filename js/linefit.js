@@ -80,28 +80,57 @@ export function fitMarkedLines(wave, y, { lines, toRest = 1, z = 0, k0 = 0, k1 =
   if (m <= np) return fail(`Too few points: ${m} for ${np} parameters.`);
   const wm = (wLo + wHi) / 2, ws = (wHi - wLo) / 2 || 1;
   const vel = used.map((L) => Float64Array.from(K, (k) => velOf(wave[k], L.rest)));
+  // First guesses. The baseline: a polynomial of the baseline's order through the points, the lines left out by
+  // clipping (a flat median of the outer fifths is far off on a sloping continuum, and over a wide part of the
+  // spectrum the fit could then settle on one broad line in place of the narrow ones)
   const T = Float64Array.from(K, (k) => (wave[k] - wm) / ws);
-  // First guesses: the baseline from the median of the outer fifths; each line's peak where v0 falls; σ from where
-  // the strongest line falls to half
-  const edge = Math.max(1, Math.round(m / 5));
-  const outer = [...Y.slice(0, edge), ...Y.slice(-edge)].sort((p, q) => p - q);
-  const b0 = outer[outer.length >> 1];
+  const polyAt = (c, t) => { let s = 0, tp = 1; for (let j = 0; j < c.length; j++) { s += c[j] * tp; tp *= t; } return s; };
+  let bc = new Float64Array(nb);
+  {
+    const edge = Math.max(1, Math.round(m / 5));
+    let keep = Array.from({ length: m }, (_, i) => i < edge || i >= m - edge);
+    for (let pass = 0; pass < 6; pass++) {
+      const A = new Float64Array(nb * nb), r = new Float64Array(nb);
+      let used0 = 0;
+      for (let i = 0; i < m; i++) {
+        if (!keep[i]) continue;
+        used0++;
+        const pw = []; let tp = 1; for (let j = 0; j < nb; j++) { pw.push(tp); tp *= T[i]; }
+        for (let u = 0; u < nb; u++) { r[u] += pw[u] * Y[i]; for (let w = 0; w < nb; w++) A[u * nb + w] += pw[u] * pw[w]; }
+      }
+      const c = used0 > nb ? solve(A, r, nb) : null;
+      if (!c) break;
+      bc = c;
+      const res = Y.map((v, i) => v - polyAt(bc, T[i]));
+      const absr = res.map(Math.abs).sort((p, q) => p - q);
+      const sig = 1.4826 * absr[absr.length >> 1] || 0;
+      if (!(sig > 0)) break;
+      const next = res.map((v) => Math.abs(v) < 2.5 * sig);
+      if (next.filter(Boolean).length <= nb + 2 || next.every((v, i) => v === keep[i])) break;
+      keep = next;
+    }
+  }
+  const baseAt = (i) => polyAt(bc, T[i]);
+  // Each line's peak above or below the baseline where v0 falls; σ from where the strongest line falls to half
   const nearest = (li, v) => { let best = 0; for (let i = 1; i < m; i++) if (Math.abs(vel[li][i] - v) < Math.abs(vel[li][best] - v)) best = i; return best; };
-  const peaks = used.map((L, li) => { const i = nearest(li, v0); let top = Y[i] - b0; for (let j = Math.max(0, i - 3); j <= Math.min(m - 1, i + 3); j++) if (Math.abs(Y[j] - b0) > Math.abs(top)) top = Y[j] - b0; return top; });
+  const peaks = used.map((L, li) => { const i = nearest(li, v0); let top = Y[i] - baseAt(i); for (let j = Math.max(0, i - 3); j <= Math.min(m - 1, i + 3); j++) if (Math.abs(Y[j] - baseAt(j)) > Math.abs(top)) top = Y[j] - baseAt(j); return top; });
   const strong = peaks.reduce((s, p, i) => (Math.abs(p) > Math.abs(peaks[s]) ? i : s), 0);
   const dv = Math.abs(vel[strong][Math.min(m - 1, 1)] - vel[strong][0]) || 1;
   let s0;
   {
     const i = nearest(strong, v0), A = peaks[strong];
     let lo = i, hi = i;
-    while (lo > 0 && Math.abs(Y[lo - 1] - b0) > Math.abs(A) / 2) lo--;
-    while (hi < m - 1 && Math.abs(Y[hi + 1] - b0) > Math.abs(A) / 2) hi++;
+    while (lo > 0 && Math.abs(Y[lo - 1] - baseAt(lo - 1)) > Math.abs(A) / 2) lo--;
+    while (hi < m - 1 && Math.abs(Y[hi + 1] - baseAt(hi + 1)) > Math.abs(A) / 2) hi++;
     s0 = Math.max(dv, (Math.abs(vel[strong][hi] - vel[strong][lo]) + dv) / FWHM_PER_SIGMA);
   }
-  let p = new Float64Array(np);
-  p[0] = b0;
-  if (tied) { p[nb] = v0; p[nb + 1] = s0; for (let l = 0; l < nl; l++) p[nb + 2 + l] = peaks[l]; }
-  else for (let l = 0; l < nl; l++) { p[nb + 3 * l] = peaks[l]; p[nb + 3 * l + 1] = v0; p[nb + 3 * l + 2] = s0; }
+  const startAt = (sg) => {
+    const q = new Float64Array(np);
+    for (let j = 0; j < nb; j++) q[j] = bc[j];
+    if (tied) { q[nb] = v0; q[nb + 1] = sg; for (let l = 0; l < nl; l++) q[nb + 2 + l] = peaks[l]; }
+    else for (let l = 0; l < nl; l++) { q[nb + 3 * l] = peaks[l]; q[nb + 3 * l + 1] = v0; q[nb + 3 * l + 2] = sg; }
+    return q;
+  };
   const comp = (q, l) => (tied ? [q[nb + 2 + l], q[nb], q[nb + 1], nb + 2 + l, nb, nb + 1] : [q[nb + 3 * l], q[nb + 3 * l + 1], q[nb + 3 * l + 2], nb + 3 * l, nb + 3 * l + 1, nb + 3 * l + 2]);
   const model = (q, i) => {
     let s = 0, tp = 1;
@@ -130,34 +159,49 @@ export function fitMarkedLines(wave, y, { lines, toRest = 1, z = 0, k0 = 0, k1 =
     const sep = Math.abs(C_KMS * (used[j].rest / used[i].rest - 1));
     if (sep > 0) vRoom = Math.min(vRoom, sep / 2);
   }
-  let S = resid(p), lambda = 1e-3, it = 0, done = false;
-  for (; it < maxIter && !done; it++) {
-    const J = jac(p), JTJ = new Float64Array(np * np), g = new Float64Array(np);
-    for (let i = 0; i < m; i++) {
-      const r = Y[i] - model(p, i);
-      for (let u = 0; u < np; u++) { const ju = J[i * np + u]; if (!ju) continue; g[u] += ju * r; for (let w = u; w < np; w++) JTJ[u * np + w] += ju * J[i * np + w]; }
-    }
-    for (let u = 0; u < np; u++) for (let w = 0; w < u; w++) JTJ[u * np + w] = JTJ[w * np + u];
-    let improved = false;
-    for (let tries = 0; tries < 12; tries++) {
-      const M = Float64Array.from(JTJ);
-      for (let u = 0; u < np; u++) M[u * np + u] *= 1 + lambda;
-      const d = solve(M, g, np);
-      if (!d) { lambda *= 10; continue; }
-      const q = Float64Array.from(p, (v, i) => v + d[i]);
-      let wild = false;
-      for (let l = 0; l < nl; l++) {
-        const [, V, Sg, , , iS] = comp(q, l);
-        q[iS] = Math.abs(Sg) || 1e-9;
-        if (!(Math.abs(V - v0) < vRoom && q[iS] < vSpan)) wild = true;
+  const lm = (p0) => {
+    let p = p0, S = resid(p), lambda = 1e-3, it = 0, done = false;
+    for (; it < maxIter && !done; it++) {
+      const J = jac(p), JTJ = new Float64Array(np * np), g = new Float64Array(np);
+      for (let i = 0; i < m; i++) {
+        const r = Y[i] - model(p, i);
+        for (let u = 0; u < np; u++) { const ju = J[i * np + u]; if (!ju) continue; g[u] += ju * r; for (let w = u; w < np; w++) JTJ[u * np + w] += ju * J[i * np + w]; }
       }
-      if (wild) { lambda *= 10; continue; }
-      const Sq = resid(q);
-      if (Sq < S) { const rel = (S - Sq) / Math.max(S, 1e-300); p = q; S = Sq; lambda = Math.max(lambda / 10, 1e-12); improved = true; if (rel < 1e-10) done = true; break; }
-      lambda *= 10;
+      for (let u = 0; u < np; u++) for (let w = 0; w < u; w++) JTJ[u * np + w] = JTJ[w * np + u];
+      let improved = false;
+      for (let tries = 0; tries < 12; tries++) {
+        const M = Float64Array.from(JTJ);
+        for (let u = 0; u < np; u++) M[u * np + u] *= 1 + lambda;
+        const d = solve(M, g, np);
+        if (!d) { lambda *= 10; continue; }
+        const q = Float64Array.from(p, (v, i) => v + d[i]);
+        let wild = false;
+        for (let l = 0; l < nl; l++) {
+          const [, V, Sg, , , iS] = comp(q, l);
+          q[iS] = Math.abs(Sg) || 1e-9;
+          if (!(Math.abs(V - v0) < vRoom && q[iS] < vSpan)) wild = true;
+        }
+        if (wild) { lambda *= 10; continue; }
+        const Sq = resid(q);
+        if (Sq < S) { const rel = (S - Sq) / Math.max(S, 1e-300); p = q; S = Sq; lambda = Math.max(lambda / 10, 1e-12); improved = true; if (rel < 1e-10) done = true; break; }
+        lambda *= 10;
+      }
+      if (!improved) break;
     }
-    if (!improved) break;
+    return { p, S, it };
+  };
+  // Started from a few widths (the one measured, narrower, wider, and a few points), keeping the best fit, so a
+  // poor first width does not leave the fit in a broad false minimum
+  let bestRun = null;
+  for (const sg of [s0, s0 / 2.5, s0 * 2.5, 2 * dv]) {
+    if (!(sg > 0) || sg >= vSpan) continue;
+    if (bestRun && bestRun.tried.some((t) => Math.abs(t / sg - 1) < 0.2)) continue;
+    const r = lm(startAt(sg));
+    const tried = [...(bestRun?.tried ?? []), sg];
+    bestRun = !bestRun || r.S < bestRun.S ? { ...r, tried } : { ...bestRun, tried };
   }
+  bestRun ??= { ...lm(startAt(s0)), tried: [s0] };
+  const { p, S, it } = bestRun;
   const dof = m - np, chi2 = S / Math.max(1, dof), rms = Math.sqrt(chi2);
   const J = jac(p), JTJ = new Float64Array(np * np);
   for (let i = 0; i < m; i++) for (let u = 0; u < np; u++) { const ju = J[i * np + u]; if (ju) for (let w = 0; w < np; w++) JTJ[u * np + w] += ju * J[i * np + w]; }

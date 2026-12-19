@@ -263,6 +263,13 @@ export function measureLine(wave, flux, error, continuum, x0, x1, { gaussian = t
     m.fits = {};
     const cache = new Map(); // (fits of fewer components start those of more)
     for (const k of models) { m.fits[k] = fitProfile(k, W, R, Efile, start, contAt, cache); cache.set(k, m.fits[k]); }
+    // Fit more models later (three to five Gaussians, chosen after the line was measured), from the same points;
+    // not enumerable, so it stays out of JSON
+    Object.defineProperty(m, 'fitMore', {
+      value: (more) => {
+        for (const k of more) if (!(k in m.fits)) { m.fits[k] = fitProfile(k, W, R, Efile, start, contAt, cache); cache.set(k, m.fits[k]); }
+      },
+    });
   }
   return m;
 }
