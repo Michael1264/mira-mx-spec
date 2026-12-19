@@ -161,7 +161,7 @@
           </div>
           <div class="table-wrap">
             <table class="phot-table line-table" id="lineTable">
-              <thead><tr><th scope="col">#</th><th scope="col" class="spec-col">Spectrum</th><th scope="col">Line</th><th scope="col" id="lineHCenter">Center</th><th scope="col" id="lineHFwhm">FWHM</th><th scope="col" id="lineHCont" title="The continuum flux at the line's center">Continuum</th><th scope="col" id="lineHFlux">Flux</th><th scope="col" id="lineHEw">EW</th><th scope="col" title="Velocity from the rest wavelength">v (km/s)</th><th scope="col" class="fit-col" title="The fitting model and its shape parameters, with their errors">Fit</th><th scope="col"><span class="sr-only">Remove</span></th></tr></thead>
+              <thead><tr><th scope="col">#</th><th scope="col" class="spec-col">Spectrum</th><th scope="col">Line</th><th scope="col" id="lineHCenter">Center</th><th scope="col" id="lineHFwhm">FWHM</th><th scope="col" id="lineHCont" title="The continuum flux at the line's center">Continuum</th><th scope="col" id="lineHFlux">Flux</th><th scope="col" id="lineHEw">EW</th><th scope="col" title="Velocity from the rest wavelength">v (km/s)</th><th scope="col" class="fit-col" title="The fitting model and its shape parameters, with their errors">Fit</th><th scope="col" title="× deletes one fit (its row); Close, or Delete fits… in LINE MEASUREMENT, deletes them all"><span class="sr-only">Delete</span></th></tr></thead>
               <tbody></tbody>
             </table>
           </div>
@@ -723,7 +723,7 @@
         <label class="check" title="Show the Line measurements card here in the sidebar, where its table scrolls sideways, instead of over the plot"><input type="checkbox" id="lineInSidebar"><span>Show output in the sidebar</span></label>
         <label class="check" id="lineMeasureAllField" title="Measure the same wavelength range in every spectrum shown (the current one and each visible overlay), one row each in the Line measurements card"><input type="checkbox" id="lineMeasureAll"><span>Apply to all spectra</span></label>
         <div class="field-row">
-          <label class="field grow" title="The profile fitted to the lines you measure next, and to the latest line measured (to try one model after another on it); its values (with errors) are shown in the card and its curve drawn. Earlier lines keep the model they were measured with. None: the values measured directly from the data. Fit marked lines always fits one Gaussian per line, whatever the model.">
+          <label class="field grow" title="The profile fitted to the lines you measure next; choosing a model also fits the latest line again with it, in a new row of the card below the earlier fit, so fits can be compared (× on a row deletes it). Its values (with errors) are shown in the card and its curve drawn. None: the values measured directly from the data. Fit marked lines always fits one Gaussian per line, whatever the model.">
             <span>Fitting Model</span>
             <select id="lineModel"></select>
           </label>
@@ -737,7 +737,7 @@
           <button class="btn small" id="markedFitBtn" type="button" title="Fit every marked line in the part of the spectrum shown together, one Gaussian each (whatever the Fitting Model) on a straight-line baseline, in velocity relative to the redshift: Tied gives them one velocity and one width, so the strong lines pin down the weak ones ([N II] beside Hα, the [S II] doublet)">Fit marked lines</button>
           <label class="check" title="One velocity and one width (km/s) for every line, a peak for each; untick to let each line have its own"><input type="checkbox" id="markedFitTied" checked><span>Tied</span></label>
           <button class="btn small" id="editLinesBtn" type="button" title="Change, delete or add the lines of the Common lines list (also the Rest λ choices), paste them as CSV, or put back the list as shipped; your list is kept for next time">Edit lines…</button>
-          <button class="btn small" id="lineDeleteFits" type="button" title="Delete the fits: every line measured (the Line measurements card) and the fit of the marked lines, and their curves on the plot; asks first">Delete fits…</button>
+          <button class="btn small" id="lineDeleteFits" type="button" title="Delete all the fits: every line measured (the Line measurements card) and the fit of the marked lines, and their curves on the plot; asks first. To delete one fit, click × on its row in the card.">Delete fits…</button>
         </div>
         <div class="field-row">
           <label class="field rest-field" title="Redshift of the object: velocities are then measured relative to it, and marked lines are shifted by it. Online… › Redshift looks it up.">

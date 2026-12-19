@@ -2176,7 +2176,7 @@ function renderLines() {
     }
     tr.append(fitTd);
     const del = document.createElement('button');
-    del.className = 'btn icon remove-x'; del.type = 'button'; del.textContent = '×'; del.title = 'Remove'; del.setAttribute('aria-label', `Remove the line at ${fmt(center)}`);
+    del.className = 'btn icon remove-x'; del.type = 'button'; del.textContent = '×'; del.title = 'Delete this fit (row)'; del.setAttribute('aria-label', `Delete the fit of the line at ${fmt(center)}`);
     del.addEventListener('click', (e) => { e.stopPropagation(); lineRows.splice(k, 1); renderLines(); updatePlotExtras(); });
     const c6 = document.createElement('td'); c6.append(del); tr.append(c6);
     tr.addEventListener('click', () => {
@@ -2226,21 +2226,31 @@ function renderLines() {
   els.lineInfo.textContent = info.join('\n');
 }
 
-// A new Fitting Model applies to the lines measured next and to the latest line (with the lines of the other spectra
-// measured in the same drag), so one line can be fitted with one model after another; earlier lines keep theirs
+// A new Fitting Model applies to the lines measured next, and fits the latest line (with the lines of the other
+// spectra measured in the same drag) again: a new row with that model, so the fits can be compared and the ones not
+// wanted deleted with their ×. A model it already has a row for is not added again.
 els.lineModel.addEventListener('change', () => {
   settings.lineModel = els.lineModel.value;
   saveSettings();
   const last = lineRows.at(-1);
-  if (last) {
-    for (const r of lineRows) {
-      if (r !== last && (last.batch == null || r.batch !== last.batch)) continue;
-      r.model = settings.lineModel;
+  if (last && settings.lineModel !== 'none') {
+    const batch = lineRows.filter((r) => r === last || (last.batch != null && r.batch === last.batch));
+    // (one row for each spectrum of the drag, with the measurement's first row)
+    const firsts = [...new Map(batch.map((r) => [r.spectrum, r])).values()];
+    const have = new Set(batch.map((r) => `${r.spectrum}\u0000${r.model}`));
+    const added = [];
+    for (const r of firsts) {
+      if (have.has(`${r.spectrum}\u0000${settings.lineModel}`)) continue;
       // (three to five Gaussians are fitted only once chosen)
-      if (r.m.fitMore && settings.lineModel !== 'none' && !(settings.lineModel in (r.m.fits ?? {}))) { r.m.fitMore(fitKeysFor()); r.curves = fitCurves(r.m); }
+      if (r.m.fitMore && !(settings.lineModel in (r.m.fits ?? {}))) { r.m.fitMore(fitKeysFor()); r.curves = fitCurves(r.m); }
+      added.push({ ...r, model: settings.lineModel, curves: r.curves });
     }
-    const g = fitOf(last.m);
-    if (settings.lineModel !== 'none') setStatus(g ? `Latest line fitted with ${modelName()}${g.components ? `: ${g.components.length} components at ${g.components.map((c) => fmt(c.center)).join(', ')}` : ` at ${fmt(g.center)}`}` : `The ${modelName()} fit of the latest line did not converge; direct values shown`, !g);
+    if (added.length) {
+      lineRows.push(...added.sort((a, b) => (a.spectrum === last.spectrum ? 1 : 0) - (b.spectrum === last.spectrum ? 1 : 0)));
+      linesUnsaved = true;
+      const nl = lineRows.at(-1), g = fitOf(nl.m);
+      setStatus(g ? `Latest line fitted again with ${modelName()}${g.components ? `: ${g.components.length} components at ${g.components.map((c) => fmt(c.center)).join(', ')}` : ` at ${fmt(g.center)}`}; the earlier fit is kept above it (× deletes a row)` : `The ${modelName()} fit of the latest line did not converge; direct values shown`, !g);
+    }
   }
   renderLines();
   updatePlotExtras();
