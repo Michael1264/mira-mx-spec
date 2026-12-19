@@ -736,7 +736,6 @@
         <div class="field-row marked-fit-row">
           <button class="btn small" id="markedFitBtn" type="button" title="Fit every marked line in the part of the spectrum shown together, one Gaussian each (whatever the Fitting Model) on a straight-line baseline, in velocity relative to the redshift: Tied gives them one velocity and one width, so the strong lines pin down the weak ones ([N II] beside Hα, the [S II] doublet)">Fit marked lines</button>
           <label class="check" title="One velocity and one width (km/s) for every line, a peak for each; untick to let each line have its own"><input type="checkbox" id="markedFitTied" checked><span>Tied</span></label>
-          <button class="btn small" id="editLinesBtn" type="button" title="Change, delete or add the lines of the Common lines list (also the Rest λ choices), paste them as CSV, or put back the list as shipped; your list is kept for next time">Edit lines…</button>
           <button class="btn small" id="lineDeleteFits" type="button" title="Delete all the fits: every line measured (the Line measurements card) and the fit of the marked lines, and their curves on the plot; asks first. To delete one fit, click × on its row in the card.">Delete fits…</button>
         </div>
         <div class="field-row">
@@ -751,6 +750,9 @@
               <option value="common">Common lines</option>
             </select>
           </label>
+        </div>
+        <div class="field-row edit-lines-row">
+          <button class="btn small" id="editLinesBtn" type="button" title="Change, delete or add the lines of the Common lines list (also the Rest λ choices), paste them as CSV, or put back the list as shipped; your list is kept for next time">Edit lines…</button>
         </div>
         <label class="check" title="Refer the velocities of the next lines measured to the solar-system barycenter: the observer's velocity toward the target at mid-exposure (the Earth's orbit and rotation) is added. Needs the time (DATE-OBS…), the target (RA/DEC…) and, for the rotation, the site (SITELAT/SITELONG…) in the header."><input type="checkbox" id="lineBary"><span>Barycentric velocities</span></label>
         <p class="panel-hint" id="lineBaryNote" aria-live="polite"></p>
