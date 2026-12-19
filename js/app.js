@@ -108,7 +108,7 @@ const $ = (id) => /** @type {any} */ (document.getElementById(id));
 
 const els = {
   fileInput: $('fileInput'), fileName: $('fileName'),
-  zoomInBtn: $('zoomInBtn'), zoomOutBtn: $('zoomOutBtn'), fitBtn: $('fitBtn'), fitYBtn: $('fitYBtn'), backBtn: $('backBtn'), redoBtn: $('redoBtn'),
+  zoomInBtn: $('zoomInBtn'), zoomOutBtn: $('zoomOutBtn'), fitBtn: $('fitBtn'), fitYBtn: $('fitYBtn'), fitMenuBtn: $('fitMenuBtn'), fitPanel: $('fitPanel'), fitAllItem: $('fitAllItem'), autoFitY: $('autoFitY'), backBtn: $('backBtn'), redoBtn: $('redoBtn'),
   saveMenu: $('saveMenu'), saveBtn: $('saveBtn'), saveMain: $('saveMain'), savePanel: $('savePanel'),
   saveCsv: $('saveCsv'), saveFits: $('saveFits'), savePng: $('savePng'), copyCsv: $('copyCsv'), printBtn: $('printBtn'), printSheet: $('printSheet'), printPanel: $('printPanel'), copyPng: $('copyPng'), saveSame: $('saveSame'), saveAllTo: $('saveAllTo'), saveFileAs: $('saveFileAs'), recentBtn: $('recentBtn'), recentPanel: $('recentPanel'), crPanel: $('crPanel'), crOn: $('crOn'), crMarks: $('crMarks'), crNote: $('crNote'), crSave: $('crSave'), crSaveMask: $('crSaveMask'), reducePanel: $('reducePanel'), arithPanel: $('arithPanel'), calibSave: $('calibSave'), calibSaveMasters: $('calibSaveMasters'), calibNote: $('calibNote'), calibCombine: $('calibCombine'), calibSigma: $('calibSigma'), calibFlatNorm: $('calibFlatNorm'), calibOn: $('calibOn'), combineBtn: $('combineBtn'), arithList: $('arithList'), arithAdd: $('arithAdd'), arithClear: $('arithClear'), arithExpr: $('arithExpr'), arithNote: $('arithNote'), arithRun: $('arithRun'), openBtn: $('openBtn'),
   headerBtn: $('headerBtn'), tableBtn: $('tableBtn'), smoothBtn: $('smoothBtn'), calBtn: $('calBtn'), extractBtn: $('extractBtn'), exEnable: $('exEnable'), centroidBtn: $('centroidBtn'), centroidPanel: $('centroidPanel'),
@@ -875,7 +875,7 @@ function askCloseFile() {
 els.closeFileBtn.addEventListener('click', askCloseFile);
 
 function setToolsEnabled(on) {
-  for (const b of [els.zoomInBtn, els.zoomOutBtn, els.fitBtn, els.fitYBtn, els.saveBtn, els.saveMain, els.smoothBtn, els.centroidBtn]) b.disabled = !on;
+  for (const b of [els.zoomInBtn, els.zoomOutBtn, els.fitBtn, els.fitYBtn, els.fitAllItem, els.saveBtn, els.saveMain, els.smoothBtn, els.centroidBtn]) b.disabled = !on;
   $('plotPubBtn').hidden = !on;
   els.smoothEnable.disabled = $('centroidShow').disabled = !on;
   if (!on) els.calEnable.disabled = true;
@@ -6575,7 +6575,25 @@ els.fileInput.addEventListener('change', () => { const files = [...(els.fileInpu
 els.zoomInBtn.addEventListener('click', () => plot.zoomX(0.5));
 els.zoomOutBtn.addEventListener('click', () => plot.zoomX(2));
 els.fitBtn.addEventListener('click', () => plot.fit());
-els.fitYBtn.addEventListener('click', () => plot.fitY());
+els.fitYBtn.addEventListener('click', () => { setFitMenu(false); plot.fitY(); });
+els.fitAllItem.addEventListener('click', () => { setFitMenu(false); plot.fit(); });
+/** The ▾ beside Fit: Fit all, Fit flux to view, and Auto-fit flux. */
+function setFitMenu(open) {
+  els.fitPanel.hidden = !open;
+  els.fitMenuBtn.setAttribute('aria-expanded', String(open));
+}
+els.fitMenuBtn.addEventListener('click', () => setFitMenu(els.fitPanel.hidden));
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#fitMenu')) setFitMenu(false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !els.fitPanel.hidden) { setFitMenu(false); els.fitMenuBtn.focus(); } });
+/** Auto-fit flux: the flux axis fitted to the wavelengths shown each time they change. */
+function setAutoFitY(on, { save = true } = {}) {
+  settings.autoFitY = on;
+  els.autoFitY.checked = on;
+  plot.autoY = on;
+  if (on && state.spectrum) plot.fitY();
+  if (save) saveSettings();
+}
+els.autoFitY.addEventListener('change', () => setAutoFitY(els.autoFitY.checked));
 els.backBtn.addEventListener('click', () => plot.back());
 els.redoBtn.addEventListener('click', () => plot.forward());
 els.specSelect.addEventListener('change', () => {
@@ -7008,6 +7026,7 @@ function applySettings(next) {
   placeLineCard();
   setCursorColor(settings.cursorColor, { save: false });
   setCursorReadout(settings.cursorReadout, { save: false });
+  setAutoFitY(settings.autoFitY, { save: false });
   placeSidebarCards();
   cenEls.box.value = String(settings.centroidBox);
   cenEls.method.value = settings.centroidMethod;
@@ -7170,6 +7189,7 @@ function initInstalledLicense() {
 
 setCursorColor(settings.cursorColor, { save: false });
 setCursorReadout(settings.cursorReadout, { save: false });
+setAutoFitY(settings.autoFitY, { save: false });
 setCentroid(settings.centroidOn, { save: false });
 sidebar.apply(settings);
 // Start in Expand, with its cursor and hint (the button starts pressed)

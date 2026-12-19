@@ -30,15 +30,15 @@ export const HELP_TOPICS = {
   sampPanel: 'Sending to other programs (SAMP)',
   cursorReadoutPanel: 'The cursor readout',
   // Tools tab
-  extractPanel: 'The EXTRACTION section',
-  calPanel: '12. Wavelength calibration',
-  smoothPanel: 'Smoothing',
+  linePanel: 'The LINE MEASUREMENT section',
+  contPanel: '14. The continuum',
   centroidPanel: 'Centroid',
+  smoothPanel: 'Smoothing',
+  calPanel: '12. Wavelength calibration',
+  extractPanel: 'The EXTRACTION section',
   // Analyze tab
   kwplotPanel: 'The keyword plot',
   statsPanel: 'Spectrum statistics',
-  linePanel: 'The LINE MEASUREMENT section',
-  contPanel: '14. The continuum',
   rvPanel: 'Radial velocities by cross-correlation',
   // Process tab
   reducePanel: 'Frame calibration',

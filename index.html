@@ -41,38 +41,41 @@
       </div>
     </div>
 
-    <div class="tool-group" role="group" aria-label="View">
+    <div class="tool-group tb-sep" role="group" aria-label="View">
       <button class="btn icon" id="zoomOutBtn" type="button" title="Zoom out in wavelength (−)" aria-label="Zoom out" disabled>−</button>
-      <button class="btn" id="fitBtn" type="button" title="Show everything (F, or double-click the plot)" disabled>Fit</button>
+      <div class="tool-group drop open-split fit-split" id="fitMenu">
+        <button class="btn" id="fitBtn" type="button" title="Show everything (F, or double-click the plot). The ▾ beside it: Fit flux to view (Y) and Auto-fit flux." disabled>Fit</button>
+        <button class="btn drop-btn recent-btn" id="fitMenuBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="fitPanel" aria-label="More ways to fit" title="Fit all, Fit flux to view, Auto-fit flux"><span class="drop-caret" aria-hidden="true">▾</span></button>
+        <div class="drop-panel" id="fitPanel" role="menu" aria-label="Fit" hidden>
+          <button class="drop-item" id="fitAllItem" type="button" role="menuitem" title="Show every spectrum in full" disabled>Fit all <kbd>F</kbd></button>
+          <button class="drop-item" id="fitYBtn" type="button" role="menuitem" title="Fit the flux axis to the wavelengths shown" disabled>Fit flux to view <kbd>Y</kbd></button>
+          <div class="drop-sep"></div>
+          <label class="drop-item drop-check" title="Fit the flux axis to the wavelengths shown each time you zoom or pan in wavelength"><span><input type="checkbox" id="autoFitY" role="menuitemcheckbox"> Auto-fit flux</span></label>
+        </div>
+      </div>
       <button class="btn icon" id="zoomInBtn" type="button" title="Zoom in in wavelength (+)" aria-label="Zoom in" disabled>+</button>
-      <button class="btn" id="fitYBtn" type="button" title="Fit the flux axis to the wavelengths shown (Y)" disabled>Fit flux</button>
       <button class="btn icon undo-btn" id="backBtn" type="button" title="Undo the last zoom or pan: back to the previous view (Backspace)" aria-label="Back to the previous view" disabled><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M5.5 3 2 6.5 5.5 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.5 6.5h7a4 4 0 0 1 0 8H7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
       <button class="btn icon undo-btn" id="redoBtn" type="button" title="Redo: forward again to the view you went back from (Shift+Backspace or Ctrl+Y)" aria-label="Forward to the next view" disabled><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" style="transform: scaleX(-1)"><path d="M5.5 3 2 6.5 5.5 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.5 6.5h7a4 4 0 0 1 0 8H7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
-    </div>
-
-    <div class="tool-group">
-      <div class="mode-buttons" id="modeButtons" role="group" aria-label="What a drag on the plot does">
-        <button class="btn toggle" id="expandBtn" type="button" aria-pressed="true" title="Expand: drag a box from corner to corner to zoom into it (Z). Turns off Lines and Continuum." disabled>Expand</button>
-        <button class="btn toggle" id="linesBtn" type="button" aria-pressed="false" title="Lines: drag across a line to measure it (M). Turns off Expand and Continuum." disabled>Lines</button>
-        <button class="btn toggle" id="regionsBtn" type="button" aria-pressed="false" title="Continuum: drag across continuum to mark it as a region (R). Turns off Expand and Lines." disabled>Continuum</button>
-      </div>
-    </div>
-
-    <div class="tool-group">
-      <button class="btn" id="headerBtn" type="button" title="Show the FITS header (H)" disabled>Header</button>
-      <button class="btn" id="tableBtn" type="button" title="Show the file's tables (T): sort, filter, plot any column against another, copy or save them, and open any columns as a spectrum" disabled>Table</button>
-      <button class="btn" id="onlineBtn" type="button" title="Find spectra, redshifts, star facts, finding charts, line lists, and standard stars online (O)" aria-pressed="false">Online…</button>
+      <button class="btn toggle" id="expandBtn" type="button" aria-pressed="true" title="Expand: drag a box from corner to corner to zoom into it (Z). Turns off Lines and Continuum." disabled>Expand</button>
       <button class="btn toggle" id="cursorBtn" type="button" aria-pressed="true" title="Show or hide the cursor readout on the plot (X)">Cursor</button>
     </div>
 
-    <div class="tool-group" role="group" aria-label="Tools">
-      <button class="btn toggle" id="smoothBtn" type="button" aria-pressed="false" title="Turn smoothing on or off; its settings are on the Tools tab (S)" disabled>Smooth</button>
-      <button class="btn toggle" id="calBtn" type="button" aria-pressed="false" title="Turn wavelength calibration on or off, for a spectrum in pixels such as an arc lamp; its settings are on the Tools tab (W)" disabled>Calibrate</button>
-      <button class="btn toggle" id="extractBtn" type="button" aria-pressed="true" title="Turn extraction from a long-slit frame on or off: the EXTRACTION section on the Tools tab, the aperture drawn on the frame, and clicking the frame to place it" disabled>Extract</button>
+    <div class="tool-group tb-sep" role="group" aria-label="Tools">
+      <button class="btn toggle" id="linesBtn" type="button" aria-pressed="false" title="Lines: drag across a line to measure it (M). Turns off Expand and Continuum. Its settings are on the Tools tab." disabled>Lines</button>
+      <button class="btn toggle" id="regionsBtn" type="button" aria-pressed="false" title="Continuum: drag across continuum to mark it as a region (R). Turns off Expand and Lines. Its settings are on the Tools tab." disabled>Continuum</button>
       <button class="btn toggle" id="centroidBtn" type="button" aria-pressed="false" title="Centroid of the spectral line near the cursor; its settings are on the Tools tab (E; L holds it)" disabled>Centroid</button>
+      <button class="btn toggle" id="smoothBtn" type="button" aria-pressed="false" title="Turn smoothing on or off; its settings are on the Tools tab (S)" disabled>Smooth</button>
     </div>
 
-    <div class="tool-group">
+    <div class="tool-group tb-sep" role="group" aria-label="Frames">
+      <button class="btn toggle" id="calBtn" type="button" aria-pressed="false" title="Turn wavelength calibration on or off, for a spectrum in pixels such as an arc lamp; its settings are on the Tools tab (W)" disabled>Calibrate</button>
+      <button class="btn toggle" id="extractBtn" type="button" aria-pressed="true" title="Turn extraction from a long-slit frame on or off: the EXTRACTION section on the Tools tab, the aperture drawn on the frame, and clicking the frame to place it" disabled>Extract</button>
+    </div>
+
+    <div class="tool-group tb-sep">
+      <button class="btn" id="onlineBtn" type="button" title="Find spectra, redshifts, star facts, finding charts, line lists, and standard stars online (O)" aria-pressed="false">Online…</button>
+      <button class="btn" id="headerBtn" type="button" title="Show the FITS header (H)" disabled>Header</button>
+      <button class="btn" id="tableBtn" type="button" title="Show the file's tables (T): sort, filter, plot any column against another, copy or save them, and open any columns as a spectrum" disabled>Table</button>
       <a class="btn" id="helpBtn" href="guide/index.html" target="mira-spec-guide" title="Open the User's Guide in a new browser tab. The ? button on a section opens the guide at that section.">Help</a>
     </div>
 
@@ -174,14 +177,15 @@
       <div class="sidebar-top">
         <nav class="sidebar-tabs" role="tablist" aria-label="Sidebar sections">
           <button type="button" role="tab" data-tab="data" title="The spectrum, its details, display, and overlays">Data</button>
-          <button type="button" role="tab" data-tab="tools" title="Settings of the tools that are on: extraction, wavelength calibration, and smoothing">Tools</button>
-          <button type="button" role="tab" data-tab="analyze" title="The continuum, line measurement, statistics and radial velocities">Analyze</button>
+          <button type="button" role="tab" data-tab="tools" title="The tools of the toolbar: line measurement, the continuum, the centroid, smoothing, wavelength calibration and extraction">Tools</button>
+          <button type="button" role="tab" data-tab="analyze" title="The keyword plot, statistics and radial velocities">Analyze</button>
           <button type="button" role="tab" data-tab="process" title="Frame calibration, the pixel mask, combining frames, cosmic rays, frame arithmetic, flux calibration, telluric correction, combining spectra, batch processing, scripting, and the Airmass planner">Process</button>
           <button type="button" class="gear-btn" id="gearBtn" title="Save, copy, restore or reset your settings; the theme, startup settings, and the program's options" aria-label="Settings" aria-expanded="false">⚙</button>
         </nav>
         <div class="card-dock" id="cardDock" aria-label="Cursor and centroid readouts"></div>
       </div>
-      <p class="panel-hint tab-empty" data-tab="analyze" hidden>Open a spectrum to fit its continuum and measure its lines.</p>
+      <p class="panel-hint tab-empty" data-tab="tools" hidden>Open a spectrum or a long-slit frame to use the tools.</p>
+      <p class="panel-hint tab-empty" data-tab="analyze" hidden>Open a spectrum to see its statistics and radial velocity.</p>
       <section class="panel" id="dataPanel" data-tab="data">
         <h2>Data</h2>
         <label class="field">
@@ -241,73 +245,149 @@
       </section>
 
       <div class="tools-head" data-tab="tools">
-        <label class="check" title="Show the settings of every tool, so you can set one up before turning it on"><input type="checkbox" id="showAllTools"><span>Show settings of tools that are off</span></label>
-        <p class="panel-hint tools-empty" id="toolsEmpty" data-tab="tools">No tools are on. Turn on <strong>Smooth</strong> (S) or <strong>Calibrate</strong> (W) in the toolbar, and its settings appear here. <strong>EXTRACTION</strong> appears whenever a long-slit frame is open.</p>
+        <label class="check" title="Unfold every section of this tab; clear it to fold them all to their titles. Turning a tool on in the toolbar opens its section, and turning it off folds it."><input type="checkbox" id="showToolsSettings"><span>Show settings for all tools</span></label>
       </div>
 
-      <section class="panel" id="extractPanel" data-tab="tools" hidden>
-        <h2>Extraction</h2>
-        <label class="check" title="Show the aperture on the frame and place it by clicking the frame (same as the Extract button)"><input type="checkbox" id="exEnable"><span>Enable Extraction</span></label>
-        <p class="panel-hint">Click the frame to put the aperture on a spectrum. Rows count from 1.</p>
+      <section class="panel" id="linePanel" data-tab="tools" hidden>
+        <h2>Line measurement</h2>
+        <label class="check" title="Turn on Measure mode, as Mode › Measure lines in the toolbar does (M)"><input type="checkbox" id="lineEnable"><span>Enable Line Measurements</span></label>
+        <details class="instructions" id="lineInstructions">
+          <summary>Procedure</summary>
+          <p class="panel-hint">Drag across a line, with some continuum on both sides. When continuum regions are marked, the line is measured between the regions on either side of it: a drag is cut back to their edges, and a click between two regions measures the whole gap. The fitted continuum is used if there is one, otherwise a straight line through the regions, or between the ends.</p>
+        </details>
+        <label class="check" title="Measure lines without regard to the marked continuum regions, which stay in use for the continuum fit; you can still mark new ones (R)"><input type="checkbox" id="lineIgnoreRegions"><span>Ignore continuum regions</span></label>
+        <label class="check" title="Show the Line measurements card here in the sidebar, where its table scrolls sideways, instead of over the plot"><input type="checkbox" id="lineInSidebar"><span>Show output in the sidebar</span></label>
+        <label class="check" id="lineMeasureAllField" title="Measure the same wavelength range in every spectrum shown (the current one and each visible overlay), one row each in the Line measurements card"><input type="checkbox" id="lineMeasureAll"><span>Apply to all spectra</span></label>
         <div class="field-row">
-          <label class="field"><span>Center row</span><input type="number" id="exCenter" step="0.1"></label>
-          <label class="field">
-            <span>Trace</span>
-            <select id="exTrace">
-              <option value="0">Straight</option>
-              <option value="1">Follow, order 1</option>
-              <option value="2" selected>Follow, order 2</option>
-              <option value="3">Follow, order 3</option>
+          <label class="field grow" title="The profile fitted to the lines you measure next, and by Refit; with Refit on model change ticked, choosing a model also fits the selected line (or all lines) again with it, in a new row of the card below the earlier fit, so fits can be compared (× on a row deletes it). Its values (with errors) are shown in the card and its curve drawn. None: the values measured directly from the data. Fit marked lines always fits one Gaussian per line, whatever the model.">
+            <span>Fitting Model</span>
+            <select id="lineModel"></select>
+          </label>
+          <label class="field rest-field" title="Rest wavelength for the velocity of the next lines measured (optional)">
+            <span>Rest λ</span>
+            <input type="number" id="lineRest" step="any" list="restLines" placeholder="none">
+          </label>
+          <datalist id="restLines"></datalist>
+        </div>
+        <div class="field-row refit-row">
+          <button class="btn small" id="lineRefitBtn" type="button" title="Fit the selected line, or all lines, again with the Fitting Model: each new fit is a new row below the earlier one, so they can be compared (× on a row deletes it)">Refit</button>
+          <select id="lineRefitScope" title="What Refit (and a change of model, with Refit on model change) fits again: the line selected in the Line measurements card (click its row; the latest line until you do), or every line measured" aria-label="Lines to refit">
+            <option value="selected">Selected line</option>
+            <option value="all">All lines</option>
+          </select>
+          <label class="check" title="Fit again at once when the Fitting Model is changed (the selected line, or all lines); untick to have a new model apply only to the lines measured next, until you click Refit"><input type="checkbox" id="lineRefitAuto"><span>Refit on model change</span></label>
+        </div>
+        <div class="field-row marked-fit-row">
+          <button class="btn small" id="markedFitBtn" type="button" title="Fit every marked line in the part of the spectrum shown together, one Gaussian each (whatever the Fitting Model) on a straight-line baseline, in velocity relative to the redshift: Tied gives them one velocity and one width, so the strong lines pin down the weak ones ([N II] beside Hα, the [S II] doublet)">Fit marked lines</button>
+          <label class="check" title="One velocity and one width (km/s) for every line, a peak for each; untick to let each line have its own"><input type="checkbox" id="markedFitTied" checked><span>Tied</span></label>
+          <button class="btn small" id="lineDeleteFits" type="button" title="Delete all the fits: every line measured (the Line measurements card) and the fit of the marked lines, and their curves on the plot; asks first. To delete one fit, click × on its row in the card.">Delete fits…</button>
+        </div>
+        <div class="field-row">
+          <label class="field rest-field" title="Redshift of the object: velocities are then measured relative to it, and marked lines are shifted by it. Online… › Redshift looks it up.">
+            <span>Redshift z</span>
+            <input type="number" id="lineZ" step="any" placeholder="0">
+          </label>
+          <label class="field grow" title="Mark where lines fall at this redshift">
+            <span>Mark lines</span>
+            <select id="lineMarkSet">
+              <option value="">None</option>
+              <option value="common">Common lines</option>
             </select>
           </label>
         </div>
-        <div class="field-row">
-          <label class="field"><span>Rows below</span><input type="number" id="exLower" min="0.5" step="0.5" value="5"></label>
-          <label class="field"><span>Rows above</span><input type="number" id="exUpper" min="0.5" step="0.5" value="5"></label>
+        <div class="field-row edit-lines-row">
+          <button class="btn small" id="editLinesBtn" type="button" title="Change, delete or add the lines of the Common lines list (also the Rest λ choices), paste them as CSV, or put back the list as shipped; your list is kept for next time">Edit lines…</button>
         </div>
-        <div class="field-row">
+        <label class="check" title="Refer the velocities of the next lines measured to the solar-system barycenter: the observer's velocity toward the target at mid-exposure (the Earth's orbit and rotation) is added. Needs the time (DATE-OBS…), the target (RA/DEC…) and, for the rotation, the site (SITELAT/SITELONG…) in the header."><input type="checkbox" id="lineBary"><span>Barycentric velocities</span></label>
+        <p class="panel-hint" id="lineBaryNote" aria-live="polite"></p>
+        <p class="panel-hint">Results are listed in the <strong>Line measurements</strong> card.</p>
+        <div class="line-dock" id="lineDock"></div>
+      </section>
+
+      <section class="panel" id="contPanel" data-tab="tools" hidden>
+        <h2>Continuum</h2>
+        <label class="check" title="Turn on continuum regions, as the Continuum button in the toolbar does (R): a drag marks a continuum region, a click removes one"><input type="checkbox" id="regionEnable"><span>Enable continuum regions</span></label>
+        <details class="instructions" id="contInstructions">
+          <summary>Procedure</summary>
+          <p class="panel-hint">Untick the <strong>Enable continuum regions</strong> box to fit the entire spectrum using sigma-clipping to ignore lines. Tick the box to mark continuum regions. Add a region by marking its anchor and dragging to the endpoint. Marked regions exist until removed or cleared. Click <strong>Fit</strong> to update the continuum fit.</p>
+        </details>        <div class="field-row">
           <label class="field">
-            <span>Sky</span>
-            <select id="exSky">
-              <option value="none">None</option>
-              <option value="median" selected>Median</option>
-              <option value="linear">Linear across slit</option>
+            <span>Function</span>
+            <select id="contMethod">
+              <option value="poly">Polynomial</option>
+              <option value="spline">Cubic spline</option>
+              <option value="loess">LOESS</option>
             </select>
           </label>
-          <label class="field"><span>Sky from</span><input type="number" id="exSkyInner" min="0" step="1" value="10"></label>
-          <label class="field"><span>to (rows)</span><input type="number" id="exSkyOuter" min="1" step="1" value="30"></label>
+          <label class="field narrow-field">
+            <span id="contOrderLabel">Order</span>
+            <input type="number" id="contOrder" min="0" max="15" step="1" value="3">
+          </label>
         </div>
-        <div class="seg-field wide-label">
-          <span id="exMethodLabel">Method</span>
-          <div class="segmented" id="exMethod" role="radiogroup" aria-labelledby="exMethodLabel">
-            <button type="button" role="radio" aria-checked="true" data-value="sum">Sum</button>
-            <button type="button" role="radio" aria-checked="false" data-value="optimal">Optimal</button>
-          </div>
-        </div>
+        <label class="inline-field" id="contDegreeField" hidden title="The degree of each local LOESS fit: 1 (a line) or 2 (a parabola)">
+          <span>Degree</span>
+          <select id="contDegree"><option value="1">1</option><option value="2">2</option></select>
+        </label>
+        <label class="check" id="contRobustField" hidden title="In each fit, give points far from the curve less weight, so that broad or crowded lines pull the continuum less before clipping removes them"><input type="checkbox" id="contRobust"><span>Robust</span></label>
         <div class="field-row">
-          <label class="field" title="Electrons per ADU (GAIN keyword)"><span>Gain e⁻/ADU</span><input type="number" id="exGain" min="0.01" step="any" value="1"></label>
-          <label class="field" title="Read noise in electrons (RDNOISE keyword)"><span>Read noise e⁻</span><input type="number" id="exRN" min="0" step="any" value="0"></label>
-          <label class="field" title="Bias level in ADU, used only for the noise estimate (BIASLEV keyword)"><span>Bias ADU</span><input type="number" id="exBias" step="any" value="0"></label>
+          <label class="field" title="Leave out points this many σ below the fit (absorption lines)"><span>Clip below σ</span><input type="number" id="contLow" min="0.5" step="0.5" value="2"></label>
+          <label class="field" title="Leave out points this many σ above the fit (emission lines)"><span>Clip above σ</span><input type="number" id="contHigh" min="0.5" step="0.5" value="3"></label>
         </div>
         <div class="field-row actions">
-          <button class="btn small" id="exFind" type="button" title="Put the aperture on the brightest spectrum">Brightest</button>
-          <button class="btn small" id="exWhole" type="button" title="Sum the whole slit with no sky subtraction (for an arc lamp)">Whole slit (arc)</button>
-          <button class="btn small" id="exProfile" type="button" title="The frame along the trace, with the aperture and sky bands (drag their edges), the S/N for each aperture width, and the aperture and sky bands with the best S/N">Profile and S/N…</button>
+          <button class="btn small primary" id="contFit" type="button" title="Fit the continuum of the current spectrum (it is then refitted whenever the spectrum changes)">Fit</button>
+          <button class="btn small" id="contClear" type="button" title="Remove the continuum" disabled>Delete fit</button>
+          <button class="btn small" id="contClearRegions" type="button" title="Forget the continuum regions and fit the whole spectrum" disabled>Clear regions</button>
         </div>
-        <div class="rect-box" id="exRectBox" hidden>
-          <div class="field-row">
-            <label class="check" title="Resample the frame with the wavelength solution from along the slit, so each column is one wavelength on every row: the tilted arc and sky lines become straight, and the frame and its extracted spectra have a linear wavelength scale"><input type="checkbox" id="exRectify"><span>Rectify the frame</span></label>
-            <label class="field narrow-field" title="How the frame is resampled: Bilinear (between the 2 nearest pixels in each direction; smooths slightly) or Bicubic (cubic convolution of the 4 nearest; keeps lines sharper, can ring slightly next to sharp features)">
-              <span>Resampling</span>
-              <select id="exRectMethod"><option value="bilinear">Bilinear</option><option value="bicubic">Bicubic</option></select>
-            </label>
-          </div>
-          <div class="field-row actions">
-            <button class="btn small" id="exRectSave" type="button" disabled title="Save the rectified frame as a FITS image with a linear wavelength scale">Save rectified frame…</button>
-          </div>
+        <label class="check" title="Divide the spectrum (and its errors) by the continuum"><input type="checkbox" id="contNormalize" disabled><span>Normalize (divide by the continuum)</span></label>
+        <label class="check" id="contAllField" title="Fit the continuum of every spectrum in the OVERLAYS list with the same settings and regions, and normalize them too when Normalize is ticked"><input type="checkbox" id="contAll"><span>Apply to all spectra</span></label>
+        <p class="panel-note mono" id="contInfo"></p>
+      </section>
+
+      <section class="panel" id="centroidPanel" data-tab="tools" hidden>
+        <h2>Centroid</h2>
+        <label class="check" title="Show the center of the line near the cursor (same as the Centroid button, key E)"><input type="checkbox" id="centroidShow"><span>Enable Centroid</span></label>
+        <label class="check" title="Show the Centroid card at the top of the sidebar, under its tabs, where it stays in view on every tab, instead of over the plot"><input type="checkbox" id="centroidInSidebar"><span>Show output in the sidebar</span></label>
+        <label class="field">
+          <span>Search radius</span>
+          <select id="centroidBox" title="How far from the cursor to look for the line: a fixed radius in pixels, or a multiple of the line's FWHM (2 × FWHM, the default, holds the whole line with some continuum on each side)."></select>
+        </label>
+        <label class="field">
+          <span>Method</span>
+          <select id="centroidMethod" title="Weighted moments: the mean wavelength weighted by the line's height, within one FWHM of its middle. Gaussian fit: a Gaussian fitted to the line, with an uncertainty for its center."></select>
+        </label>
+        <label class="field">
+          <span>Detection</span>
+          <select id="centroidDetect" title="How far above the noise a line's peak (or below it, its depth) must stand. Lower finds fainter lines, but noise is found more often too."></select>
+        </label>
+        <p class="panel-hint">Key: E shows/hides (L holds it).</p>
+      </section>
+
+      <section class="panel" id="smoothPanel" data-tab="tools" hidden>
+        <h2>Smoothing</h2>
+        <label class="check" title="Smooth the current spectrum (same as the Smooth button, key S)"><input type="checkbox" id="smoothEnable"><span>Enable Smoothing</span></label>
+        <div class="field-row">
+          <label class="field">
+            <span>Method</span>
+            <select id="smoothMethod"></select>
+          </label>
+          <label class="field narrow-field">
+            <span id="smoothWidthLabel">Width (px)</span>
+            <input type="number" id="smoothWidth" min="2" max="501" step="1" value="5">
+          </label>
         </div>
-        <label class="check"><input type="checkbox" id="exShowSky"><span>Show the subtracted sky as an overlay</span></label>
-        <p class="panel-note mono" id="exInfo"></p>
+        <label class="inline-field" id="smoothOrderField" hidden>
+          <span>Polynomial order</span>
+          <select id="smoothOrder"><option value="2">2</option><option value="3">3</option><option value="4">4</option></select>
+        </label>
+        <div class="field-row" id="smoothLoessFields" hidden>
+          <label class="inline-field" title="The degree of the polynomial fitted around each point: 1 (a line) or 2 (a parabola, which follows peaks better)">
+            <span>Degree</span>
+            <select id="smoothDegree"><option value="1">1</option><option value="2">2</option></select>
+          </label>
+          <label class="check" title="Fit again with points that lie far from the curve given less weight, so that cosmic rays and narrow lines are ignored"><input type="checkbox" id="smoothRobust"><span>Robust</span></label>
+        </div>
+        <label class="check"><input type="checkbox" id="smoothShowOriginal" checked><span>Show the original (dimmed)</span></label>
+        <label class="check" id="smoothAllField" title="Smooth every spectrum in the OVERLAYS list the same way, not just the current one"><input type="checkbox" id="smoothAll"><span>Apply to all spectra</span></label>
       </section>
 
       <section class="panel" id="calPanel" data-tab="tools" hidden>
@@ -396,60 +476,77 @@
         </div>
       </section>
 
-      <section class="panel" id="smoothPanel" data-tab="tools" hidden>
-        <h2>Smoothing</h2>
-        <label class="check" title="Smooth the current spectrum (same as the Smooth button, key S)"><input type="checkbox" id="smoothEnable"><span>Enable Smoothing</span></label>
+      <section class="panel" id="extractPanel" data-tab="tools" hidden>
+        <h2>Extraction</h2>
+        <label class="check" title="Show the aperture on the frame and place it by clicking the frame (same as the Extract button)"><input type="checkbox" id="exEnable"><span>Enable Extraction</span></label>
+        <p class="panel-hint">Click the frame to put the aperture on a spectrum. Rows count from 1.</p>
+        <div class="field-row">
+          <label class="field"><span>Center row</span><input type="number" id="exCenter" step="0.1"></label>
+          <label class="field">
+            <span>Trace</span>
+            <select id="exTrace">
+              <option value="0">Straight</option>
+              <option value="1">Follow, order 1</option>
+              <option value="2" selected>Follow, order 2</option>
+              <option value="3">Follow, order 3</option>
+            </select>
+          </label>
+        </div>
+        <div class="field-row">
+          <label class="field"><span>Rows below</span><input type="number" id="exLower" min="0.5" step="0.5" value="5"></label>
+          <label class="field"><span>Rows above</span><input type="number" id="exUpper" min="0.5" step="0.5" value="5"></label>
+        </div>
         <div class="field-row">
           <label class="field">
-            <span>Method</span>
-            <select id="smoothMethod"></select>
+            <span>Sky</span>
+            <select id="exSky">
+              <option value="none">None</option>
+              <option value="median" selected>Median</option>
+              <option value="linear">Linear across slit</option>
+            </select>
           </label>
-          <label class="field narrow-field">
-            <span id="smoothWidthLabel">Width (px)</span>
-            <input type="number" id="smoothWidth" min="2" max="501" step="1" value="5">
-          </label>
+          <label class="field"><span>Sky from</span><input type="number" id="exSkyInner" min="0" step="1" value="10"></label>
+          <label class="field"><span>to (rows)</span><input type="number" id="exSkyOuter" min="1" step="1" value="30"></label>
         </div>
-        <label class="inline-field" id="smoothOrderField" hidden>
-          <span>Polynomial order</span>
-          <select id="smoothOrder"><option value="2">2</option><option value="3">3</option><option value="4">4</option></select>
-        </label>
-        <div class="field-row" id="smoothLoessFields" hidden>
-          <label class="inline-field" title="The degree of the polynomial fitted around each point: 1 (a line) or 2 (a parabola, which follows peaks better)">
-            <span>Degree</span>
-            <select id="smoothDegree"><option value="1">1</option><option value="2">2</option></select>
-          </label>
-          <label class="check" title="Fit again with points that lie far from the curve given less weight, so that cosmic rays and narrow lines are ignored"><input type="checkbox" id="smoothRobust"><span>Robust</span></label>
+        <div class="seg-field wide-label">
+          <span id="exMethodLabel">Method</span>
+          <div class="segmented" id="exMethod" role="radiogroup" aria-labelledby="exMethodLabel">
+            <button type="button" role="radio" aria-checked="true" data-value="sum">Sum</button>
+            <button type="button" role="radio" aria-checked="false" data-value="optimal">Optimal</button>
+          </div>
         </div>
-        <label class="check"><input type="checkbox" id="smoothShowOriginal" checked><span>Show the original (dimmed)</span></label>
-        <label class="check" id="smoothAllField" title="Smooth every spectrum in the OVERLAYS list the same way, not just the current one"><input type="checkbox" id="smoothAll"><span>Apply to all spectra</span></label>
-      </section>
-
-      <section class="panel" id="centroidPanel" data-tab="tools" hidden>
-        <h2>Centroid</h2>
-        <label class="check" title="Show the center of the line near the cursor (same as the Centroid button, key E)"><input type="checkbox" id="centroidShow"><span>Enable Centroid</span></label>
-        <label class="check" title="Show the Centroid card at the top of the sidebar, under its tabs, where it stays in view on every tab, instead of over the plot"><input type="checkbox" id="centroidInSidebar"><span>Show output in the sidebar</span></label>
-        <label class="field">
-          <span>Search radius</span>
-          <select id="centroidBox" title="How far from the cursor to look for the line: a fixed radius in pixels, or a multiple of the line's FWHM (2 × FWHM, the default, holds the whole line with some continuum on each side)."></select>
-        </label>
-        <label class="field">
-          <span>Method</span>
-          <select id="centroidMethod" title="Weighted moments: the mean wavelength weighted by the line's height, within one FWHM of its middle. Gaussian fit: a Gaussian fitted to the line, with an uncertainty for its center."></select>
-        </label>
-        <label class="field">
-          <span>Detection</span>
-          <select id="centroidDetect" title="How far above the noise a line's peak (or below it, its depth) must stand. Lower finds fainter lines, but noise is found more often too."></select>
-        </label>
-        <p class="panel-hint">Key: E shows/hides (L holds it).</p>
+        <div class="field-row">
+          <label class="field" title="Electrons per ADU (GAIN keyword)"><span>Gain e⁻/ADU</span><input type="number" id="exGain" min="0.01" step="any" value="1"></label>
+          <label class="field" title="Read noise in electrons (RDNOISE keyword)"><span>Read noise e⁻</span><input type="number" id="exRN" min="0" step="any" value="0"></label>
+          <label class="field" title="Bias level in ADU, used only for the noise estimate (BIASLEV keyword)"><span>Bias ADU</span><input type="number" id="exBias" step="any" value="0"></label>
+        </div>
+        <div class="field-row actions">
+          <button class="btn small" id="exFind" type="button" title="Put the aperture on the brightest spectrum">Brightest</button>
+          <button class="btn small" id="exWhole" type="button" title="Sum the whole slit with no sky subtraction (for an arc lamp)">Whole slit (arc)</button>
+          <button class="btn small" id="exProfile" type="button" title="The frame along the trace, with the aperture and sky bands (drag their edges), the S/N for each aperture width, and the aperture and sky bands with the best S/N">Profile and S/N…</button>
+        </div>
+        <div class="rect-box" id="exRectBox" hidden>
+          <div class="field-row">
+            <label class="check" title="Resample the frame with the wavelength solution from along the slit, so each column is one wavelength on every row: the tilted arc and sky lines become straight, and the frame and its extracted spectra have a linear wavelength scale"><input type="checkbox" id="exRectify"><span>Rectify the frame</span></label>
+            <label class="field narrow-field" title="How the frame is resampled: Bilinear (between the 2 nearest pixels in each direction; smooths slightly) or Bicubic (cubic convolution of the 4 nearest; keeps lines sharper, can ring slightly next to sharp features)">
+              <span>Resampling</span>
+              <select id="exRectMethod"><option value="bilinear">Bilinear</option><option value="bicubic">Bicubic</option></select>
+            </label>
+          </div>
+          <div class="field-row actions">
+            <button class="btn small" id="exRectSave" type="button" disabled title="Save the rectified frame as a FITS image with a linear wavelength scale">Save rectified frame…</button>
+          </div>
+        </div>
+        <label class="check"><input type="checkbox" id="exShowSky"><span>Show the subtracted sky as an overlay</span></label>
+        <p class="panel-note mono" id="exInfo"></p>
       </section>
 
       <div class="tools-head" data-tab="analyze">
-        <label class="check" title="Show the settings of Line measurement and Continuum even while Lines or Continuum is off"><input type="checkbox" id="showAllAnalyze"><span>Show settings of tools that are off</span></label>
-        <p class="panel-hint tools-empty" id="analyzeEmpty" data-tab="analyze">No tools are on. Turn on <strong>Lines</strong> (M) or <strong>Continuum</strong> (R) in the toolbar, and its settings appear here.</p>
+        <label class="check" title="Unfold every section of this tab; clear it to fold them all to their titles"><input type="checkbox" id="showAnalyzeSettings"><span>Show settings for all tools</span></label>
       </div>
 
       <div class="tools-head" data-tab="process">
-        <label class="check" title="Unfold every section of this tab; clear it to fold them all to their titles"><input type="checkbox" id="showProcessSettings"><span>Show settings of all tools</span></label>
+        <label class="check" title="Unfold every section of this tab; clear it to fold them all to their titles"><input type="checkbox" id="showProcessSettings"><span>Show settings for all tools</span></label>
         <p class="panel-hint">Calibrating, cleaning, combining and reducing 2-D frames, flux calibrating, correcting and combining spectra, running steps on many files, and planning a night. <strong>FRAME CALIBRATION</strong>, <strong>COMBINE FRAMES</strong>, <strong>BATCH PROCESSING</strong>, <strong>SCRIPTING</strong> and the <strong>AIRMASS PLANNER</strong> work without a frame open; <strong>FLUX CALIBRATION</strong>, <strong>TELLURIC CORRECTION</strong> and <strong>COMBINE SPECTRA</strong> appear when a spectrum is open, and the others when a 2-D frame is open.</p>
       </div>
 
@@ -712,101 +809,6 @@
         </div>
       </section>
 
-      <section class="panel" id="linePanel" data-tab="analyze" hidden>
-        <h2>Line measurement</h2>
-        <label class="check" title="Turn on Measure mode, as Mode › Measure lines in the toolbar does (M)"><input type="checkbox" id="lineEnable"><span>Enable Line Measurements</span></label>
-        <details class="instructions" id="lineInstructions">
-          <summary>Procedure</summary>
-          <p class="panel-hint">Drag across a line, with some continuum on both sides. When continuum regions are marked, the line is measured between the regions on either side of it: a drag is cut back to their edges, and a click between two regions measures the whole gap. The fitted continuum is used if there is one, otherwise a straight line through the regions, or between the ends.</p>
-        </details>
-        <label class="check" title="Measure lines without regard to the marked continuum regions, which stay in use for the continuum fit; you can still mark new ones (R)"><input type="checkbox" id="lineIgnoreRegions"><span>Ignore continuum regions</span></label>
-        <label class="check" title="Show the Line measurements card here in the sidebar, where its table scrolls sideways, instead of over the plot"><input type="checkbox" id="lineInSidebar"><span>Show output in the sidebar</span></label>
-        <label class="check" id="lineMeasureAllField" title="Measure the same wavelength range in every spectrum shown (the current one and each visible overlay), one row each in the Line measurements card"><input type="checkbox" id="lineMeasureAll"><span>Apply to all spectra</span></label>
-        <div class="field-row">
-          <label class="field grow" title="The profile fitted to the lines you measure next, and by Refit; with Refit on model change ticked, choosing a model also fits the selected line (or all lines) again with it, in a new row of the card below the earlier fit, so fits can be compared (× on a row deletes it). Its values (with errors) are shown in the card and its curve drawn. None: the values measured directly from the data. Fit marked lines always fits one Gaussian per line, whatever the model.">
-            <span>Fitting Model</span>
-            <select id="lineModel"></select>
-          </label>
-          <label class="field rest-field" title="Rest wavelength for the velocity of the next lines measured (optional)">
-            <span>Rest λ</span>
-            <input type="number" id="lineRest" step="any" list="restLines" placeholder="none">
-          </label>
-          <datalist id="restLines"></datalist>
-        </div>
-        <div class="field-row refit-row">
-          <button class="btn small" id="lineRefitBtn" type="button" title="Fit the selected line, or all lines, again with the Fitting Model: each new fit is a new row below the earlier one, so they can be compared (× on a row deletes it)">Refit</button>
-          <select id="lineRefitScope" title="What Refit (and a change of model, with Refit on model change) fits again: the line selected in the Line measurements card (click its row; the latest line until you do), or every line measured" aria-label="Lines to refit">
-            <option value="selected">Selected line</option>
-            <option value="all">All lines</option>
-          </select>
-          <label class="check" title="Fit again at once when the Fitting Model is changed (the selected line, or all lines); untick to have a new model apply only to the lines measured next, until you click Refit"><input type="checkbox" id="lineRefitAuto"><span>Refit on model change</span></label>
-        </div>
-        <div class="field-row marked-fit-row">
-          <button class="btn small" id="markedFitBtn" type="button" title="Fit every marked line in the part of the spectrum shown together, one Gaussian each (whatever the Fitting Model) on a straight-line baseline, in velocity relative to the redshift: Tied gives them one velocity and one width, so the strong lines pin down the weak ones ([N II] beside Hα, the [S II] doublet)">Fit marked lines</button>
-          <label class="check" title="One velocity and one width (km/s) for every line, a peak for each; untick to let each line have its own"><input type="checkbox" id="markedFitTied" checked><span>Tied</span></label>
-          <button class="btn small" id="lineDeleteFits" type="button" title="Delete all the fits: every line measured (the Line measurements card) and the fit of the marked lines, and their curves on the plot; asks first. To delete one fit, click × on its row in the card.">Delete fits…</button>
-        </div>
-        <div class="field-row">
-          <label class="field rest-field" title="Redshift of the object: velocities are then measured relative to it, and marked lines are shifted by it. Online… › Redshift looks it up.">
-            <span>Redshift z</span>
-            <input type="number" id="lineZ" step="any" placeholder="0">
-          </label>
-          <label class="field grow" title="Mark where lines fall at this redshift">
-            <span>Mark lines</span>
-            <select id="lineMarkSet">
-              <option value="">None</option>
-              <option value="common">Common lines</option>
-            </select>
-          </label>
-        </div>
-        <div class="field-row edit-lines-row">
-          <button class="btn small" id="editLinesBtn" type="button" title="Change, delete or add the lines of the Common lines list (also the Rest λ choices), paste them as CSV, or put back the list as shipped; your list is kept for next time">Edit lines…</button>
-        </div>
-        <label class="check" title="Refer the velocities of the next lines measured to the solar-system barycenter: the observer's velocity toward the target at mid-exposure (the Earth's orbit and rotation) is added. Needs the time (DATE-OBS…), the target (RA/DEC…) and, for the rotation, the site (SITELAT/SITELONG…) in the header."><input type="checkbox" id="lineBary"><span>Barycentric velocities</span></label>
-        <p class="panel-hint" id="lineBaryNote" aria-live="polite"></p>
-        <p class="panel-hint">Results are listed in the <strong>Line measurements</strong> card.</p>
-        <div class="line-dock" id="lineDock"></div>
-      </section>
-
-      <section class="panel" id="contPanel" data-tab="analyze" hidden>
-        <h2>Continuum</h2>
-        <label class="check" title="Turn on continuum regions, as the Continuum button in the toolbar does (R): a drag marks a continuum region, a click removes one"><input type="checkbox" id="regionEnable"><span>Enable continuum regions</span></label>
-        <details class="instructions" id="contInstructions">
-          <summary>Procedure</summary>
-          <p class="panel-hint">Untick the <strong>Enable continuum regions</strong> box to fit the entire spectrum using sigma-clipping to ignore lines. Tick the box to mark continuum regions. Add a region by marking its anchor and dragging to the endpoint. Marked regions exist until removed or cleared. Click <strong>Fit</strong> to update the continuum fit.</p>
-        </details>        <div class="field-row">
-          <label class="field">
-            <span>Function</span>
-            <select id="contMethod">
-              <option value="poly">Polynomial</option>
-              <option value="spline">Cubic spline</option>
-              <option value="loess">LOESS</option>
-            </select>
-          </label>
-          <label class="field narrow-field">
-            <span id="contOrderLabel">Order</span>
-            <input type="number" id="contOrder" min="0" max="15" step="1" value="3">
-          </label>
-        </div>
-        <label class="inline-field" id="contDegreeField" hidden title="The degree of each local LOESS fit: 1 (a line) or 2 (a parabola)">
-          <span>Degree</span>
-          <select id="contDegree"><option value="1">1</option><option value="2">2</option></select>
-        </label>
-        <label class="check" id="contRobustField" hidden title="In each fit, give points far from the curve less weight, so that broad or crowded lines pull the continuum less before clipping removes them"><input type="checkbox" id="contRobust"><span>Robust</span></label>
-        <div class="field-row">
-          <label class="field" title="Leave out points this many σ below the fit (absorption lines)"><span>Clip below σ</span><input type="number" id="contLow" min="0.5" step="0.5" value="2"></label>
-          <label class="field" title="Leave out points this many σ above the fit (emission lines)"><span>Clip above σ</span><input type="number" id="contHigh" min="0.5" step="0.5" value="3"></label>
-        </div>
-        <div class="field-row actions">
-          <button class="btn small primary" id="contFit" type="button" title="Fit the continuum of the current spectrum (it is then refitted whenever the spectrum changes)">Fit</button>
-          <button class="btn small" id="contClear" type="button" title="Remove the continuum" disabled>Delete fit</button>
-          <button class="btn small" id="contClearRegions" type="button" title="Forget the continuum regions and fit the whole spectrum" disabled>Clear regions</button>
-        </div>
-        <label class="check" title="Divide the spectrum (and its errors) by the continuum"><input type="checkbox" id="contNormalize" disabled><span>Normalize (divide by the continuum)</span></label>
-        <label class="check" id="contAllField" title="Fit the continuum of every spectrum in the OVERLAYS list with the same settings and regions, and normalize them too when Normalize is ticked"><input type="checkbox" id="contAll"><span>Apply to all spectra</span></label>
-        <p class="panel-note mono" id="contInfo"></p>
-      </section>
-
       <section class="panel" id="kwplotPanel" data-tab="analyze" hidden>
         <h2>Keyword plot</h2>
         <div class="field-row">
@@ -1027,7 +1029,7 @@
         <h2>Settings</h2>
         <details class="settings-included">
           <summary>What is saved</summary>
-          <p>Smoothing (on or off, method, width, order, and Show original) · Draw as and Error band · continuum method, order or pieces, and clipping · Gaussian fit in LINE MEASUREMENT · cursor color and readout, and where the cursor, centroid, and line measurements are shown · Theme · Spectrum colors · Offline answers (Keep, Use first) · Include heading information in CSV · Ask before closing a changed spectrum · Extract on or off · Resampling for Rectify the frame · Show predicted wavelengths · Interpolate between arcs, by what, its order, and Beyond the arcs · the cosmic-ray settings · Calibrate the frame, Combine by, Clip and Normalize the flat · COMBINE FRAMES' Combine by, Clip, Normalize, Weight by and Calibrate each frame first · the Frame calibration window's choices · the slit angle keywords · KEYWORD PLOT's keywords and Open output in the sidebar · Barycentric velocities · the IFU cube's Image, Aperture radius and Combine by · FRAME DISPLAY's Scale limits, Stretch, Color map, Invert and Slit profile · the sidebar tab, folded sections, and Show settings of tools that are off (on Tools and on Analyze).</p>
+          <p>Smoothing (on or off, method, width, order, and Show original) · Draw as and Error band · continuum method, order or pieces, and clipping · Gaussian fit in LINE MEASUREMENT · cursor color and readout, and where the cursor, centroid, and line measurements are shown · Theme · Spectrum colors · Offline answers (Keep, Use first) · Include heading information in CSV · Ask before closing a changed spectrum · Extract on or off · Resampling for Rectify the frame · Show predicted wavelengths · Interpolate between arcs, by what, its order, and Beyond the arcs · the cosmic-ray settings · Calibrate the frame, Combine by, Clip and Normalize the flat · COMBINE FRAMES' Combine by, Clip, Normalize, Weight by and Calibrate each frame first · the Frame calibration window's choices · the slit angle keywords · KEYWORD PLOT's keywords and Open output in the sidebar · Barycentric velocities · the IFU cube's Image, Aperture radius and Combine by · FRAME DISPLAY's Scale limits, Stretch, Color map, Invert and Slit profile · Auto-fit flux · the sidebar tab and folded sections.</p>
           <p>Not saved: the spectrum itself, the view, continuum regions, line measurements, overlays, and wavelength solutions.</p>
         </details>
         <div class="settings-buttons">

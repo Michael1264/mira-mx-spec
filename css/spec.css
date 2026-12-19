@@ -265,9 +265,6 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .line-card .line-table td.fit-col small { font-family: var(--mono); }
 .plot-pane .line-card { max-width: min(860px, calc(100% - 110px)); }
 
-/* Expand / Lines / Regions mode buttons in the toolbar: at most one is on */
-.mode-buttons { display: flex; gap: 4px; }
-.mode-buttons .btn:disabled { opacity: 0.45; }
 .plot-tile canvas.mode-pan { cursor: grab; }
 .plot-tile canvas.mode-pan.panning { cursor: grabbing; }
 /* Expand: the crosshair with a magnifying glass */
@@ -579,6 +576,14 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 
 /* Save, with its menu beside it (as in Mira MX) */
 .save-split #saveMain { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+
+/* The toolbar's groups, a thin line between them: view, tools, frames, and windows */
+.toolbar .tool-group.tb-sep { padding-left: 7px; border-left: 1px solid var(--border); }
+/* Fit, with its menu beside it: Fit all, Fit flux to view, Auto-fit flux */
+.fit-split #fitBtn { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.fit-split .recent-btn { border-left: 1px solid var(--border); }
+.drop-check { cursor: pointer; }
+.drop-check input { margin: 0 6px 0 0; vertical-align: -2px; }
 
 /* Movable windows (js/dialog-move.js, from Mira MX): drag by the title bar, double-click it to center */
 .dialog-head.dialog-drag { cursor: move; touch-action: none; user-select: none; }

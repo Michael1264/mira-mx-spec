@@ -15,9 +15,11 @@ test('settings: defaults, checking, and files', () => {
   const d = defaultSettings();
   assert.equal(d.smoothOn, false);
   assert.equal(d.smoothMethod, 'boxcar');
-  assert.equal(d.showAllTools, false);
-  assert.equal(d.showAllAnalyze, false);
-  assert.match(readFileSync(new URL('../index.html', import.meta.url), 'utf8'), /<div class="tools-head" data-tab="analyze">\s*<label class="check"[^>]*><input type="checkbox" id="showAllAnalyze"><span>Show settings of tools that are off<\/span>/);
+  assert.equal(d.autoFitY, false);
+  assert.ok(d.sidebarFolded.includes('linePanel') && d.sidebarFolded.includes('statsPanel') && !d.sidebarFolded.includes('extractPanel'));
+  for (const tab of ['Tools', 'Analyze', 'Process']) assert.match(readFileSync(new URL('../index.html', import.meta.url), 'utf8'), new RegExp('<div class="tools-head" data-tab="' + tab.toLowerCase() + '">\\s*<label class="check"[^>]*><input type="checkbox" id="show' + tab + 'Settings"><span>Show settings for all tools</span>'));
+  // Files from before the Tools and Analyze tabs folded their sections
+  assert.deepEqual(validateSettings({ showAllTools: true, showAllAnalyze: false }).rejected, []);
   // Files from before smoothing had an on/off switch: method "none" meant off
   assert.equal(validateSettings({ smoothMethod: 'none' }).settings.smoothOn, false);
   assert.equal(validateSettings({ smoothMethod: 'none' }).settings.smoothMethod, 'boxcar');
@@ -102,9 +104,13 @@ test('tool sections are sidebar sections on the Tools tab with a toolbar button'
 
 test('the toolbar has Expand, Lines, and Continuum toggle buttons and no Mode drop-down; Line measurement has its Enable and region checkboxes', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  const group = html.slice(html.indexOf('id="modeButtons"'), html.indexOf('</div>', html.indexOf('id="modeButtons"')));
-  assert.deepEqual([...group.matchAll(/<button class="btn toggle" id="(\w+)"[^>]*aria-pressed="\w+"[^>]*>(\w+)</g)].map((m) => [m[1], m[2]]),
-    [['expandBtn', 'Expand'], ['linesBtn', 'Lines'], ['regionsBtn', 'Continuum']]);
+  const group = (label) => html.slice(html.indexOf(`aria-label="${label}">`), html.indexOf('\n    </div>', html.indexOf(`aria-label="${label}">`)));
+  const toggles = (label) => [...group(label).matchAll(/<button class="btn toggle" id="(\w+)"[^>]*aria-pressed="\w+"[^>]*>(\w+)</g)].map((m) => [m[1], m[2]]);
+  // Expand with the view's buttons; Lines and Continuum lead the tools, in the order of the Tools tab
+  assert.deepEqual(toggles('View'), [['expandBtn', 'Expand'], ['cursorBtn', 'Cursor']]);
+  assert.deepEqual(toggles('Tools'), [['linesBtn', 'Lines'], ['regionsBtn', 'Continuum'], ['centroidBtn', 'Centroid'], ['smoothBtn', 'Smooth']]);
+  assert.deepEqual(toggles('Frames'), [['calBtn', 'Calibrate'], ['extractBtn', 'Extract']]);
+  assert.match(group('View'), /id="fitMenu"[\s\S]*id="fitYBtn"[\s\S]*id="autoFitY"/);
   assert.ok(!html.includes('modeSelect'));
   const body = html.slice(html.indexOf('id="linePanel"'), html.indexOf('</section>', html.indexOf('id="linePanel"')));
   assert.match(body, /<h2>[^<]+<\/h2>\s*<label class="check"[^>]*><input type="checkbox" id="lineEnable"><span>Enable Line Measurements<\/span>/);

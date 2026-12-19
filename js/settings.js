@@ -36,13 +36,17 @@ export const SETTINGS_APP_OLD = ['Mira FITS Spec'];
 
 /** Sidebar tabs, in order: key → label. */
 export const SIDEBAR_TABS = { data: 'Data', tools: 'Tools', analyze: 'Analyze', process: 'Process' };
-/** The Process tab's sections, folded to their titles at first, as in Mira MX; its "Show settings of all tools" unfolds them. */
+/** The Process tab's sections, folded to their titles at first, as in Mira MX; its "Show settings for all tools" unfolds them. */
 export const PROCESS_SECTIONS = ['reducePanel', 'pmPanel', 'combinePanel', 'crPanel', 'arithPanel', 'fluxPanel', 'tellPanel', 'specCombinePanel', 'batchPanel', 'scriptPanel', 'plannerPanel'];
+/** The Tools tab's sections, in order: each tool's section, folded to its title until the tool is turned on. */
+export const TOOL_TAB_SECTIONS = ['linePanel', 'contPanel', 'centroidPanel', 'smoothPanel', 'calPanel', 'extractPanel'];
+/** The Analyze tab's sections, folded to their titles at first. */
+export const ANALYZE_SECTIONS = ['kwplotPanel', 'statsPanel', 'rvPanel'];
 /** Every sidebar section (each can be folded). */
 export const SIDEBAR_SECTIONS = [
   'dataPanel', 'cubePanel', 'infoPanel', 'displayPanel', 'framePanel', 'inspectPanel', 'overlayPanel', 'printPanel', 'sampPanel', 'cursorReadoutPanel',
-  'extractPanel', 'calPanel', 'smoothPanel', 'centroidPanel',
-  'contPanel', 'linePanel', 'kwplotPanel', 'statsPanel', 'rvPanel',
+  'linePanel', 'contPanel', 'centroidPanel', 'smoothPanel', 'calPanel', 'extractPanel',
+  'kwplotPanel', 'statsPanel', 'rvPanel',
   'reducePanel', 'pmPanel', 'combinePanel', 'crPanel', 'arithPanel', 'fluxPanel', 'tellPanel', 'specCombinePanel', 'batchPanel', 'scriptPanel', 'plannerPanel',
 ];
 
@@ -113,10 +117,11 @@ export const SCHEMA = {
   lineCardCollapsed: [bool(), false],
   cursorColor: [color(), DEFAULT_CURSOR_COLOR],
   cursorReadout: [bool(), true],
+  // Auto-fit flux (the ▾ beside Fit): the flux axis fitted to the wavelengths shown each time they change
+  autoFitY: [bool(), false],
   sidebarTab: [oneOf(Object.keys(SIDEBAR_TABS)), 'data'],
-  sidebarFolded: [sections(), PROCESS_SECTIONS],
-  showAllTools: [bool(), false],
-  showAllAnalyze: [bool(), false],
+  // Every section of Tools, Analyze and Process folded at first, but EXTRACTION, whose Extract button starts pressed
+  sidebarFolded: [sections(), [...TOOL_TAB_SECTIONS.filter((id) => id !== 'extractPanel'), ...ANALYZE_SECTIONS, ...PROCESS_SECTIONS]],
   csvHeading: [bool(), true],
   theme: [oneOf(['dark', 'light', 'system']), 'dark'],
   // Spectrum colors: each spectrum its own color, in turn (cycle), or all in one ink, white on dark and black on light (mono)
@@ -222,6 +227,9 @@ export function validateSettings(raw) {
     if (k === 'lineGauss') { if (typeof v === 'boolean' && !('lineModel' in raw)) settings.lineModel = v ? 'gaussian' : 'none'; continue; }
     // Before December 2026 Settings was a sidebar tab; it is the gear button now
     if (k === 'sidebarTab' && v === 'settings') { settings.sidebarTab = 'data'; continue; }
+    // Before December 2026 the Tools and Analyze tabs hid the tools that were off unless these were checked; now every
+    // tool's title is listed and its section folds and unfolds, as on the Process tab
+    if (k === 'showAllTools' || k === 'showAllAnalyze') continue;
     // Before December 2026 Combine frames used FRAME CALIBRATION's Scale by and Weight by
     if (k === 'calibScale') { if (['none', 'exposure', 'median'].includes(v) && !('combineNorm' in raw)) settings.combineNorm = v; continue; }
     if (k === 'calibWeight') { if (['none', 'exposure', 'noise'].includes(v) && !('combineWeight' in raw)) settings.combineWeight = v; continue; }

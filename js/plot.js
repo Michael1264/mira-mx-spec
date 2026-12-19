@@ -133,6 +133,8 @@ export class SpectrumPlot {
     this.drag = null; // {mode: 'box'|'pan', x, y, x2, y2, view}
     /** Called with the point index of layer 0 under the cursor, or -1. */
     this.onHover = null;
+    /** Auto-fit flux: the flux axis fitted to the wavelengths shown each time they change (not by Back and Redo). */
+    this.autoY = false;
     /** Called after the view changes. */
     this.onView = null;
     /** Called with the x (wavelength) of a click that was not a drag. */
@@ -201,7 +203,9 @@ export class SpectrumPlot {
   setLayers(layers, { keepView = false } = {}) {
     this.layers = layers;
     this.cursor = -1;
-    if (!keepView) { this.history = []; this.future = []; this.fit(false); } else this.draw();
+    if (!keepView) { this.history = []; this.future = []; this.fit(false); }
+    else if (this.autoY && this.layers.length) { const { lo, hi } = this._yRangeIn(this.view.x0, this.view.x1); this.view = { ...this.view, y0: lo, y1: hi }; this.draw(); }
+    else this.draw();
   }
 
   visibleLayers() { return this.layers.filter((l) => l.visible !== false && l.spectrum); }
@@ -223,12 +227,20 @@ export class SpectrumPlot {
 
   // ---- views ----------------------------------------------------------------
 
-  _setView(v, remember = true) {
+  _setView(v, remember = true, { auto = true } = {}) {
+    if (auto) v = this._autoY(v);
     if (!(v.x1 > v.x0) || !(v.y1 > v.y0)) return;
     if (remember) { this.history.push({ ...this.view }); if (this.history.length > 50) this.history.shift(); this.future = []; }
     this.view = v;
     this.draw();
     this.onView?.(this.view);
+  }
+
+  /** With Auto-fit flux, a view whose wavelengths changed gets its flux axis fitted to them. */
+  _autoY(v) {
+    if (!this.autoY || !this.layers.length || (v.x0 === this.view.x0 && v.x1 === this.view.x1)) return v;
+    const { lo, hi } = this._yRangeIn(Math.min(v.x0, v.x1), Math.max(v.x0, v.x1));
+    return { ...v, y0: lo, y1: hi };
   }
 
   /** Show every visible layer in full. */
@@ -288,7 +300,7 @@ export class SpectrumPlot {
     const v = this.history.pop();
     if (!v) return;
     this.future.push({ ...this.view });
-    this._setView(v, false);
+    this._setView(v, false, { auto: false });
   }
 
   /** Go forward again to the view that Back left. */
@@ -296,7 +308,7 @@ export class SpectrumPlot {
     const v = this.future.pop();
     if (!v) return;
     this.history.push({ ...this.view });
-    this._setView(v, false);
+    this._setView(v, false, { auto: false });
   }
 
   /**
@@ -372,7 +384,7 @@ export class SpectrumPlot {
     if (d.mode === 'pan') {
       const a = this.area, v = d.view;
       const dx = ((d.x2 - d.x) / a.w) * (v.x1 - v.x0), dy = ((d.y2 - d.y) / a.h) * (v.y1 - v.y0);
-      this.view = { x0: v.x0 - dx, x1: v.x1 - dx, y0: v.y0 + dy, y1: v.y1 + dy };
+      this.view = this._autoY({ x0: v.x0 - dx, x1: v.x1 - dx, y0: v.y0 + dy, y1: v.y1 + dy });
       this.onView?.(this.view);
     }
     this.draw();
