@@ -45,7 +45,7 @@ rem 1 when another program has the port, and 2 when the server failed.
 set "PORT=%~1"
 set "URL=http://127.0.0.1:%PORT%/"
 
-rem Already running? If a page is open, say so; if not, open one.
+rem Already running? Open another page in the browser.
 call :isMira && goto running
 
 rem Is some other program on the port?
@@ -76,17 +76,12 @@ start "" "%URL%"
 exit /b 0
 
 :running
-call :pagesOpen || goto open
-echo Mira MX Spec is already running and open in your browser
-echo at %URL%
-echo This window closes in a few seconds.
-timeout /t 4 >nul
-exit /b 0
-
-rem Succeeds when at least one Mira MX Spec page is open in a browser.
-:pagesOpen
-curl --silent --fail --max-time 2 %URL%proxy-status 2>nul | findstr /r /c:"pages.:[1-9]" >nul
-exit /b %errorlevel%
+rem Always open a page: a page still open somewhere out of sight (another
+rem browser window or profile, or a browser left running in the background)
+rem must not keep Start from opening one.
+echo Mira MX Spec is already running at %URL%
+echo Opening it in your browser.
+goto open
 
 rem Succeeds when Mira MX Spec's own server answers on the port.
 :isMira

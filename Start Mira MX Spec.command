@@ -26,22 +26,16 @@ open_browser() {
   fi
 }
 is_mira() { curl --silent --fail --max-time 2 "${URL}proxy-status" 2>/dev/null | grep -q '"proxy":true'; }
-pages_open() { curl --silent --fail --max-time 2 "${URL}proxy-status" 2>/dev/null | grep -q '"pages":[1-9]'; }
 
 command -v node >/dev/null 2>&1 || { echo "Node.js is not installed: get it from https://nodejs.org"; exit 1; }
 
 for PORT in $PORTS; do
   URL="http://127.0.0.1:$PORT/"
 
-  # Already running? If a page is open, say so and finish; if not, open one.
+  # Already running? Open another page in the browser.
   if is_mira; then
-    if pages_open; then
-      echo "Mira MX Spec is already running and open in your browser"
-      echo "at $URL"
-      sleep 3
-    else
-      open_browser
-    fi
+    echo "Mira MX Spec is already running at $URL; opening it."
+    open_browser
     exit 0
   fi
 
