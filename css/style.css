@@ -1224,6 +1224,7 @@ body.busy, body.busy * { cursor: progress !important; }
 .phot-card .phot-table th, .phot-card .phot-table td { padding-left: 7px; padding-right: 7px; }
 .phot-card .phot-table th:first-child, .phot-card .phot-table td:first-child { padding-left: 4px; }
 .phot-card .phot-table td.warn { color: var(--warn); }
+#pubSizeNote { overflow-wrap: anywhere; } /* (no wider than the plot shown: max-width set as it is drawn) */
 #pubSizeNote.warn { color: var(--warn); }
 
 /* Confirmation popups */

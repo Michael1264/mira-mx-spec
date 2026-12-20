@@ -5917,14 +5917,21 @@ function drawPub() {
   const { legend } = drawPubPlot(g, pub.spec, pubOptions(), Wpt, Hpt);
   $('pubSizeNote').textContent = `${w} × ${h} in, shown at ${Math.round((cssW / (w * 96)) * 100)}% of its printed size · lettering ${pub.style.fontSize} pt${pubLegendNote(legend)}`;
   $('pubSizeNote').classList.toggle('warn', !!legend?.hidden);
+  $('pubSizeNote').style.maxWidth = `${cssW}px`; // (no wider than the plot shown)
 }
 
 /** What happened to a legend too large for the plot: drawn smaller to fit, or left out, and what to do about it. */
 function pubLegendNote(legend) {
   const pt = (v) => `${Math.round(v * 10) / 10} pt`;
   if (!legend) return '';
-  if (legend.hidden) return ` · Legend left out: its ${legend.count} entries take more than half the plot even at ${pt(Math.max(5, legend.asked * 0.7))}. Choose a smaller Legend (pt), shorten the series names, make the plot larger, put the names beside each spectrum, or turn the legend off`;
-  if (legend.shrunk) return ` · legend drawn at ${pt(legend.size)} (not ${pt(legend.asked)}) to fit in half the plot`;
+  const room = { inside: 'half the plot', right: 'the room beside the plot (40% of its width)', below: 'the room below the plot (40% of its height)' }[legend.place];
+  if (legend.hidden) {
+    const tips = ['choose a smaller Legend (pt)', 'shorten the series names', 'make the plot larger'];
+    if (legend.place !== 'below') tips.push('put it Below the plot');
+    tips.push('put the names Beside each spectrum');
+    return ` · Legend left out: its ${legend.count} entries need more than ${room} even at ${pt(Math.max(5, legend.asked * 0.7))}. To show it, ${tips.join(', ')}, or turn the legend off`;
+  }
+  if (legend.shrunk) return ` · legend drawn at ${pt(legend.size)} (not ${pt(legend.asked)}) to fit in ${room}`;
   return '';
 }
 

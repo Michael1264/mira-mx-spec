@@ -54,7 +54,10 @@ export const PUB_MARKER_ORDER = ['circle', 'square', 'triangle', 'diamond', 'cir
 /** Monochrome: the series are told apart by their dashes (in line widths) and markers instead of colors. */
 export const PUB_DASHES = [[], [4, 2], [1, 1.6], [5, 1.6, 1, 1.6], [2.5, 2.5], [6, 2, 1, 2, 1, 2]];
 export const PUB_COLOR_MODES = { color: 'Color', mono: 'Black (monochrome)' };
-export const PUB_LEGEND = { off: 'Off', ur: 'Upper right', ul: 'Upper left', lr: 'Lower right', ll: 'Lower left', beside: 'Beside each spectrum' };
+export const PUB_LEGEND = { off: 'Off', ur: 'Upper right', ul: 'Upper left', lr: 'Lower right', ll: 'Lower left', right: 'Right of the plot', below: 'Below the plot', beside: 'Beside each spectrum' };
+/** Legends outside the plot box: the box gives up room for them, keeping at least 1 − PUB_LEGEND_OUTSIDE of its width (at
+ *  the right) or height (below). */
+export const PUB_LEGEND_OUTSIDE = 0.4;
 /** The first series black, the others the Okabe–Ito colors, which colorblind readers and grayscale printing tell apart. */
 export const PUB_COLORS = ['#000000', '#0072b2', '#d55e00', '#009e73', '#cc79a7', '#e69f00', '#56b4e9', '#f0e442'];
 
@@ -65,22 +68,100 @@ export const PUB_DEFAULTS = {
 };
 /** The legend's lettering (and the names beside the spectra): Auto (a little smaller than the plot's, 0.9 of it) or a size in points. */
 export const PUB_LEGEND_SIZES = ['auto', 5, 6, 7, 8, 9, 10, 11, 12, 14];
-/** The legend may take at most this share of the plot box's width and height; a larger one is drawn smaller, down to
- *  PUB_LEGEND_SHRINK of its size (and never under 5 pt), or else not at all, so it never hides the data. */
+/** A legend inside the plot box may take at most this share of its width and height; any legend too large for its
+ *  room is drawn smaller, down to PUB_LEGEND_SHRINK of its size (and never under 5 pt), or else not at all, so it never
+ *  hides the data. */
 export const PUB_LEGEND_ROOM = 0.5, PUB_LEGEND_SHRINK = 0.7;
 
 /**
- * The legend's size for the plot box: { size, w, h } at the lettering asked for (or Auto), made smaller in steps when
- * it is wider or taller than PUB_LEGEND_ROOM of the box; hidden: true when it still doesn't fit.
- * @param {(size: number) => {w: number, h: number}} measure  the legend box at a lettering size
+ * The legend's layout for its room: the layout at the lettering asked for (or Auto), made smaller in steps when it is
+ * wider than maxW or taller than maxH; hidden: true when it still doesn't fit.
+ * @param {(size: number) => {w: number, h: number}} measure  the legend laid out at a lettering size
  */
-export function fitLegend(measure, asked, plotW, plotH) {
+export function fitLegend(measure, asked, maxW, maxH) {
   const floor = Math.max(5, asked * PUB_LEGEND_SHRINK);
   for (let size = asked; ; size = Math.max(floor, size * 0.92)) {
-    const { w, h } = measure(size);
-    if (w <= plotW * PUB_LEGEND_ROOM && h <= plotH * PUB_LEGEND_ROOM) return { size, w, h, asked, shrunk: size < asked - 1e-9, hidden: false };
-    if (size <= floor) return { size, w, h, asked, shrunk: false, hidden: true };
+    const lay = measure(size);
+    if (lay.w <= maxW + 1e-9 && lay.h <= maxH + 1e-9) return { ...lay, size, asked, shrunk: size < asked - 1e-9, hidden: false };
+    if (size <= floor) return { ...lay, size, asked, shrunk: false, hidden: true };
   }
+}
+
+/** A series name split into lines no wider than maxW, at spaces (not inside {…} markup); a single word may be wider. */
+function wrapName(ctx, name, size, family, maxW) {
+  const words = [];
+  let cur = '', depth = 0;
+  for (const ch of String(name)) {
+    if (ch === '{') depth++;
+    else if (ch === '}') depth = Math.max(0, depth - 1);
+    if (ch === ' ' && depth === 0) { if (cur) words.push(cur); cur = ''; } else cur += ch;
+  }
+  if (cur) words.push(cur);
+  const width = (t) => richWidth(ctx, parseRich(t), size, family);
+  const lines = [];
+  for (const w of words) {
+    const next = lines.length ? `${lines[lines.length - 1]} ${w}` : w;
+    if (lines.length && width(next) <= maxW) lines[lines.length - 1] = next;
+    else lines.push(w);
+  }
+  return lines.length ? lines : [''];
+}
+
+/**
+ * The legend laid out at lettering ls: { w, h, items: [{ i, x, y, lines }] }, x and y from the box's top-left (y: the
+ * middle of the entry's first line). place: 'inside' (one column), 'right' (columns of names wrapped to fit maxW, as
+ * many as maxH needs, up to two) or 'below' (rows across maxW).
+ */
+function layoutLegend(ctx, names, ls, family, place, maxW, maxH) {
+  const pad = ls * 0.5, sw = ls * 2, g = ls * 0.4 / 0.9, textH = ls / 0.9, sep = ls * 0.25 / 0.9, step = ls * 1.15, colGap = ls * 1.2;
+  const width = (t) => richWidth(ctx, parseRich(t), ls, family);
+  const entries = (wrapW) => names.map((n, i) => {
+    const lines = wrapW ? wrapName(ctx, n, ls, family, wrapW) : [n];
+    return { i, lines, w: sw + g + Math.max(...lines.map(width)), h: textH + (lines.length - 1) * step };
+  });
+  const box = (cols) => {
+    const items = [];
+    let w = 0, h = 0;
+    cols.forEach((col, c) => {
+      const cw = Math.max(0, ...col.map((e) => e.w));
+      let y = pad;
+      for (const e of col) { items.push({ i: e.i, lines: e.lines, x: pad + w, y: y + textH / 2 }); y += e.h + sep; }
+      h = Math.max(h, y - sep + pad);
+      w += cw + (c < cols.length - 1 ? colGap : 0);
+    });
+    return { w: w + pad * 2, h, items };
+  };
+  if (place === 'inside') return box([entries(0)]);
+  if (place === 'right') {
+    let best = null;
+    for (const n of [1, 2]) {
+      const wrapW = (maxW - pad * 2 - (n - 1) * colGap) / n - sw - g;
+      const es = entries(Math.max(ls * 3, wrapW));
+      // (into n columns of about equal height, in order)
+      const total = es.reduce((a, e) => a + e.h + sep, 0), cols = [[]];
+      let acc = 0;
+      for (const e of es) {
+        if (cols.length < n && acc > 0 && acc + e.h / 2 > total / n) { cols.push([]); acc = 0; }
+        cols[cols.length - 1].push(e); acc += e.h + sep;
+      }
+      best = box(cols);
+      if (best.h <= maxH) break;
+    }
+    return best;
+  }
+  // below: rows across the room, entries in columns of the widest entry's width
+  const es = entries(Math.max(ls * 3, maxW - pad * 2 - sw - g));
+  const cw = Math.max(...es.map((e) => e.w));
+  const perRow = Math.max(1, Math.floor((maxW - pad * 2 + colGap) / (cw + colGap)));
+  const items = [];
+  let y = pad;
+  for (let r = 0; r * perRow < es.length; r++) {
+    const row = es.slice(r * perRow, (r + 1) * perRow);
+    row.forEach((e, k) => items.push({ i: e.i, lines: e.lines, x: pad + k * (cw + colGap), y: y + textH / 2 }));
+    y += Math.max(...row.map((e) => e.h)) + sep;
+  }
+  const cols = Math.min(perRow, es.length);
+  return { w: pad * 2 + cols * cw + (cols - 1) * colGap, h: y - sep + pad, items };
 }
 
 /** TeX names for Greek letters and the symbols astronomers use, as \\alpha or \\odot in a label. */
@@ -342,7 +423,26 @@ export function drawPubPlot(ctx, spec, o, W, H) {
   // Names beside the spectra: room on the right for the longest
   const beside = o.legend === 'beside' && series.length > 1 ? series.filter((s, i) => series.findIndex((t, j) => groupOf(t, j) === groupOf(s, i)) === i) : [];
   if (beside.length) right = Math.max(right, fs * 0.5 + Math.max(...beside.map((s) => richWidth(ctx, parseRich(s.name), lsAsked, family))) + fs * 0.4);
-  const plot = { x: left, y: top, w: Math.max(10, W - left - right), h: Math.max(10, H - top - bottom) };
+  // The legend box (with two or more series), its lettering lsAsked: inside the plot box, or beside or below it, where
+  // the box gives up the room it takes
+  let legend = null, legendLay = null, rightM = right, bottomM = bottom;
+  const place = o.legend === 'right' || o.legend === 'below' ? o.legend : 'inside';
+  const gapL = fs * 0.5, edge = fs * 0.3;
+  if (o.legend !== 'off' && o.legend !== 'beside' && series.length > 1) {
+    const names = series.map((s) => s.name);
+    const w0 = Math.max(10, W - left - right), h0 = Math.max(10, H - top - bottom);
+    // (beside the plot: at most 40% of the plot box's width and 30% of the figure's, so long names wrap)
+    const [maxW, maxH] = place === 'right' ? [Math.min(w0 * PUB_LEGEND_OUTSIDE, W * 0.3) - gapL - edge, h0]
+      : place === 'below' ? [w0, h0 * PUB_LEGEND_OUTSIDE - gapL - edge] : [w0 * PUB_LEGEND_ROOM, h0 * PUB_LEGEND_ROOM];
+    const fit = fitLegend((ls) => layoutLegend(ctx, names, ls, family, place, maxW, maxH), lsAsked, maxW, maxH);
+    legend = { size: fit.size, asked: lsAsked, shrunk: fit.shrunk, hidden: fit.hidden, count: series.length, place };
+    if (!fit.hidden) {
+      legendLay = fit;
+      if (place === 'right') rightM = Math.max(right, gapL) + fit.w + edge;
+      if (place === 'below') bottomM = bottom + gapL + fit.h;
+    }
+  }
+  const plot = { x: left, y: top, w: Math.max(10, W - left - rightM), h: Math.max(10, H - top - bottomM) };
   xt = pre(x0, x1, plot.w, o.logX, 5); yt = pre(y0, y1, plot.h, o.logY, 3);
   // The ticks at the plot's size can need wider labels (5 → 5.0): then the left margin widens to them
   const yLabW2 = Math.max(0, ...yt.major.map((v) => richWidth(ctx, parseRich(label(v, yt, o.logY)), fs, family)));
@@ -439,7 +539,7 @@ export function drawPubPlot(ctx, spec, o, W, H) {
   ctx.fillStyle = '#000000';
   for (const v of xt.major) if (inX(v)) drawRich(ctx, label(v, xt, o.logX), X(v), plot.y + plot.h + out + gap, { size: fs, family, align: 'center', baseline: 'top' });
   for (const v of yt.major) if (inY(v)) drawRich(ctx, label(v, yt, o.logY), plot.x - out - gap, Y(v), { size: fs, family, align: 'right', baseline: 'middle' });
-  if (o.xLabel) drawRich(ctx, o.xLabel, plot.x + plot.w / 2, H - fs * 0.3, { size: fs, family, align: 'center' });
+  if (o.xLabel) drawRich(ctx, o.xLabel, plot.x + plot.w / 2, H - fs * 0.3 - (bottomM - bottom), { size: fs, family, align: 'center' }); // (above a legend below)
   if (o.yLabel) {
     ctx.save();
     ctx.translate(fs * 0.4 + fs * 0.8, plot.y + plot.h / 2);
@@ -469,34 +569,24 @@ export function drawPubPlot(ctx, spec, o, W, H) {
     }
   }
 
-  // Legend (with two or more series), its lettering ls: everything in it scales with ls (Auto: 0.9 of the plot's).
-  // A legend wider or taller than half the plot is drawn smaller to fit, or else left out (fitLegend).
-  let legend = null;
-  if (o.legend !== 'off' && o.legend !== 'beside' && series.length > 1) {
-    const names = series.map((s) => parseRich(s.name));
-    const box = (ls) => {
-      const tw = Math.max(...names.map((n) => richWidth(ctx, n, ls, family)));
-      const sw = ls * 2, rowH = ls * 1.25 / 0.9, pad = ls * 0.5;
-      return { w: pad * 2 + sw + ls * 0.4 / 0.9 + tw, h: pad * 2 + rowH * (series.length - 1) + ls / 0.9 };
-    };
-    const fit = fitLegend(box, lsAsked, plot.w, plot.h);
-    legend = { size: fit.size, asked: lsAsked, shrunk: fit.shrunk, hidden: fit.hidden, count: series.length };
-    if (!fit.hidden) drawLegend(fit);
-  }
-  function drawLegend({ size: ls, w: bw, h: bh }) {
-    const sw = ls * 2, rowH = ls * 1.25 / 0.9, pad = ls * 0.5;
-    const bx = o.legend === 'ul' || o.legend === 'll' ? plot.x + pad : plot.x + plot.w - bw - pad;
-    const byy = o.legend === 'ul' || o.legend === 'ur' ? plot.y + pad : plot.y + plot.h - bh - pad;
+  // The legend, framed, inside the plot box at its corner, or beside or below it
+  if (legendLay) {
+    const { size: ls, w: bw, h: bh, items } = legendLay;
+    const pad = ls * 0.5, sw = ls * 2, step = ls * 1.15;
+    const bx = place === 'right' ? W - edge - bw : place === 'below' ? plot.x + (plot.w - bw) / 2
+      : o.legend === 'ul' || o.legend === 'll' ? plot.x + pad : plot.x + plot.w - bw - pad;
+    const byy = place === 'right' ? plot.y : place === 'below' ? H - edge - bh
+      : o.legend === 'ul' || o.legend === 'ur' ? plot.y + pad : plot.y + plot.h - bh - pad;
     ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#000000'; ctx.lineWidth = lw * 0.6;
     ctx.fillRect(bx, byy, bw, bh); ctx.strokeRect(bx, byy, bw, bh);
-    series.forEach((s, i) => {
-      const cy = byy + pad + ls / 0.9 / 2 + i * rowH;
+    for (const it of items) {
+      const s = series[it.i], x = bx + it.x, cy = byy + it.y;
       ctx.strokeStyle = s.color; ctx.fillStyle = s.color; ctx.lineWidth = lw;
-      if (s.style !== 'points') { ctx.setLineDash(s.dash); ctx.beginPath(); ctx.moveTo(bx + pad, cy); ctx.lineTo(bx + pad + sw, cy); ctx.stroke(); ctx.setLineDash([]); }
-      if (s.style === 'points' || s.style === 'both') drawMarkers(ctx, s.marker, [bx + pad + sw / 2, cy], o.markerSize / 2, lw, s.color);
+      if (s.style !== 'points') { ctx.setLineDash(s.dash); ctx.beginPath(); ctx.moveTo(x, cy); ctx.lineTo(x + sw, cy); ctx.stroke(); ctx.setLineDash([]); }
+      if (s.style === 'points' || s.style === 'both') drawMarkers(ctx, s.marker, [x + sw / 2, cy], o.markerSize / 2, lw, s.color);
       ctx.fillStyle = '#000000';
-      drawRich(ctx, s.name, bx + pad + sw + ls * 0.4 / 0.9, cy, { size: ls, family, baseline: 'middle' });
-    });
+      it.lines.forEach((t, k) => drawRich(ctx, t, x + sw + ls * 0.4 / 0.9, cy + k * step, { size: ls, family, baseline: 'middle' }));
+    }
   }
   ctx.restore();
   return { plot, legend };
