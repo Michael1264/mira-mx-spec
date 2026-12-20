@@ -1211,3 +1211,22 @@ test('Spectral axis: exact conversions from wavelength, and back', () => {
   const hdr = (o) => ({ get: (k) => o[k] });
   assert.ok(headerSaysAir(hdr({ CTYPE1: 'AWAV' })) && headerSaysAir(hdr({ AIRORVAC: 'air' })) && !headerSaysAir(hdr({ CTYPE1: 'WAVE' })));
 });
+
+test('Profile fits: no component narrower than two points, so none plunges between points far past the data', async () => {
+  // (as two sky-line residuals a pixel wide in samples/longslit-raw.fits: a Double Lorentzian left free fitted
+  // components 0.1 px wide, thousands of ADU deeper than the data, with huge errors)
+  const { fitProfile } = await import('../js/profiles.js');
+  const x = Array.from({ length: 50 }, (_, i) => 606 + i);
+  let seed = 7;
+  const rnd = () => { let t = 0; for (let i = 0; i < 12; i++) { seed = (seed * 16807) % 2147483647; t += seed / 2147483647; } return t - 6; };
+  const y = x.map((v) => (v === 631 ? -600 : v === 633 ? -850 : v === 632 ? -150 : 0) + 100 * rnd());
+  const err = x.map(() => NaN);
+  for (const model of ['gaussian', 'lorentzian', 'gauss2', 'lorentz2', 'voigt2']) {
+    const g = fitProfile(model, x, y, err, { amp: -850, center: 633, sigma: 0.8 });
+    assert.ok(g, model);
+    for (const c of g.components ?? [g]) assert.ok(c.fwhm >= 2 - 1e-6, `${model} FWHM ${c.fwhm}`);
+    let deepest = 0;
+    for (let v = 606; v <= 655; v += 0.01) deepest = Math.min(deepest, g.at(v));
+    assert.ok(deepest > -1.5 * 850, `${model} reaches ${deepest}`);
+  }
+});

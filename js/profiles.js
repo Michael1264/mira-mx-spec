@@ -95,6 +95,7 @@ const MODELS = {
     f: (p, x) => p[0] * Math.exp(-0.5 * ((x - p[1]) / p[2]) ** 2),
     start: (s) => [s.amp, s.center, s.sigma],
     fix: (p) => { p[2] = Math.abs(p[2]); },
+    widen: (p, w) => { p[2] = Math.max(p[2], w / FWHM_G); },
     center: (p) => p[1], fwhm: (p) => FWHM_G * p[2], flux: (p) => p[0] * p[2] * SQRT2PI,
     brief: (p, e) => [`σ ${fmtPm(p[2], e[2])}`],
   },
@@ -103,6 +104,7 @@ const MODELS = {
     f: (p, x) => p[0] / (1 + ((x - p[1]) / p[2]) ** 2),
     start: (s) => [s.amp, s.center, (FWHM_G * s.sigma) / 2],
     fix: (p) => { p[2] = Math.abs(p[2]); },
+    widen: (p, w) => { p[2] = Math.max(p[2], w / 2); },
     center: (p) => p[1], fwhm: (p) => 2 * p[2], flux: (p) => Math.PI * p[0] * p[2],
     brief: (p, e) => [`γ ${fmtPm(p[2], e[2])}`],
   },
@@ -111,6 +113,7 @@ const MODELS = {
     f: (p, x) => p[0] * voigt(x - p[1], p[2], p[3]),
     start: (s) => [s.amp * s.sigma * SQRT2PI, s.center, s.sigma * 0.8, s.sigma * 0.3],
     fix: (p) => { p[2] = Math.abs(p[2]); p[3] = Math.abs(p[3]); },
+    widen: (p, w) => { const f = voigtFwhm(p[2], p[3]); if (!(f >= w)) { const k = f > 0 ? w / f : 1; p[2] = p[2] * k || w / FWHM_G; p[3] *= k; } },
     center: (p) => p[1], fwhm: (p) => voigtFwhm(p[2], p[3]), flux: (p) => p[0],
     extra: (p, e) => [`Gaussian FWHM ${fmtPm(FWHM_G * p[2], FWHM_G * e[2])}`, `Lorentzian FWHM ${fmtPm(2 * p[3], 2 * e[3])}`],
     brief: (p, e) => [`σ ${fmtPm(p[2], e[2])}`, `γ ${fmtPm(p[3], e[3])}`],
@@ -123,6 +126,7 @@ const MODELS = {
     },
     start: (s) => [s.amp, s.center, FWHM_G * s.sigma, 0.5],
     fix: (p) => { p[2] = Math.abs(p[2]); p[3] = Math.min(1, Math.max(0, p[3])); },
+    widen: (p, w) => { p[2] = Math.max(p[2], w); },
     center: (p) => p[1], fwhm: (p) => p[2],
     flux: (p) => (p[0] * p[2] / 2) * (p[3] * Math.PI + (1 - p[3]) * Math.sqrt(Math.PI / Math.LN2)),
     extra: (p, e) => [`η (Lorentzian fraction) ${fmtPm(p[3], e[3])}`],
@@ -133,6 +137,7 @@ const MODELS = {
     f: (p, x) => { const w = (x - p[1]) / p[2]; return p[0] * Math.exp(-0.5 * w * w) * (1 + p[3] * H3(w) + p[4] * H4(w)); },
     start: (s) => [s.amp, s.center, s.sigma, 0, 0],
     fix: (p) => { p[2] = Math.abs(p[2]); p[3] = Math.max(-0.4, Math.min(0.4, p[3])); p[4] = Math.max(-0.4, Math.min(0.4, p[4])); },
+    widen: (p, w) => { p[2] = Math.max(p[2], w / FWHM_G); },
     center: (p) => p[1], fwhm: null, flux: (p) => p[0] * p[2] * SQRT2PI * (1 + (p[4] * Math.sqrt(6)) / 4),
     extra: (p, e) => [`h3 ${fmtPm(p[3], e[3])}`, `h4 ${fmtPm(p[4], e[4])}`],
     brief: (p, e) => [`σ ${fmtPm(p[2], e[2])}`, `h3 ${fmtPm(p[3], e[3])}`, `h4 ${fmtPm(p[4], e[4])}`],
@@ -162,6 +167,7 @@ function multi(single, N = 2) {
       parts.sort((a, b) => single.center(a) - single.center(b));
       parts.forEach((q, c) => { for (let i = 0; i < k; i++) p[c * k + i] = q[i]; });
     },
+    widen: (p, w) => { for (const c of comps) { const q = part(p, c); single.widen(q, w); for (let i = 0; i < k; i++) p[c * k + i] = q[i]; } },
     center: (p) => {
       let fs = 0, fc = 0;
       for (const c of comps) { const q = part(p, c), f = single.flux(q); fs += f; fc += f * single.center(q); }
@@ -279,6 +285,12 @@ export function fitProfile(model, x, y, err, start, contAt = NaN, cache = null) 
       }
     }
   }
+  // No line (or component) narrower than two points (the Nyquist limit): the data cannot show a narrower one, and a
+  // fit left free could put a spike between two points, far deeper (or higher) than the line, with a huge error
+  const gaps = []; for (let k = 1; k < n; k++) { const g = Math.abs(x[k] - x[k - 1]); if (g > 0) gaps.push(g); }
+  gaps.sort((a, b) => a - b);
+  const minFwhm = gaps.length ? 2 * gaps[gaps.length >> 1] : 0;
+  const fix = (q) => { M.fix(q); if (minFwhm > 0) M.widen?.(q, minFwhm); };
   const np = M.params.length;
   const chi2 = (q) => { let s = 0; for (let k = 0; k < n; k++) s += w[k] * (ys[k] - M.f(q, x[k])) ** 2; return s; };
   const jac = (q) => {
@@ -293,7 +305,7 @@ export function fitProfile(model, x, y, err, start, contAt = NaN, cache = null) 
   const run = (p0) => {
   let p = p0.slice();
   for (const k of ampIdx) p[k] /= scale;
-  M.fix(p);
+  fix(p);
   let c2 = chi2(p), lambda = 1e-3, JTJ = null;
   for (let it = 0; it < 200; it++) {
     const J = jac(p);
@@ -311,7 +323,7 @@ export function fitProfile(model, x, y, err, start, contAt = NaN, cache = null) 
     const step = solve(damped, g);
     if (!step.every(Number.isFinite)) { lambda *= 10; if (lambda > 1e12) break; continue; }
     const trial = p.map((v, a) => v + step[a]);
-    M.fix(trial);
+    fix(trial);
     const c2t = chi2(trial);
     if (Number.isFinite(c2t) && c2t < c2) {
       const done = c2 - c2t <= 1e-10 * c2;

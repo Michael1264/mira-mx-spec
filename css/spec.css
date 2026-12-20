@@ -90,7 +90,7 @@
 #contPanel .field-row, #linePanel .field-row { gap: 8px; }
 #linePanel .field-row { align-items: flex-end; }
 #linePanel .field.grow { flex: 1; min-width: 0; }
-.line-table td { white-space: nowrap; }
+.line-table td { white-space: nowrap; vertical-align: top; } /* (values on one line, with their errors below; the Continuum, with none, in line with them) */
 .line-table td small { display: block; color: var(--text-dim); font-size: 10px; }
 .line-table tr.other td { opacity: 0.8; }
 .line-table tr.latest td { background: rgba(255, 190, 80, 0.07); }
