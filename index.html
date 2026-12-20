@@ -70,6 +70,7 @@
     <div class="tool-group tb-sep" role="group" aria-label="Frames">
       <button class="btn toggle" id="calBtn" type="button" aria-pressed="false" title="Turn wavelength calibration on or off, for a spectrum in pixels such as an arc lamp; its settings are on the Tools tab (W)" disabled>Calibrate</button>
       <button class="btn toggle" id="extractBtn" type="button" aria-pressed="true" title="Turn extraction from a long-slit frame on or off: the EXTRACTION section on the Tools tab, the aperture drawn on the frame, and clicking the frame to place it" disabled>Extract</button>
+      <button class="btn toggle" id="inspectBtn" type="button" aria-pressed="false" title="Inspect a long-slit frame: row and column plots, a pixel table, a magnifier and a region histogram that follow the mouse over the frame (I). Its settings are on the Tools tab." disabled>Inspect</button>
     </div>
 
     <div class="tool-group tb-sep">
@@ -137,10 +138,10 @@
           <p class="kw-hover" id="kwHover" aria-live="polite">Point at a value to see it.</p>
         </div>
         <div class="cursor-card inspect-card" id="inspectCard" hidden>
-          <div class="region-head"><span class="region-title mono" id="inspectTitle">Frame pixel</span><button class="btn small" id="inspectClose" type="button" title="Turn off every frame inspection tool" aria-label="Close">✕</button></div>
+          <div class="region-head"><span class="region-title">Frame inspection</span><span class="inspect-at mono" id="inspectTitle"></span><button class="btn small" id="inspectClose" type="button" title="Turn off every frame inspection tool" aria-label="Close">✕</button></div>
           <div class="inspect-part" id="inspectRowcolPart" hidden>
             <div class="pub-wrap"><canvas class="inspect-plot" id="inspectRowPlot" aria-label="Values along the row under the mouse"></canvas><button class="pub-btn on-canvas" id="inspectRowPub" type="button" title="Publication plot: open the values along this row in the Publication plot window" aria-label="Publication plot of the row"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13"/><path d="M1.5 5h1.6M1.5 9h1.6M5 14.5v-1.6M9 14.5v-1.6M4 11l2.5-4 2.5 2.5 3-5"/></svg></button></div>
-            <div class="pub-wrap"><canvas class="inspect-plot" id="inspectColPlot" aria-label="Values across the slit at the column under the mouse"></canvas><button class="pub-btn on-canvas" id="inspectColPub" type="button" title="Publication plot: open the values across the slit at this column in the Publication plot window" aria-label="Publication plot of the column"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13"/><path d="M1.5 5h1.6M1.5 9h1.6M5 14.5v-1.6M9 14.5v-1.6M4 11l2.5-4 2.5 2.5 3-5"/></svg></button></div>
+            <div class="pub-wrap"><canvas class="inspect-plot" id="inspectColPlot" aria-label="Values along the slit at the column under the mouse"></canvas><button class="pub-btn on-canvas" id="inspectColPub" type="button" title="Publication plot: open the values along the slit at this column in the Publication plot window" aria-label="Publication plot of the column"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13"/><path d="M1.5 5h1.6M1.5 9h1.6M5 14.5v-1.6M9 14.5v-1.6M4 11l2.5-4 2.5 2.5 3-5"/></svg></button></div>
           </div>
           <div class="inspect-part" id="inspectTablePart" hidden>
             <div class="inspect-part-head"><span>Pixel values</span><button class="btn small" id="inspectTableCopy" type="button" title="Copy the table as tab-separated text, to paste into a spreadsheet">Copy</button></div>
@@ -177,7 +178,7 @@
       <div class="sidebar-top">
         <nav class="sidebar-tabs" role="tablist" aria-label="Sidebar sections">
           <button type="button" role="tab" data-tab="data" title="The spectrum, its details, display, and overlays">Data</button>
-          <button type="button" role="tab" data-tab="tools" title="The tools of the toolbar: line measurement, the continuum, the centroid, smoothing, wavelength calibration and extraction">Tools</button>
+          <button type="button" role="tab" data-tab="tools" title="The tools of the toolbar: line measurement, the continuum, the centroid, smoothing, wavelength calibration, extraction and frame inspection">Tools</button>
           <button type="button" role="tab" data-tab="analyze" title="The keyword plot, statistics and radial velocities">Analyze</button>
           <button type="button" role="tab" data-tab="process" title="Frame calibration, the pixel mask, combining frames, cosmic rays, frame arithmetic, flux calibration, telluric correction, combining spectra, batch processing, scripting, and the Airmass planner">Process</button>
           <button type="button" class="gear-btn" id="gearBtn" title="Save, copy, restore or reset your settings; the theme, startup settings, and the program's options" aria-label="Settings" aria-expanded="false">⚙</button>
@@ -539,6 +540,33 @@
         </div>
         <label class="check"><input type="checkbox" id="exShowSky"><span>Show the subtracted sky as an overlay</span></label>
         <p class="panel-note mono" id="exInfo"></p>
+      </section>
+
+      <section class="panel" id="inspectPanel" data-tab="tools" hidden>
+        <h2>Frame inspection</h2>
+        <label class="check" title="Turn on or off the frame inspection tools checked below (same as the Inspect button, key I)"><input type="checkbox" id="inspectEnable"><span>Enable Frame Inspection</span></label>
+        <label class="check" title="Plot the values along the row and along the slit at the pixel under the mouse (as Mira MX's row and column plots)"><input type="checkbox" id="inspectRowcol"><span>Row and column plots</span></label>
+        <div class="field-row inspect-sub">
+          <label class="check" title="Plot the values on a log scale, to bring out faint ones next to bright lines"><input type="checkbox" id="inspectRowcolLog"><span>Log values</span></label>
+          <label class="field" title="Draw the values as a line through the pixel centers, or as steps one pixel wide"><span>Line</span><select id="inspectRowcolStep"><option value="normal">Normal</option><option value="step">Step</option></select></label>
+        </div>
+        <label class="check" title="A table of the values of the pixels around the one under the mouse"><input type="checkbox" id="inspectTableOn"><span>Pixel table</span></label>
+        <div class="field-row inspect-sub">
+          <label class="field" title="How many pixels wide and high the table is"><span>Size</span><select id="inspectTableSize"></select></label>
+        </div>
+        <label class="check" title="A loupe that follows the mouse over the frame and shows the pixels enlarged, with the one under the mouse outlined"><input type="checkbox" id="inspectMag"><span>Magnifier</span></label>
+        <div class="field-row inspect-sub">
+          <label class="field" title="How much the loupe enlarges the frame as it is shown"><span>Zoom</span><select id="inspectMagZoom"></select></label>
+          <label class="field" title="How big the loupe is"><span>Size</span><select id="inspectMagSize"></select></label>
+        </div>
+        <label class="check" title="A histogram and statistics of the values in a square around the pixel under the mouse; the square is outlined on the frame"><input type="checkbox" id="inspectHist"><span>Region histogram</span></label>
+        <div class="field-row inspect-sub">
+          <label class="field" title="How many pixels wide the square is"><span>Width</span><select id="inspectHistWidth"></select></label>
+          <label class="field" title="Bar heights in counts, or on a log scale so rare values show"><span>Scale</span><select id="inspectHistScale"></select></label>
+        </div>
+        <label class="check" title="Show the output here in the FRAME INSPECTION section instead of on a card over the plot, so it doesn't hide part of the spectrum"><input type="checkbox" id="inspectInSidebar"><span>Show output in the sidebar</span></label>
+        <div class="card-slot" id="inspectCardSlot"></div>
+        <p class="panel-hint">The values are the frame's own, whatever the scale, stretch or color map. They follow the mouse over the frame and stay when it leaves.</p>
       </section>
 
       <div class="tools-head" data-tab="analyze">
@@ -918,32 +946,6 @@
           <button class="btn small" type="button" data-turn="flipV" title="Mirror top to bottom">⇅</button>
           <button class="btn small" type="button" id="frameTurnReset" title="Back to the orientation the frame had when it was opened">Reset</button>
         </div>
-      </section>
-
-      <section class="panel" id="inspectPanel" data-tab="data" hidden>
-        <h2>Frame inspection</h2>
-        <label class="check" title="Plot the values along the row and across the slit at the pixel under the mouse (as Mira MX's row and column plots)"><input type="checkbox" id="inspectRowcol"><span>Row and column plots</span></label>
-        <div class="field-row inspect-sub">
-          <label class="check" title="Plot the values on a log scale, to bring out faint ones next to bright lines"><input type="checkbox" id="inspectRowcolLog"><span>Log values</span></label>
-          <label class="field" title="Draw the values as a line through the pixel centers, or as steps one pixel wide"><span>Line</span><select id="inspectRowcolStep"><option value="normal">Normal</option><option value="step">Step</option></select></label>
-        </div>
-        <label class="check" title="A table of the values of the pixels around the one under the mouse"><input type="checkbox" id="inspectTableOn"><span>Pixel table</span></label>
-        <div class="field-row inspect-sub">
-          <label class="field" title="How many pixels wide and high the table is"><span>Size</span><select id="inspectTableSize"></select></label>
-        </div>
-        <label class="check" title="A loupe that follows the mouse over the frame and shows the pixels enlarged, with the one under the mouse outlined"><input type="checkbox" id="inspectMag"><span>Magnifier</span></label>
-        <div class="field-row inspect-sub">
-          <label class="field" title="How much the loupe enlarges the frame as it is shown"><span>Zoom</span><select id="inspectMagZoom"></select></label>
-          <label class="field" title="How big the loupe is"><span>Size</span><select id="inspectMagSize"></select></label>
-        </div>
-        <label class="check" title="A histogram and statistics of the values in a square around the pixel under the mouse; the square is outlined on the frame"><input type="checkbox" id="inspectHist"><span>Region histogram</span></label>
-        <div class="field-row inspect-sub">
-          <label class="field" title="How many pixels wide the square is"><span>Width</span><select id="inspectHistWidth"></select></label>
-          <label class="field" title="Bar heights in counts, or on a log scale so rare values show"><span>Scale</span><select id="inspectHistScale"></select></label>
-        </div>
-        <label class="check" title="Show the output here in the FRAME INSPECTION section instead of on a card over the plot, so it doesn't hide part of the spectrum"><input type="checkbox" id="inspectInSidebar"><span>Show output in the sidebar</span></label>
-        <div class="card-slot" id="inspectCardSlot"></div>
-        <p class="panel-hint">The values are the frame's own, whatever the scale, stretch or color map. They follow the mouse over the frame and stay when it leaves.</p>
       </section>
 
       <section class="panel" id="overlayPanel" data-tab="data" hidden>

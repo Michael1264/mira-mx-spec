@@ -109,7 +109,7 @@ test('the toolbar has Expand, Lines, and Continuum toggle buttons and no Mode dr
   // Expand with the view's buttons; Lines and Continuum lead the tools, in the order of the Tools tab
   assert.deepEqual(toggles('View'), [['expandBtn', 'Expand'], ['cursorBtn', 'Cursor']]);
   assert.deepEqual(toggles('Tools'), [['linesBtn', 'Lines'], ['regionsBtn', 'Continuum'], ['centroidBtn', 'Centroid'], ['smoothBtn', 'Smooth']]);
-  assert.deepEqual(toggles('Frames'), [['calBtn', 'Calibrate'], ['extractBtn', 'Extract']]);
+  assert.deepEqual(toggles('Frames'), [['calBtn', 'Calibrate'], ['extractBtn', 'Extract'], ['inspectBtn', 'Inspect']]);
   assert.match(group('View'), /id="fitMenu"[\s\S]*id="fitYBtn"[\s\S]*id="autoFitY"/);
   assert.ok(!html.includes('modeSelect'));
   const body = html.slice(html.indexOf('id="linePanel"'), html.indexOf('</section>', html.indexOf('id="linePanel"')));

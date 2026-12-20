@@ -39,13 +39,13 @@ export const SIDEBAR_TABS = { data: 'Data', tools: 'Tools', analyze: 'Analyze', 
 /** The Process tab's sections, folded to their titles at first, as in Mira MX; its "Show settings for all tools" unfolds them. */
 export const PROCESS_SECTIONS = ['reducePanel', 'pmPanel', 'combinePanel', 'crPanel', 'arithPanel', 'fluxPanel', 'tellPanel', 'specCombinePanel', 'batchPanel', 'scriptPanel', 'plannerPanel'];
 /** The Tools tab's sections, in order: each tool's section, folded to its title until the tool is turned on. */
-export const TOOL_TAB_SECTIONS = ['linePanel', 'contPanel', 'centroidPanel', 'smoothPanel', 'calPanel', 'extractPanel'];
+export const TOOL_TAB_SECTIONS = ['linePanel', 'contPanel', 'centroidPanel', 'smoothPanel', 'calPanel', 'extractPanel', 'inspectPanel'];
 /** The Analyze tab's sections, folded to their titles at first. */
 export const ANALYZE_SECTIONS = ['kwplotPanel', 'statsPanel', 'rvPanel'];
 /** Every sidebar section (each can be folded). */
 export const SIDEBAR_SECTIONS = [
-  'dataPanel', 'cubePanel', 'infoPanel', 'displayPanel', 'framePanel', 'inspectPanel', 'overlayPanel', 'printPanel', 'sampPanel', 'cursorReadoutPanel',
-  'linePanel', 'contPanel', 'centroidPanel', 'smoothPanel', 'calPanel', 'extractPanel',
+  'dataPanel', 'cubePanel', 'infoPanel', 'displayPanel', 'framePanel', 'overlayPanel', 'printPanel', 'sampPanel', 'cursorReadoutPanel',
+  'linePanel', 'contPanel', 'centroidPanel', 'smoothPanel', 'calPanel', 'extractPanel', 'inspectPanel',
   'kwplotPanel', 'statsPanel', 'rvPanel',
   'reducePanel', 'pmPanel', 'combinePanel', 'crPanel', 'arithPanel', 'fluxPanel', 'tellPanel', 'specCombinePanel', 'batchPanel', 'scriptPanel', 'plannerPanel',
 ];
@@ -60,6 +60,9 @@ const color = () => ({ check: (v) => normalizeColor(v) ?? undefined, describe: '
 const text = (max = 80) => ({ check: (v) => (typeof v === 'string' && v.length <= max ? v : undefined), describe: `text of at most ${max} characters` });
 const object = () => ({ check: (v) => (v && typeof v === 'object' && !Array.isArray(v) ? structuredClone(v) : undefined), describe: 'a list of names and values' });
 const slitKeys = () => ({ check: (v) => checkSlitPaKeys(v) ?? undefined, describe: 'a list of keywords, each with how it is read and an offset' });
+/** The frame inspection tools the Inspect button turns on and off together. */
+export const INSPECT_TOOLS = ['inspectRowcol', 'inspectTable', 'inspectMag', 'inspectHist'];
+
 const sections = () => ({
   check: (v) => (Array.isArray(v) && v.every((x) => typeof x === 'string') ? SIDEBAR_SECTIONS.filter((s) => v.includes(s)) : undefined),
   describe: 'a list of section names',
@@ -142,7 +145,7 @@ export const SCHEMA = {
   inspectRowcolLog: [bool(), false],
   inspectRowcolStep: [oneOf(['normal', 'step']), 'normal'],
   inspectTable: [bool(), false],
-  inspectTableSize: [number(5, 9, { integer: true }), 5],
+  inspectTableSize: [number(5, 9, { integer: true }), 5], // 5 × 5 or 7 × 7 (9 × 9, offered before December 2026, is read as 7 × 7)
   inspectMag: [bool(), false],
   inspectMagZoom: [number(3, 25, { integer: true }), 5],
   inspectMagSize: [oneOf(['s', 'm', 'l']), 'm'],
@@ -150,6 +153,8 @@ export const SCHEMA = {
   inspectHistWidth: [number(15, 100, { integer: true }), 25],
   inspectHistScale: [oneOf(['linear', 'log']), 'linear'],
   inspectInSidebar: [bool(), false],
+  // The tools the Inspect button (and Enable Frame Inspection) turns on: those on when it last turned them off
+  inspectLast: [{ check: (v) => (Array.isArray(v) && v.every((x) => INSPECT_TOOLS.includes(x)) ? [...v] : undefined), describe: `a list of ${INSPECT_TOOLS.join(', ')}` }, ['inspectRowcol', 'inspectTable']],
   askUnsaved: [bool(), true],
   rectMethod: [oneOf(['bilinear', 'bicubic']), 'bilinear'],
   // Cosmic rays (L.A.Cosmic) in 2-D frames; gain and read noise 0 = from the header

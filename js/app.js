@@ -96,7 +96,7 @@ import { solutionCards, readSolution, keptCards } from './wavehdr.js';
 import { imageHDU, writeFITSFile } from './fits-hdu-writer.js';
 import { canMerge, hduKind } from './fits-merge.js';
 import { ADJUST_TAG, CURSOR_PRESETS, DEFAULT_CURSOR_COLOR, adjustBadgeSvg, cursorCss, normalizeColor } from './cursor.js';
-import { SCHEMA, STORAGE_KEY, OLD_STORAGE_KEY, STARTUP_KEY, startupRecord, openingSettings, defaultSettings, validateSettings, serializeSettings, settingsFileName, parseSettingsFile } from './settings.js';
+import { SCHEMA, STORAGE_KEY, OLD_STORAGE_KEY, STARTUP_KEY, startupRecord, openingSettings, defaultSettings, validateSettings, serializeSettings, settingsFileName, parseSettingsFile, INSPECT_TOOLS } from './settings.js';
 import { LICENSE_TEXT, PRIVACY_TEXT } from './legal.js';
 import { initBatchPanel } from './batch-panel.js';
 import { initScriptPanel } from './script-panel.js';
@@ -756,7 +756,7 @@ function showNothing() {
   els.framePane.hidden = true;
   for (const p of [$('cubePanel'), $('framePanel'), els.infoPanel, els.extractPanel, $('calibFrameBox'), $('pmPanel'), els.crPanel, els.arithPanel, els.calPanel, els.smoothPanel, els.centroidPanel, els.contPanel, els.linePanel, els.displayPanel, els.overlayPanel, els.printPanel, $('kwplotPanel'), $('statsPanel'), $('inspectPanel'), $('fluxPanel'), $('tellPanel'), $('specCombinePanel'), $('rvPanel')]) p.hidden = true;
   $('cubeFrom').value = $('cubeTo').value = '';
-  els.extractBtn.disabled = true;
+  els.extractBtn.disabled = $('inspectBtn').disabled = true;
   lastOverlay = null;
   setToolsEnabled(false);
   cen.x = NaN; cen.held = false;
@@ -913,7 +913,7 @@ function selectSource(src, keepView = false) {
       state.viewFrame = arcRectFrame() ?? state.frame;
       frameView.setFrame(state.viewFrame);
       els.extractPanel.hidden = false;
-      $('framePanel').hidden = $('inspectPanel').hidden = false;
+      $('framePanel').hidden = $('inspectPanel').hidden = $('inspectBtn').disabled = false;
       els.crPanel.hidden = false;
       $('calibFrameBox').hidden = els.arithPanel.hidden = $('pmPanel').hidden = false;
       $('combineAddOpen').disabled = false;
@@ -929,7 +929,7 @@ function selectSource(src, keepView = false) {
       els.stage.classList.remove('with-frame');
       els.framePane.hidden = true;
       els.extractPanel.hidden = true;
-      $('framePanel').hidden = $('inspectPanel').hidden = true;
+      $('framePanel').hidden = $('inspectPanel').hidden = $('inspectBtn').disabled = true;
       els.crPanel.hidden = true;
       clearInspection();
       $('calibFrameBox').hidden = els.arithPanel.hidden = $('pmPanel').hidden = true;
@@ -4099,7 +4099,12 @@ function showInspectSettings() {
   for (const [id, key] of Object.entries(INSPECT_CONTROLS)) $(id).checked = settings[key];
   for (const [id, [key]] of Object.entries(INSPECT_CHOICES)) $(id).value = String(settings[key]);
   if (!REGION_WIDTHS.includes(settings.inspectHistWidth)) $('inspectHistWidth').value = '25';
-  if (!PIXEL_TABLE_SIZES.includes(settings.inspectTableSize)) $('inspectTableSize').value = '5';
+  // 9 × 9, offered before December 2026, is now 7 × 7
+  if (!PIXEL_TABLE_SIZES.includes(settings.inspectTableSize)) settings.inspectTableSize = settings.inspectTableSize > 7 ? 7 : 5;
+  $('inspectTableSize').value = String(settings.inspectTableSize);
+  const anyOn = inspectAny();
+  $('inspectEnable').checked = anyOn;
+  $('inspectBtn').setAttribute('aria-pressed', String(anyOn));
   for (const [on, ids] of [['inspectRowcol', ['inspectRowcolLog', 'inspectRowcolStep']], ['inspectTable', ['inspectTableSize']], ['inspectMag', ['inspectMagZoom', 'inspectMagSize']], ['inspectHist', ['inspectHistWidth', 'inspectHistScale']]]) {
     for (const id of ids) $(id).disabled = !settings[on];
   }
@@ -4107,6 +4112,25 @@ function showInspectSettings() {
   if (!settings.inspectMag) hideMagnifier();
 }
 const inspectOn = () => settings.inspectRowcol || settings.inspectTable || settings.inspectHist;
+/** Whether any frame inspection tool is on (the card's tools or the magnifier): the Inspect button is pressed. */
+const inspectAny = () => INSPECT_TOOLS.some((k) => settings[k]);
+/**
+ * Inspect (the toolbar button, key I, and Enable Frame Inspection): off turns every frame inspection tool off,
+ * remembering which were on; on turns those back on (the row and column plots and the pixel table at first).
+ */
+function setInspecting(on) {
+  if (on === inspectAny()) return;
+  if (on) {
+    const last = settings.inspectLast?.length ? settings.inspectLast : ['inspectRowcol', 'inspectTable'];
+    for (const k of last) settings[k] = true;
+  } else {
+    settings.inspectLast = INSPECT_TOOLS.filter((k) => settings[k]);
+    for (const k of INSPECT_TOOLS) settings[k] = false;
+  }
+  saveSettings(); showInspectSettings(); redrawInspection();
+}
+$('inspectBtn').addEventListener('click', () => setInspecting(!inspectAny()));
+$('inspectEnable').addEventListener('change', (e) => setInspecting(e.target.checked));
 function placeInspectCard() {
   const card = $('inspectCard'), slot = $('inspectCardSlot');
   inspectHome ??= { parent: card.parentNode, next: card.nextSibling };
@@ -4126,10 +4150,7 @@ for (const [id, key] of Object.entries(INSPECT_CONTROLS)) {
 for (const [id, [key, conv]] of Object.entries(INSPECT_CHOICES)) {
   $(id).addEventListener('change', () => { settings[key] = conv($(id).value); saveSettings(); showInspectSettings(); redrawInspection(); });
 }
-$('inspectClose').addEventListener('click', () => {
-  settings.inspectRowcol = settings.inspectTable = settings.inspectHist = false;
-  saveSettings(); showInspectSettings(); redrawInspection();
-});
+$('inspectClose').addEventListener('click', () => setInspecting(false));
 
 /** Inspect the frame at a pixel under the mouse ({disp, spat}). */
 function inspectAt(p) {
@@ -4151,7 +4172,7 @@ function redrawInspection() {
   const at = inspectPixel && inspectPixel.d < nD && inspectPixel.s < nS ? inspectPixel : null;
   $('inspectHint').hidden = !!at;
   if (!at) {
-    $('inspectTitle').textContent = 'Frame pixel';
+    $('inspectTitle').textContent = '';
     for (const id of ['inspectRowPlot', 'inspectColPlot', 'inspectHistPlot']) drawLinePlot($(id), null);
     $('inspectTable').replaceChildren(); $('inspectHistStats').replaceChildren();
     inspectNow = { table: null, hist: null };
@@ -4167,7 +4188,7 @@ function redrawInspection() {
     const o = { log: settings.inspectRowcolLog, step: settings.inspectRowcolStep === 'step', format: fmt, textRight: 20 };
     const axisName = (dsp) => (f.dispAxis === 1) === dsp ? 'X' : 'Y';
     const row = rowValues(f, s, from, to), col = columnValues(f, d);
-    const rowLabel = `Along the dispersion at ${axisName(false)} ${(f.dispAxis === 1 ? y : x) + 1}`, colLabel = `Across the slit at ${axisName(true)} ${(f.dispAxis === 1 ? x : y) + 1}`;
+    const rowLabel = `Along the dispersion at ${axisName(false)} ${(f.dispAxis === 1 ? y : x) + 1}`, colLabel = `Along the slit at ${axisName(true)} ${(f.dispAxis === 1 ? x : y) + 1}`;
     drawLinePlot($('inspectRowPlot'), row, { ...o, marker: d, label: rowLabel });
     drawLinePlot($('inspectColPlot'), col, { ...o, marker: s, label: colLabel });
     inspectNow.row = { v: row, label: rowLabel, axis: axisName(true), log: o.log, step: o.step };
@@ -4822,7 +4843,18 @@ plot.onHover = (i) => {
   els.curY.textContent = `${fmt(s.flux[i])}${s.error && Number.isFinite(s.error[i]) ? ` ± ${fmt(s.error[i])}` : ''}`;
   els.curPix.textContent = String(i + 1);
   if (plot.axisMap) $('curAxis').textContent = `${fmt(plot.axisMap.to(s.wave[i]))}${plot.axisMap.unit ? ` ${plot.axisMap.unit}` : ''}`;
+  holdCursorWidth(s);
 };
+/**
+ * The cursor card keeps the width of its widest reading for the spectrum shown, so it does not flicker narrower
+ * and wider as the mouse moves over values of different lengths (a larger flux, an error, a minus sign).
+ */
+let cursorWidth = { spectrum: null, ch: 0 };
+function holdCursorWidth(s) {
+  if (cursorWidth.spectrum !== s) cursorWidth = { spectrum: s, ch: 0 };
+  const ch = Math.max(...[els.curX, els.curY, els.curPix, els.curFit, $('curAxis')].map((e) => (e.hidden ? 0 : e.textContent.length)));
+  if (ch > cursorWidth.ch) { cursorWidth.ch = ch; els.cursorCard.style.setProperty('--cursor-ch', String(ch)); }
+}
 
 // ---------------------------------------------------------------------------
 // The x axis in another spectral quantity (as Mira MX's spectral axis): frequency, velocity, redshift…
@@ -6628,6 +6660,7 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'h' || k === 'H') showHeader();
   else if (k === 'p' || k === 'P') pinCurrent();
   else if ((k === 'b' || k === 'B') && state.viewFrame) setMouseAdjust(!mouseAdjust);
+  else if ((k === 'i' || k === 'I') && state.viewFrame) setInspecting(!inspectAny());
   else if (k === 'o' || k === 'O') online.toggle();
   else if (k === 'x' || k === 'X') setCursorReadout(!settings.cursorReadout);
   else if (k === 'c' || k === 'C') cycleCursorColor();

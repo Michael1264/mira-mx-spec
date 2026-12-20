@@ -30,7 +30,7 @@ import { SIDEBAR_TABS, SIDEBAR_SECTIONS, PROCESS_SECTIONS, TOOL_TAB_SECTIONS, AN
 export const FOLD_TABS = { tools: TOOL_TAB_SECTIONS, analyze: ANALYZE_SECTIONS, process: PROCESS_SECTIONS };
 
 /** Sections of tools that are turned on and off → the toolbar button that does it. */
-export const TOOL_SECTIONS = { smoothPanel: 'smoothBtn', calPanel: 'calBtn', extractPanel: 'extractBtn', centroidPanel: 'centroidBtn', linePanel: 'linesBtn', contPanel: 'regionsBtn' };
+export const TOOL_SECTIONS = { smoothPanel: 'smoothBtn', calPanel: 'calBtn', extractPanel: 'extractBtn', centroidPanel: 'centroidBtn', linePanel: 'linesBtn', contPanel: 'regionsBtn', inspectPanel: 'inspectBtn' };
 
 export class Sidebar {
   /**

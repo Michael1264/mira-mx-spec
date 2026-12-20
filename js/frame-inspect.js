@@ -46,7 +46,7 @@ export function columnValues(frame, d) {
 
 /** Width and height of the pixel table: the default, and the choices (as in Mira MX). */
 export const PIXEL_TABLE_SIZE = 5;
-export const PIXEL_TABLE_SIZES = [5, 7, 9];
+export const PIXEL_TABLE_SIZES = [5, 7];
 
 /**
  * The values of the n × n file pixels centered on (x, y), rows from the highest y down (as an unrotated image shows them).
